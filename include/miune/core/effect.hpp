@@ -89,9 +89,12 @@ struct EffectState {
 //
 //   [](...) -> Effect { ... co_await delay(50); ... }
 //
-// The coroutine starts immediately (initial_suspend == suspend_never) and
-// runs until the first co_await; when it reaches the end it self-destroys
-// (final_suspend destroys the frame and notifies the effect state).
+// The coroutine is created suspended; LaunchedEffect resumes it right away and
+// it runs until the first co_await. When it reaches the end it self-destroys
+// (final_suspend destroys the frame and notifies the effect state). That is
+// why it must not start by itself: an effect that never waits would free its
+// frame while the function creating the coroutine is still running, and GCC 15
+// reads the frame once more there.
 // ---------------------------------------------------------------------------
 class Effect {
 public:
@@ -107,7 +110,7 @@ public:
 
         Effect get_return_object();   // defined below (needs handle_type)
 
-        std::suspend_never initial_suspend() const noexcept { return {}; }
+        std::suspend_always initial_suspend() const noexcept { return {}; }
 
         struct FinalAwaiter {
             bool await_ready() const noexcept { return false; }
@@ -286,7 +289,9 @@ inline void LaunchedEffect(K key, F&& block) {
             detail::tlsEffectOnComplete = nullptr;
             detail::tlsEffectOnError = nullptr;
 
-            if (!st->finished) st->handle = task.handle();
+            const auto handle = task.handle();
+            handle.resume();   // destroys the coroutine if it runs to its end
+            if (!st->finished) st->handle = handle;
         }
 
         // When this group leaves composition, cancel the effect.
