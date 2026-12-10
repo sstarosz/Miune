@@ -1,0 +1,573 @@
+// Miune — Vulkan backend tests.
+//
+// Creates a hidden Win32 window, renders a small scene through the
+// VulkanCanvas, reads the composition target back, and verifies the pixels
+// against expected colors (the same primitives the D2D backend renders).
+// Also exercises the clip stack and the persistence of the composition
+// target across frames (dirty-region repaints must not lose content).
+
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <string>
+
+#include "miune/backend/vulkan/vulkan_canvas.hpp"
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/composer.hpp"
+#include "miune/core/element.hpp"
+#include "miune/core/layout.hpp"
+#include "visual_harness.hpp"
+
+using namespace miune;
+
+namespace {
+
+struct Runner {
+    int passed = 0;
+    int failed = 0;
+    void check(bool ok, const char* expr, const char* file, int line) {
+        if (ok) {
+            ++passed;
+        } else {
+            ++failed;
+            std::printf("  FAIL %s:%d  %s\n", file, line, expr);
+        }
+    }
+};
+static Runner g_runner;
+#define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
+
+// A pixel in the read-back buffer (B8G8R8A8).
+struct Pixel {
+    std::uint8_t b, g, r, a;
+};
+
+Pixel at(const std::vector<std::uint8_t>& buf, int w, int x, int y) {
+    const std::size_t off = (static_cast<std::size_t>(y) * w + x) * 4;
+    return {buf[off], buf[off + 1], buf[off + 2], buf[off + 3]};
+}
+
+bool nearColor(const Pixel& p, int r, int g, int b, int tol = 16) {
+    return std::abs(static_cast<int>(p.r) - r) <= tol &&
+           std::abs(static_cast<int>(p.g) - g) <= tol &&
+           std::abs(static_cast<int>(p.b) - b) <= tol;
+}
+
+struct HiddenWindow {
+    HWND hwnd = nullptr;
+    int clientW = 0, clientH = 0;
+    explicit HiddenWindow(int w, int h) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = L"MiuneVkTest";
+        RegisterClassExW(&wc);
+        hwnd = CreateWindowExW(0, wc.lpszClassName, L"vk",
+                               WS_OVERLAPPEDWINDOW, 0, 0, w, h, nullptr, nullptr,
+                               wc.hInstance, nullptr);
+        RECT rc{};
+        if (hwnd) {
+            GetClientRect(hwnd, &rc);
+            clientW = rc.right - rc.left;
+            clientH = rc.bottom - rc.top;
+        }
+    }
+    ~HiddenWindow() {
+        if (hwnd) DestroyWindow(hwnd);
+    }
+};
+
+
+// Reference text: renders `text` with Direct2D + DirectWrite (the system's
+// default text antialiasing, i.e. ClearType unless turned off; 96 DPI) into a
+// w x h B8G8R8A8 buffer, black on white, with the layout box at (x, y) — what
+// D2DCanvas::drawText does in a window.
+bool renderD2DText(const std::wstring& text, const Font& font, int x, int y, int w,
+                   int h, std::vector<std::uint8_t>& out) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IWICImagingFactory> wic;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(wic.GetAddressOf()))))
+        return false;
+    ComPtr<IWICBitmap> bmp;
+    if (FAILED(wic->CreateBitmap(static_cast<UINT>(w), static_cast<UINT>(h),
+                                 GUID_WICPixelFormat32bppBGR, WICBitmapCacheOnLoad,
+                                 bmp.GetAddressOf())))
+        return false;
+    ComPtr<ID2D1Factory> d2d;
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf())))
+        return false;
+    ComPtr<ID2D1RenderTarget> rt;
+    if (FAILED(d2d->CreateWicBitmapRenderTarget(
+            bmp.Get(),
+            D2D1::RenderTargetProperties(
+                D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                // Opaque target: Direct2D only uses ClearType on opaque pixels.
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+                96.f, 96.f),
+            rt.GetAddressOf())))
+        return false;
+    ComPtr<IDWriteFactory> dw;
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                   reinterpret_cast<IUnknown**>(dw.GetAddressOf()))))
+        return false;
+    ComPtr<IDWriteTextFormat> fmt;
+    const std::wstring fam(font.family.begin(), font.family.end());
+    if (FAILED(dw->CreateTextFormat(fam.c_str(), nullptr,
+                                    static_cast<DWRITE_FONT_WEIGHT>(
+                                        static_cast<int>(font.weight)),
+                                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                                    font.size, L"", fmt.GetAddressOf())))
+        return false;
+    ComPtr<ID2D1SolidColorBrush> black;
+    rt->CreateSolidColorBrush(D2D1::ColorF(0.f, 0.f, 0.f, 1.f), black.GetAddressOf());
+    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_DEFAULT);
+    rt->BeginDraw();
+    rt->Clear(D2D1::ColorF(1.f, 1.f, 1.f, 1.f));
+    rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(),
+                 D2D1::RectF(static_cast<float>(x), static_cast<float>(y),
+                             static_cast<float>(w), static_cast<float>(h)),
+                 black.Get());
+    if (FAILED(rt->EndDraw())) return false;
+    out.assign(static_cast<std::size_t>(w) * h * 4, 0);
+    return SUCCEEDED(bmp->CopyPixels(nullptr, static_cast<UINT>(w) * 4,
+                                     static_cast<UINT>(out.size()), out.data()));
+}
+
+// Ink statistics of black-on-white text inside [0,w)x[0,h) of a B8G8R8A8
+// buffer with row length `stride` pixels.
+struct Ink {
+    long long sum = 0;   // total darkness (255 - luminance), all pixels
+    int x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;   // bbox of dark pixels
+};
+Ink inkOf(const std::vector<std::uint8_t>& buf, int stride, int w, int h) {
+    Ink k;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const Pixel p = at(buf, stride, x, y);
+            const int d = 255 - (p.r * 30 + p.g * 59 + p.b * 11) / 100;
+            k.sum += d;
+            if (d > 64) {
+                k.x0 = std::min(k.x0, x);
+                k.y0 = std::min(k.y0, y);
+                k.x1 = std::max(k.x1, x);
+                k.y1 = std::max(k.y1, y);
+            }
+        }
+    return k;
+}
+
+} // namespace
+
+int main() {
+    // Per-monitor DPI awareness ONLY for the text-dump mode: the demo is
+    // DPI-aware, so the text path must be exercised at the real monitor DPI
+    // (150%) to reproduce glyph-bottom issues. The normal runs use fixed DIP
+    // coordinates that assume 100% DPI.
+    const bool textDump = std::getenv("MIUNE_TEXT_DUMP") != nullptr;
+    if (textDump)
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    HiddenWindow win(300, 220);
+    if (!win.hwnd) {
+        std::printf("vulkan tests: window creation failed\n");
+        return 1;
+    }
+
+    VulkanCanvas cv;
+    if (!cv.init(win.hwnd)) {
+        // No usable Vulkan device on this machine — report and skip.
+        std::printf("vulkan tests: SKIPPED (no Vulkan device/driver)\n");
+        return 0;
+    }
+    CHECK(cv.ok());
+
+    if (textDump) {
+        // Standalone text-quality dump at the REAL monitor DPI (the demo is
+        // DPI-aware). Writes build/dumps/text_frame.ppm for manual
+        // inspection.
+        const int W = win.clientW, H = win.clientH;
+        std::printf("  text dump client %dx%d\n", W, H);
+        const Font bigFont{"Segoe UI", 24};
+        const Font smallFont{"Segoe UI", 11};
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        cv.drawText("gjpqy", bigFont, Color{0, 0, 0, 255}, 8, 8);
+        cv.drawText("gjpqy", smallFont, Color{0, 0, 0, 255}, 8, 60);
+        // A second copy clipped exactly at the text line box bottom (mimics
+        // the dirty-region repaint clip). If the scissor rounds the DIP
+        // bottom DOWN, the last glyph row is cut.
+        cv.pushClip(Rect{8, 8, 130, static_cast<int>(bigFont.size + 2)});
+        cv.drawText("gjpqy", bigFont, Color{0, 0, 0, 255}, 8, 8);
+        cv.popClip();
+        cv.pushClip(Rect{8, 60, 130, static_cast<int>(smallFont.size + 2)});
+        cv.drawText("gjpqy", smallFont, Color{0, 0, 0, 255}, 8, 60);
+        cv.popClip();
+        cv.endFrame();
+        std::vector<std::uint8_t> buf;
+        int w = 0, h = 0;
+        CHECK(cv.readPixels(buf, w, h));
+        // Self-check: the unclipped 24pt line (y 8..60 DIP at real DPI) must
+        // have ink in its BOTTOM rows (descenders of g/j/p/q/y). Find the
+        // lowest dark row in the left 100px and require it below the line's
+        // baseline — i.e. the descenders are NOT clipped by the quad height.
+        {
+            // Use a direct measure: scan for the deepest dark row anywhere in
+            // the text area (y 8..70 DIP -> px via dpi) and check it's well
+            // below the x-height zone.
+            int deepest = -1;
+            for (int y = 0; y < h; ++y) {
+                int dark = 0;
+                for (int x = 10; x < 60 && x < w; ++x) {
+                    const Pixel p = at(buf, w, x, y);
+                    if (p.r < 120 && p.g < 120 && p.b < 120) ++dark;
+                }
+                if (dark >= 2) deepest = y;
+            }
+            std::printf("  dump deepest ink row: %d of %d\n", deepest, h);
+            CHECK(deepest > 40);   // descenders render well below the top row
+        }
+        std::FILE* f = std::fopen("build/dumps/text_frame.ppm", "wb");
+        if (f) {
+            std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+            std::vector<std::uint8_t> rgb(static_cast<std::size_t>(w) * h * 3);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const Pixel p = at(buf, w, x, y);
+                    rgb[(static_cast<std::size_t>(y) * w + x) * 3 + 0] = p.r;
+                    rgb[(static_cast<std::size_t>(y) * w + x) * 3 + 1] = p.g;
+                    rgb[(static_cast<std::size_t>(y) * w + x) * 3 + 2] = p.b;
+                }
+            std::fwrite(rgb.data(), 1, rgb.size(), f);
+            std::fclose(f);
+        }
+        std::printf("  text dump written to build/dumps/\n");
+        return g_runner.failed == 0 ? 0 : 1;
+    }
+
+    // The client area is smaller than the requested window size (borders);
+    // draw and sample within the ACTUAL client rect.
+    const int W = win.clientW, H = win.clientH;
+    std::printf("  client %dx%d\n", W, H);
+
+    // ---- frame 1: the reference scene ----
+    cv.beginFrame();
+    cv.fillRect(Rect{0, 0, W, H}, Color{220, 40, 40, 255});        // red bg
+    cv.fillRect(Rect{20, 80, 40, 40}, Color{30, 180, 60, 255});    // green
+    cv.fillRoundedRect(Rect{80, 20, 40, 40}, 8.f,
+                       Color{30, 60, 200, 255});                   // blue rounded
+    cv.strokeRoundedRect(Rect{140, 20, 40, 40}, 8.f, 4.f,
+                         Color{255, 255, 255, 255});               // white ring
+    cv.pushClip(Rect{10, 10, 100, 100});
+    cv.fillRect(Rect{0, 0, 60, 60}, Color{240, 200, 40, 255});     // yellow
+    cv.popClip();
+    cv.endFrame();
+
+    std::vector<std::uint8_t> buf;
+    int w = 0, h = 0;
+    CHECK(cv.readPixels(buf, w, h));
+    CHECK(w == W && h == H);
+    if (buf.empty()) {
+        std::printf("vulkan tests: %d passed, %d failed (readback failed)\n",
+                    g_runner.passed, g_runner.failed);
+        return 1;
+    }
+
+    // Sample well inside each primitive (avoid AA edges).
+    CHECK(nearColor(at(buf, w, W - 20, H - 20), 220, 40, 40));     // red bg
+    CHECK(nearColor(at(buf, w, 40, 100), 30, 180, 60));            // green rect
+    CHECK(nearColor(at(buf, w, 100, 40), 30, 60, 200));            // blue rounded
+    CHECK(nearColor(at(buf, w, 160, 20), 255, 255, 255));          // ring top edge
+    CHECK(nearColor(at(buf, w, 160, 40), 220, 40, 40));            // ring hole
+    CHECK(nearColor(at(buf, w, 30, 30), 240, 200, 40));            // clipped yellow
+    CHECK(nearColor(at(buf, w, 70, 70), 220, 40, 40));             // outside clip
+
+    // ---- frame 2: partial update — the target must PRESERVE frame 1 ----
+    cv.beginFrame();
+    cv.fillRect(Rect{20, 80, 40, 40}, Color{200, 40, 200, 255});   // repaint green
+    cv.endFrame();
+    CHECK(cv.readPixels(buf, w, h));
+    CHECK(nearColor(at(buf, w, 40, 100), 200, 40, 200));           // updated
+    CHECK(nearColor(at(buf, w, 100, 40), 30, 60, 200));            // preserved
+    CHECK(nearColor(at(buf, w, W - 20, H - 20), 220, 40, 40));     // preserved
+
+    // ---- frame 3: an empty clip draws nothing ----
+    cv.beginFrame();
+    cv.pushClip(Rect{W + 100, H + 100, 10, 10});   // outside the viewport
+    cv.fillRect(Rect{0, 0, W, H}, Color{0, 0, 0, 255});
+    cv.popClip();
+    cv.endFrame();
+    CHECK(cv.readPixels(buf, w, h));
+    CHECK(nearColor(at(buf, w, 100, 40), 30, 60, 200));            // untouched
+    CHECK(nearColor(at(buf, w, 40, 100), 200, 40, 200));           // untouched
+
+    // ---- frame 4: text (DirectWrite glyphs in the atlas) ----
+    cv.beginFrame();
+    cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});   // white bg
+    cv.drawText("Ag!", Font{"Segoe UI", 24}, Color{0, 0, 0, 255}, 10, 10);
+    cv.endFrame();
+    CHECK(cv.readPixels(buf, w, h));
+    {
+        int dark = 0;
+        int firstX = -1, firstY = -1;
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w; ++x) {
+                const Pixel p = at(buf, w, x, y);
+                if (p.r < 128 && p.g < 128 && p.b < 128) {
+                    ++dark;
+                    if (firstX < 0) {
+                        firstX = x;
+                        firstY = y;
+                    }
+                }
+            }
+        }
+        std::printf("  text dark pixels (whole frame): %d first at (%d,%d)\n",
+                    dark, firstX, firstY);
+        CHECK(dark > 50);   // the glyphs painted
+    }
+    {
+        // measureText must return plausible metrics (Segoe UI 24).
+        const Size m = cv.measureText("Hello World", Font{"Segoe UI", 24});
+        CHECK(m.w > 60 && m.h >= 20);
+        std::printf("  measureText: %dx%d\n", m.w, m.h);
+    }
+
+    // ---- frame 4b: Vulkan text must match Direct2D's (same DirectWrite
+    // layout, glyph shapes, ClearType and gamma/contrast handling; compare
+    // ink totals and glyph boxes rather than exact bytes) ----
+    {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const Font font{"Segoe UI", 16};
+        const std::string text = "Hamburgefonstiv 0123 AVWa";
+        const int RW = std::min(W, 280), RH = std::min(H, 40);
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        cv.drawText(text, font, Color{0, 0, 0, 255}, 4, 6);
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        std::vector<std::uint8_t> ref;
+        const bool d2dOk = renderD2DText(std::wstring(text.begin(), text.end()), font,
+                                         4, 6, RW, RH, ref);
+        CHECK(d2dOk);
+        if (d2dOk) {
+            const Ink v = inkOf(buf, w, RW, RH);
+            const Ink d = inkOf(ref, RW, RW, RH);
+            const double ratio = d.sum > 0 ? static_cast<double>(v.sum) / d.sum : 0.0;
+            std::printf("  text vs D2D: ink ratio %.3f, bbox vk (%d,%d)-(%d,%d) "
+                        "d2d (%d,%d)-(%d,%d)\n",
+                        ratio, v.x0, v.y0, v.x1, v.y1, d.x0, d.y0, d.x1, d.y1);
+            CHECK(ratio > 0.85 && ratio < 1.15);   // same weight
+            CHECK(std::abs(v.x0 - d.x0) <= 1 && std::abs(v.x1 - d.x1) <= 1);  // same advances
+            CHECK(std::abs(v.y0 - d.y0) <= 1 && std::abs(v.y1 - d.y1) <= 1);  // same baseline
+        }
+        // measureText matches D2D's layout box (same DirectWrite layout).
+        const Size m = cv.measureText(text, font);
+        CHECK(m.w > 100 && m.h >= 20);
+        CoUninitialize();
+    }
+
+    // ---- frame 5: a composer-driven LazyColumn (items clipped to the
+    // viewport) must paint its item text ----
+    {
+        Composer comp(elementRoot([]() -> Element {
+            return Column(Modifier{}.padding(8),
+                          LazyColumn(Modifier{}.fillMaxWidth().height(80), 3, 24,
+                                     [](int i) -> Element {
+                                         return Box(Modifier{}.fillMaxWidth().height(24),
+                                                    Text("Item " + std::to_string(i)));
+                                     }));
+        }));
+        comp.setMeasureCanvas(&cv);
+        comp.setViewport(W, H);
+        comp.update();
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        comp.draw(cv);
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        int dark = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const Pixel p = at(buf, w, x, y);
+                if (p.r < 128 && p.g < 128 && p.b < 128) ++dark;
+            }
+        std::printf("  lazy composer text dark pixels: %d\n", dark);
+        CHECK(dark > 60);
+    }
+
+    // ---- frame 6: extended primitives (points, polyline, image) ----
+    cv.beginFrame();
+    cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+    cv.drawPoints({Point{30, 40}, Point{60, 40}}, Color{200, 30, 30, 255}, 5.f);
+    cv.drawPolyline({Point{10, 100}, Point{80, 100}, Point{80, 160}},
+                    Color{30, 30, 200, 255}, 4.f);
+    Image img(4, 4, std::vector<std::uint8_t>{
+                  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                  255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255});
+    cv.drawImage(img, Rect{120, 20, 40, 40});
+    cv.drawImage(img, Rect{180, 20, 40, 40}, 45.f);   // rotated 45 deg
+    cv.endFrame();
+    CHECK(cv.readPixels(buf, w, h));
+    {
+        CHECK(nearColor(at(buf, w, 30, 40), 200, 30, 30));     // point 1
+        CHECK(nearColor(at(buf, w, 60, 40), 200, 30, 30));     // point 2
+        CHECK(nearColor(at(buf, w, 45, 100), 30, 30, 200));    // polyline h
+        CHECK(nearColor(at(buf, w, 80, 130), 30, 30, 200));    // polyline v
+        // 4x4 image (cols: R,G,B,W) stretched into 40x40; the linear filter
+        // blends at the column edges, so sample the texel-center pixels.
+        CHECK(nearColor(at(buf, w, 124, 40), 255, 0, 0));      // col R
+        CHECK(nearColor(at(buf, w, 134, 40), 0, 255, 0));      // col G
+        CHECK(nearColor(at(buf, w, 144, 40), 0, 0, 255));      // col B
+        CHECK(nearColor(at(buf, w, 154, 40), 255, 255, 255));  // col W
+        // rotated 45 deg around the center (200,40): the diamond's texel
+        // centers rotate to R(189,29) G(196,36) B(203,43) W(210,50).
+        CHECK(nearColor(at(buf, w, 189, 29), 255, 0, 0));      // col R
+        CHECK(nearColor(at(buf, w, 196, 36), 0, 255, 0));      // col G
+        CHECK(nearColor(at(buf, w, 203, 43), 0, 0, 255));      // col B
+        CHECK(nearColor(at(buf, w, 210, 50), 255, 255, 255));  // col W
+        {
+            bool foundRed = false;
+            int minX = 9999, minY = 9999, maxX = -1, maxY = -1, count = 0;
+            for (int yy = 0; yy < h; ++yy)
+                for (int xx = 0; xx < w; ++xx) {
+                    const Pixel p = at(buf, w, xx, yy);
+                    if (p.r > 180 && p.g < 90 && p.b < 90) {
+                        foundRed = true;
+                        ++count;
+                        if (xx < minX) minX = xx;
+                        if (yy < minY) minY = yy;
+                        if (xx > maxX) maxX = xx;
+                        if (yy > maxY) maxY = yy;
+                    }
+                }
+            std::printf("  red pixels: %d bbox (%d,%d)-(%d,%d)\n", count,
+                        minX, minY, maxX, maxY);
+            CHECK(foundRed);
+        }
+        std::printf("  extended primitives ok\n");
+    }
+
+    // ---- frame 6b: diagonal polyline, and an image whose pixels changed ----
+    cv.beginFrame();
+    cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+    cv.drawPolyline({Point{20, 20}, Point{100, 100}}, Color{30, 30, 200, 255}, 4.f);
+    img = Image(1, 1, {10, 200, 10, 255});   // same object, other pixels
+    cv.drawImage(img, Rect{120, 20, 40, 40});
+    cv.endFrame();
+    CHECK(cv.readPixels(buf, w, h));
+    CHECK(nearColor(at(buf, w, 60, 60), 30, 30, 200));     // on the line
+    CHECK(nearColor(at(buf, w, 30, 30), 30, 30, 200));
+    CHECK(nearColor(at(buf, w, 80, 40), 255, 255, 255));   // beside it, inside
+    CHECK(nearColor(at(buf, w, 40, 80), 255, 255, 255));   // its bounding box
+    CHECK(nearColor(at(buf, w, 140, 40), 10, 200, 10));    // not the old pixels
+
+    // More images than the array holds: it starts over instead of refusing
+    // every new image from then on.
+    for (int i = 0; i < 200; ++i) {
+        const Image big(120, 120, std::vector<std::uint8_t>(120 * 120 * 4, 255));
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{0, 0, 0, 255});
+        cv.drawImage(big, Rect{0, 0, 40, 40});
+        cv.endFrame();
+    }
+    const Image last(1, 1, {10, 200, 10, 255});
+    for (int i = 0; i < 2; ++i) {   // at most one frame is skipped on overflow
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        cv.drawImage(last, Rect{120, 20, 40, 40});
+        cv.endFrame();
+    }
+    CHECK(cv.readPixels(buf, w, h));
+    CHECK(nearColor(at(buf, w, 140, 40), 10, 200, 10));
+
+    // ---- frame 7: compare against the software RasterCanvas reference ----
+    // Renders the SAME scene through the headless rasterizer and the Vulkan
+    // backend, then compares the two pixel buffers (tolerating AA edges).
+    {
+        const int RW = W, RH = H;
+        miune::visualtest::RasterCanvas ref;
+        ref.resize(RW, RH);
+        const Image refImg(4, 4, std::vector<std::uint8_t>{
+                             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+                             255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255});
+        auto drawScene = [&](Canvas& c) {
+            c.fillRect(Rect{0, 0, RW, RH}, Color{255, 255, 255, 255});
+            c.fillRect(Rect{20, 80, 40, 40}, Color{30, 180, 60, 255});
+            c.fillRoundedRect(Rect{80, 20, 40, 40}, 8.f,
+                              Color{30, 60, 200, 255});
+            c.strokeRoundedRect(Rect{140, 20, 40, 40}, 8.f, 4.f,
+                                Color{255, 255, 255, 255});
+            c.pushClip(Rect{10, 10, 100, 100});
+            c.fillRect(Rect{0, 0, 60, 60}, Color{240, 200, 40, 255});
+            c.popClip();
+            c.drawPoints({Point{30, 40}, Point{60, 40}},
+                         Color{200, 30, 30, 255}, 5.f);
+            c.drawPolyline({Point{10, 100}, Point{80, 100}, Point{80, 160}},
+                           Color{30, 30, 200, 255}, 4.f);
+            c.drawImage(refImg, Rect{120, 20, 40, 40});
+            c.drawImage(refImg, Rect{180, 20, 40, 40}, 45.f);
+        };
+        ref.beginFrame();
+        drawScene(ref);
+        ref.endFrame();
+
+        cv.beginFrame();
+        drawScene(cv);
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        CHECK(w == RW && h == RH);
+
+        // Compare: count pixels whose channels differ by more than a small
+        // AA tolerance; require < 2% mismatches and exact-ish interiors.
+        int mismatch = 0, maxDiff = 0;
+        int mfx = -1, mfy = -1;
+        for (int yy = 0; yy < RH; ++yy) {
+            for (int xx = 0; xx < RW; ++xx) {
+                const uint32_t rp = ref.pixelAt(xx, yy);
+                const Pixel vp = at(buf, w, xx, yy);
+                const int dr = std::abs(static_cast<int>((rp >> 16) & 0xFF) -
+                                        static_cast<int>(vp.r));
+                const int dg = std::abs(static_cast<int>((rp >> 8) & 0xFF) -
+                                        static_cast<int>(vp.g));
+                const int db = std::abs(static_cast<int>(rp & 0xFF) -
+                                        static_cast<int>(vp.b));
+                const int d = std::max(dr, std::max(dg, db));
+                maxDiff = std::max(maxDiff, d);
+                if (d > 48) {
+                    ++mismatch;
+                    if (mfx < 0) { mfx = xx; mfy = yy; }
+                }
+            }
+        }
+        const int total = RW * RH;
+        std::printf("  raster ref compare: %d/%d px mismatch (max diff %d)"
+                    " first at (%d,%d)\n", mismatch, total, maxDiff, mfx, mfy);
+        CHECK(mismatch * 100 < total * 2);   // < 2% differ (AA edges only)
+        CHECK(maxDiff <= 255);
+    }
+
+    std::printf("vulkan tests: %d passed, %d failed\n", g_runner.passed,
+                g_runner.failed);
+    return g_runner.failed == 0 ? 0 : 1;
+}

@@ -1,0 +1,7 @@
+{
+  "name": "miune",
+  "version": "0.1.0",
+  "description": "Compose-style declarative UI library for C++20 (Direct2D and Vulkan backends).",
+  "license": "MIT",
+  "dependencies": []
+}

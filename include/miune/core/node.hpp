@@ -1,0 +1,180 @@
+// Miune — scene nodes: the widget instances that form the UI tree.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/layout.hpp"
+#include "miune/core/modifier.hpp"
+
+namespace miune { inline namespace v1 {
+
+class Composer;
+struct Group;
+class Node;
+
+enum class NodeKind : uint8_t {
+    Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
+    ScrollColumn, LazyColumn, Slider, ScrollRow
+};
+
+// A slot entry inside a group's child list: either a node or a nested group.
+// Nodes are owned by the entry (unique_ptr); groups are owned by the Composer
+// registry and referenced by raw pointer.
+struct SlotEntry {
+    enum class Kind : uint8_t { Node, Group } kind = Kind::Node;
+    std::unique_ptr<Node> node;  // valid when kind == Node
+    Group* group = nullptr;      // valid when kind == Group
+
+    SlotEntry() = default;
+    SlotEntry(SlotEntry&&) = default;
+    SlotEntry& operator=(SlotEntry&&) = default;
+    SlotEntry(const SlotEntry&) = delete;
+    SlotEntry& operator=(const SlotEntry&) = delete;
+
+    static SlotEntry makeNode(std::unique_ptr<Node> n) {
+        SlotEntry e;
+        e.kind = Kind::Node;
+        e.node = std::move(n);
+        return e;
+    }
+    static SlotEntry makeGroup(Group* g) {
+        SlotEntry e;
+        e.kind = Kind::Group;
+        e.group = g;
+        return e;
+    }
+};
+
+inline Node* entryNode(SlotEntry& e) {
+    return e.kind == SlotEntry::Kind::Node ? e.node.get() : nullptr;
+}
+inline const Node* entryNode(const SlotEntry& e) {
+    return e.kind == SlotEntry::Kind::Node ? e.node.get() : nullptr;
+}
+
+// Base class for every widget instance.
+class Node {
+public:
+    Node(NodeKind k, Modifier m) : kind(k), mod(std::move(m)), key(mod.key_) {}
+    virtual ~Node() = default;
+
+    Node(const Node&) = delete;
+    Node& operator=(const Node&) = delete;
+
+    // Identity for reconciliation: kind + optional key.
+    bool sameIdentity(const Node& other) const {
+        if (kind != other.kind) return false;
+        if (key.empty() || other.key.empty()) return true;   // unkeyed: positional
+        return key == other.key;
+    }
+
+    // Copy configuration from a freshly-emitted twin. Interaction state
+    // (hovered/pressed), layout results, and content group refs are NOT copied
+    // (they belong to the reused node's identity).
+    virtual void applyConfig(const Node& src) {
+        mod = src.mod;
+        key = src.key;
+    }
+
+    // Compose-style two-pass layout.
+    virtual Size measure(const Constraints& c, Composer& comp) = 0;
+    virtual void place(int x, int y) = 0;   // sets the absolute bounds rect
+
+    // Widget-specific content drawing (modifier backdrop/border handled by
+    // Composer::drawNode).
+    virtual void draw(Canvas& cv) = 0;
+
+    // ---- focus / keyboard (implemented by focusable widgets) -------------
+    // The Composer routes keyboard input to the focused node; the default
+    // implementations ignore it. Key codes follow Composer::Key (Win32
+    // VK_* / ASCII values); mods is a bitmask of Key::Mod* flags; comp is
+    // the routing Composer (for text measurement). Return true from the
+    // handlers when the input was consumed (a repaint is scheduled).
+    virtual bool isFocusable() const { return false; }
+    virtual bool handleTextInput(std::string_view /*text*/) { return false; }
+    virtual bool handleKeyDown(int keyCode, int mods, Composer& comp) {
+        (void)keyCode;
+        (void)mods;
+        (void)comp;
+        return false;
+    }
+    // Called when the node gains (or re-gains) focus from a click at (x, y),
+    // so a text widget can position its caret (multi-line ones use the y).
+    virtual void onFocus(Composer& comp, int x, int y) {
+        (void)comp;
+        (void)x;
+        (void)y;
+    }
+    // Called on mouse-move while the left button is held on a focused node
+    // (drag): a text widget extends its selection to (x, y).
+    virtual void onDrag(Composer& comp, int x, int y) {
+        (void)comp;
+        (void)x;
+        (void)y;
+    }
+
+    // ---- scroll containers ------------------------------------------------
+    // A scroll container pushes a viewport clip around its content group's
+    // drawing; the Composer pops it afterwards. Return true if a clip was
+    // pushed. The container's own draw() then draws overlays (scrollbar).
+    virtual bool clipContent(Canvas& cv) {
+        (void)cv;
+        return false;
+    }
+    // Whether this node is a scroll container (for mouse-wheel routing).
+    virtual bool isScrollContainer() const { return false; }
+    // Scroll by the given number of DIPs (positive = up). Return
+    // true if the scroll offset actually moved (the Composer re-lays-out).
+    virtual bool onScroll(int dips) {
+        (void)dips;
+        return false;
+    }
+    // Same for horizontal scrolling (positive = left).
+    virtual bool onHScroll(int dips) {
+        (void)dips;
+        return false;
+    }
+
+    // ---- scrollbar interaction ------------------------------------------
+    // Called when the left button goes down: return true when (x, y) is on
+    // this scroll container's scrollbar (a drag begins; the grab offset from
+    // the thumb's start is recorded internally). Scrollbars are drawn INSIDE
+    // the container and overlap its content, so the Composer checks them
+    // before hit-testing content.
+    virtual bool scrollbarHit(int x, int y) {
+        (void)x;
+        (void)y;
+        return false;
+    }
+    // Continue a scrollbar drag at (x, y). Return true if the scroll moved.
+    virtual bool scrollbarDrag(int x, int y) {
+        (void)x;
+        (void)y;
+        return false;
+    }
+    // The drag ended (button released, or the node was destroyed mid-drag).
+    virtual void scrollbarDragEnd() {}
+
+    NodeKind kind = NodeKind::Box;
+    Modifier mod;
+    std::string key;
+
+    // For layout nodes: the group whose entries are this node's children.
+    Group* contentGroup = nullptr;
+
+    Rect bounds{};          // absolute position after layout (DIPs)
+    Size measuredSize{};    // size produced by measure() this pass
+
+    // Interaction state (persists across recomposition via node reuse).
+    bool hovered = false;
+    bool pressed = false;
+    bool focused = false;   // the Composer's focused node (text fields)
+};
+
+} // namespace v1
+} // namespace miune

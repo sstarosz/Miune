@@ -1,0 +1,2039 @@
+// Miune — built-in widgets: Text, Button, Column, Row, Box, Spacer, Switch.
+//
+// Usage inside a composable (ComposeScope& s):
+//
+//   Column(s, Modifier{}.padding(16).fillMaxWidth(), [&] {
+//       Text(s, "Hello", Modifier{}, Font{"Segoe UI", 22, FontWeight::Bold}, Colors::text);
+//       Button(s, "Press me", Modifier{}.clickable([count]{ count->set(count->get() + 1); }));
+//   });
+
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/composer.hpp"
+#include "miune/core/layout.hpp"
+#include "miune/core/modifier.hpp"
+#include "miune/core/node.hpp"
+#include "miune/core/theme.hpp"
+#include "miune/core/utf8.hpp"
+
+namespace miune { inline namespace v1 {
+
+// ---------------------------------------------------------------------------
+// Group traversal: iterate every node reachable through a group's entries in
+// draw order (nested groups are transparent containers).
+// ---------------------------------------------------------------------------
+template <typename F>
+inline void forEachNodeInGroup(Group& g, F&& f) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            f(*e.node);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            forEachNodeInGroup(*e.group, f);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cross-axis alignment helper
+// ---------------------------------------------------------------------------
+inline int crossAlignOffset(const Modifier& child, const Modifier& parent,
+                            int available, int childSize) {
+    const Modifier::Align a =
+        child.align_.value_or(parent.align_.value_or(Modifier::Align::Start));
+    if (a == Modifier::Align::Center) return (available - childSize) / 2;
+    if (a == Modifier::Align::End) return available - childSize;
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// ColumnNode — stacks children vertically.
+// ---------------------------------------------------------------------------
+struct ColumnNode : Node {
+    int spacing = 0;
+    std::vector<Node*> flatChildren_;
+    std::vector<Size> childSizes_;
+
+    explicit ColumnNode(Modifier m, int spacing_ = 0)
+        : Node(NodeKind::Column, std::move(m)), spacing(spacing_) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        spacing = static_cast<const ColumnNode&>(src).spacing;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            flatChildren_.clear();
+            childSizes_.clear();
+            if (contentGroup) {
+                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                    flatChildren_.push_back(&ch);
+                });
+            }
+            int maxW = 0;
+            int sumH = 0;
+            float totalWeight = 0.f;
+            int n = 0;
+            for (Node* ch : flatChildren_) {
+                if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
+                Constraints cc{0, ic.maxW, 0, Constraints::kUnbounded};
+                Size s = ch->measure(cc, comp);
+                ch->measuredSize = s;
+                childSizes_.push_back(s);
+                maxW = std::max(maxW, s.w);
+                if (n > 0) sumH += spacing;
+                sumH += s.h;
+                ++n;
+            }
+            int contentH = sumH;
+            if (totalWeight > 0.f && ic.hasBoundedHeight()) {
+                const int extra = std::max(0, ic.maxH - sumH);
+                if (extra > 0) {
+                    for (size_t i = 0; i < childSizes_.size(); ++i) {
+                        if (flatChildren_[i]->mod.weight_ > 0.f) {
+                            childSizes_[i].h += static_cast<int>(
+                                extra * flatChildren_[i]->mod.weight_ / totalWeight);
+                        }
+                    }
+                    contentH = ic.maxH;
+                }
+            }
+            return Size{maxW, contentH};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        int cy = y + mod.padTop();
+        for (size_t i = 0; i < flatChildren_.size(); ++i) {
+            Node* ch = flatChildren_[i];
+            const int childW = (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
+            const int childH = (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
+            const int availW = measuredSize.w - mod.padLeft() - mod.padRight();
+            const int childX = x + mod.padLeft() + crossAlignOffset(ch->mod, mod, availW, childW);
+            ch->place(childX, cy);
+            if (ch->mod.weight_ > 0.f) ch->bounds.h = childH;
+            cy += childH + spacing;
+        }
+    }
+
+    void draw(Canvas&) override {}
+};
+
+// ---------------------------------------------------------------------------
+// RowNode — stacks children horizontally.
+// ---------------------------------------------------------------------------
+struct RowNode : Node {
+    int spacing = 0;
+    std::vector<Node*> flatChildren_;
+    std::vector<Size> childSizes_;
+
+    explicit RowNode(Modifier m, int spacing_ = 0)
+        : Node(NodeKind::Row, std::move(m)), spacing(spacing_) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        spacing = static_cast<const RowNode&>(src).spacing;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            flatChildren_.clear();
+            childSizes_.clear();
+            if (contentGroup) {
+                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                    flatChildren_.push_back(&ch);
+                });
+            }
+            int maxH = 0;
+            int sumW = 0;
+            float totalWeight = 0.f;
+            int n = 0;
+            for (Node* ch : flatChildren_) {
+                if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
+                Constraints cc{0, Constraints::kUnbounded, 0, ic.maxH};
+                Size s = ch->measure(cc, comp);
+                ch->measuredSize = s;
+                childSizes_.push_back(s);
+                maxH = std::max(maxH, s.h);
+                if (n > 0) sumW += spacing;
+                sumW += s.w;
+                ++n;
+            }
+            int contentW = sumW;
+            if (totalWeight > 0.f && ic.hasBoundedWidth()) {
+                const int extra = std::max(0, ic.maxW - sumW);
+                if (extra > 0) {
+                    for (size_t i = 0; i < childSizes_.size(); ++i) {
+                        if (flatChildren_[i]->mod.weight_ > 0.f) {
+                            childSizes_[i].w += static_cast<int>(
+                                extra * flatChildren_[i]->mod.weight_ / totalWeight);
+                        }
+                    }
+                    contentW = ic.maxW;
+                }
+            }
+            return Size{contentW, maxH};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        int cx = x + mod.padLeft();
+        for (size_t i = 0; i < flatChildren_.size(); ++i) {
+            Node* ch = flatChildren_[i];
+            const int childW = (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
+            const int childH = (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
+            const int availH = measuredSize.h - mod.padTop() - mod.padBottom();
+            const int childY = y + mod.padTop() + crossAlignOffset(ch->mod, mod, availH, childH);
+            ch->place(cx, childY);
+            if (ch->mod.weight_ > 0.f) ch->bounds.w = childW;
+            cx += childW + spacing;
+        }
+    }
+
+    void draw(Canvas&) override {}
+};
+
+// ---------------------------------------------------------------------------
+// BoxNode — overlays children (later children draw on top).
+// ---------------------------------------------------------------------------
+struct BoxNode : Node {
+    std::vector<Node*> flatChildren_;
+
+    explicit BoxNode(Modifier m) : Node(NodeKind::Box, std::move(m)) {}
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            flatChildren_.clear();
+            if (contentGroup) {
+                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                    flatChildren_.push_back(&ch);
+                });
+            }
+            int w = 0, h = 0;
+            for (Node* ch : flatChildren_) {
+                Constraints cc{0, ic.maxW, 0, ic.maxH};
+                Size s = ch->measure(cc, comp);
+                ch->measuredSize = s;
+                w = std::max(w, s.w);
+                h = std::max(h, s.h);
+            }
+            return Size{w, h};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        const int availW = measuredSize.w - mod.padLeft() - mod.padRight();
+        const int availH = measuredSize.h - mod.padTop() - mod.padBottom();
+        for (Node* ch : flatChildren_) {
+            const int childX = x + mod.padLeft() +
+                               crossAlignOffset(ch->mod, mod, availW, ch->measuredSize.w);
+            const int childY = y + mod.padTop() +
+                               crossAlignOffset(ch->mod, mod, availH, ch->measuredSize.h);
+            ch->place(childX, childY);
+        }
+    }
+
+    void draw(Canvas&) override {}
+};
+
+// ---------------------------------------------------------------------------
+// ThemeNode — transparent container that establishes a theme for its subtree
+// while it is materialized (built by WithTheme in element.hpp). Inherits
+// BoxNode's layout; materialize pushes the theme guard for the whole subtree,
+// so deferred sections at ANY depth resolve currentTheme() against it.
+// ---------------------------------------------------------------------------
+struct ThemeNode : BoxNode {
+    State<Theme> themeState;
+
+    explicit ThemeNode(State<Theme> ts) : BoxNode(Modifier{}), themeState(std::move(ts)) {
+        kind = NodeKind::Theme;
+    }
+
+    void applyConfig(const Node& src) override {
+        BoxNode::applyConfig(src);
+        themeState = static_cast<const ThemeNode&>(src).themeState;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// TextNode
+// ---------------------------------------------------------------------------
+struct TextNode : Node {
+    std::string text;
+    Font font;
+    Color color;
+
+    TextNode(Modifier m, std::string text_, Font font_ = {}, Color color_ = Colors::text)
+        : Node(NodeKind::Text, std::move(m)),
+          text(std::move(text_)),
+          font(std::move(font_)),
+          color(color_) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const TextNode&>(src);
+        text = o.text;
+        font = o.font;
+        color = o.color;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        const Size t = comp.measureText(text, font);
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) { return t; });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void draw(Canvas& cv) override {
+        cv.drawText(text, font, color, bounds.x + mod.padLeft(), bounds.y + mod.padTop());
+    }
+};
+
+// ---------------------------------------------------------------------------
+// ButtonNode
+// ---------------------------------------------------------------------------
+struct ButtonNode : Node {
+    std::string label;
+    Font font;
+    Color bg;
+    Color fg;
+    Color focusColor;
+    int radius = 6;
+
+    ButtonNode(Modifier m, std::string label_, Color bg_ = Colors::primary,
+               Color fg_ = Colors::white, Font font_ = {},
+               Color focusColor_ = currentTheme().primary)
+        : Node(NodeKind::Button, std::move(m)),
+          label(std::move(label_)),
+          font(std::move(font_)),
+          bg(bg_),
+          fg(fg_),
+          focusColor(focusColor_) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const ButtonNode&>(src);
+        label = o.label;
+        font = o.font;
+        bg = o.bg;
+        fg = o.fg;
+        focusColor = o.focusColor;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        const Size t = comp.measureText(label, font);
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{t.w + 24, t.h + 12};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void draw(Canvas& cv) override {
+        Color fill = bg;
+        if (pressed) fill = darken(bg, 0.18f);
+        else if (hovered) fill = lighten(bg, 0.07f);
+        cv.fillRoundedRect(bounds, static_cast<float>(radius), fill);
+        if (focused) {   // Tab traversal focus ring
+            cv.strokeRoundedRect(bounds, static_cast<float>(radius), 2.f,
+                                 focusColor);
+        }
+        const Size t = cv.measureText(label, font);
+        cv.drawText(label, font, fg,
+                    bounds.x + (bounds.w - t.w) / 2,
+                    bounds.y + (bounds.h - t.h) / 2);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// SpacerNode
+// ---------------------------------------------------------------------------
+struct SpacerNode : Node {
+    explicit SpacerNode(Modifier m) : Node(NodeKind::Spacer, std::move(m)) {}
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        (void)comp;
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{0, 0};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void draw(Canvas&) override {}
+};
+
+// ---------------------------------------------------------------------------
+// SwitchNode — controlled toggle track + knob.
+// ---------------------------------------------------------------------------
+struct SwitchNode : Node {
+    bool on = false;
+    Color onColor = Colors::primary;
+    Color offColor = Colors::trackOff;
+    Color knobColor = Colors::white;
+    Color focusColor;
+
+    SwitchNode(Modifier m, bool on_ = false,
+               Color onColor_ = Colors::primary,
+               Color offColor_ = Colors::trackOff,
+               Color knobColor_ = Colors::white,
+               Color focusColor_ = currentTheme().primary)
+        : Node(NodeKind::Switch, std::move(m)), on(on_),
+          onColor(onColor_), offColor(offColor_), knobColor(knobColor_),
+          focusColor(focusColor_) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const SwitchNode&>(src);
+        on = o.on;
+        onColor = o.onColor;
+        offColor = o.offColor;
+        knobColor = o.knobColor;
+        focusColor = o.focusColor;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        (void)comp;
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{44, 26};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void draw(Canvas& cv) override {
+        const float radius = static_cast<float>(bounds.h) / 2.f;
+        Color track;
+        if (on) {
+            track = pressed ? darken(onColor, 0.15f)
+                            : hovered ? lighten(onColor, 0.10f)
+                                      : onColor;
+        } else {
+            track = pressed ? darken(offColor, 0.15f)
+                            : hovered ? lighten(offColor, 0.10f)
+                                      : offColor;
+        }
+        cv.fillRoundedRect(bounds, radius, track);
+        const int knobD = bounds.h - 6;
+        const int knobX = on ? bounds.right() - 3 - knobD : bounds.x + 3;
+        cv.fillRoundedRect({knobX, bounds.y + 3, knobD, knobD},
+                           static_cast<float>(knobD) / 2.f, knobColor);
+        if (focused) {   // Tab traversal focus ring
+            cv.strokeRoundedRect(bounds, radius, 2.f, focusColor);
+        }
+    }
+};
+
+// ---------------------------------------------------------------------------
+// TextFieldNode — single-line editable text.
+//
+// Controlled by a State<std::string> (the single source of truth): typing
+// writes it, external writes are reflected. The owning composable is
+// subscribed to the value when the node is built, so edits recompose exactly
+// that section. The caret is per-node interaction state and survives
+// recomposition (the node is reused by identity).
+// ---------------------------------------------------------------------------
+struct TextFieldNode : Node {
+    static constexpr int kPadH = 6;    // internal horizontal padding
+    static constexpr int kPadV = 4;    // internal vertical padding
+    static constexpr int kMinW = 120;  // default minimum field width
+
+    State<std::string> value;
+    Font font;
+    Color textColor;
+    Color bg;
+    Color borderColor;
+    Color caretColor;
+    int caret = 0;      // byte index into value.get() (on a UTF-8 boundary);
+                        // also the selection's ACTIVE edge while dragging
+    int selAnchor = -1; // fixed selection edge (byte index); -1 = no selection
+    int scrollX = 0;    // horizontal scroll so the caret stays visible
+
+    TextFieldNode(Modifier m, State<std::string> v,
+                  Font font_ = currentTheme().body,
+                  Color textColor_ = currentTheme().text,
+                  Color bg_ = currentTheme().surface,
+                  Color borderColor_ = currentTheme().border,
+                  Color caretColor_ = currentTheme().primary)
+        : Node(NodeKind::TextField, std::move(m)),
+          value(std::move(v)), font(std::move(font_)), textColor(textColor_),
+          bg(bg_), borderColor(borderColor_), caretColor(caretColor_) {
+        // Subscribe the owning group to the value: typing writes this State,
+        // so the section that built the field must recompose. (Reads during
+        // measure/draw happen outside a group run and would record nothing.)
+        (void)value.get();
+    }
+
+    bool isFocusable() const override { return true; }
+
+    bool hasSelection() const {
+        return selAnchor >= 0 && selAnchor != caret;
+    }
+    int selStart() const { return selAnchor < caret ? selAnchor : caret; }
+    int selEnd() const { return selAnchor > caret ? selAnchor : caret; }
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const TextFieldNode&>(src);
+        value = o.value;
+        font = o.font;
+        textColor = o.textColor;
+        bg = o.bg;
+        borderColor = o.borderColor;
+        caretColor = o.caretColor;
+        // caret / selAnchor / scrollX / focused are interaction state —
+        // preserved.
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size t = comp.measureText(value.get(), font);
+        if (t.h <= 0) {
+            // Empty text measures 0 tall on real canvases — an empty field
+            // would collapse to a thin strip. Use the font's line height.
+            t.h = comp.measureText(" ", font).h;
+        }
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{std::max(t.w + 2 * kPadH, kMinW), t.h + 2 * kPadV};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    // Rendered width of the text before byte index caret. Measured as ONE
+    // layout of the prefix (never summed per character): per-character
+    // measureText calls each round their width up, and summing those rounded
+    // values drifts the caret progressively past the real glyph positions
+    // with proportional fonts. A single prefix layout matches the advance of
+    // the text drawn by drawText within 1px, exactly like onFocus does.
+    static int prefixWidth(Canvas& cv, const std::string& text, int caret,
+                           const Font& font) {
+        return cv.measureText(std::string_view(text.data(),
+                                               static_cast<size_t>(caret)),
+                              font)
+            .w;
+    }
+
+    // Byte caret nearest to a click/drag x (clamped to the field's edges).
+    int caretFromX(Composer& comp, int x) const {
+        const std::string text = value.get();
+        const int baseX = bounds.x + mod.padLeft() + kPadH - scrollX;
+        const int contentX = bounds.x + mod.padLeft();
+        const int contentW = bounds.w - mod.padLeft() - mod.padRight();
+        if (x <= contentX) return 0;
+        if (x >= contentX + contentW) return static_cast<int>(text.size());
+        int best = static_cast<int>(text.size());
+        int bestDist = 1 << 30;
+        size_t i = 0;
+        for (;;) {
+            const int px = baseX + comp.measureText(
+                                       std::string_view(text.data(), i), font)
+                                       .w;
+            const int dist = px > x ? px - x : x - px;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = static_cast<int>(i);
+            }
+            if (i >= text.size()) break;
+            i = utf8NextBoundary(text, i);
+        }
+        return best;
+    }
+
+    void onFocus(Composer& comp, int x, int) override {
+        caret = caretFromX(comp, x);
+        selAnchor = -1;   // a plain click clears any selection
+    }
+
+    void onDrag(Composer& comp, int x, int) override {
+        if (selAnchor < 0) selAnchor = caret;   // anchor at the press point
+        caret = caretFromX(comp, x);
+    }
+
+    // Insert UTF-8 text, replacing the selection if any; writes the State.
+    bool handleTextInput(std::string_view text) override {
+        std::string cur = value.get();
+        size_t start = static_cast<size_t>(
+            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        size_t end = start;
+        if (hasSelection()) {
+            start = static_cast<size_t>(selStart());
+            end = static_cast<size_t>(selEnd());
+        }
+        std::string next;
+        next.reserve(cur.size() - (end - start) + text.size());
+        next.append(cur, 0, start);
+        next.append(text);
+        next.append(cur, end);
+        caret = static_cast<int>(start + text.size());
+        selAnchor = -1;
+        value->set(std::move(next));
+        return true;
+    }
+
+    bool handleKeyDown(int keyCode, int mods, Composer&) override {
+        std::string cur = value.get();
+        const size_t pos = static_cast<size_t>(
+            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        const bool shift = (mods & Key::ModShift) != 0;
+        const bool ctrl = (mods & Key::ModCtrl) != 0;
+        const bool alt = (mods & Key::ModAlt) != 0;
+
+        // Ctrl+A selects all — but NOT when Alt is held too: Windows reports
+        // AltGr as Ctrl+Alt, so AltGr+a (e.g. Polish ą/Ą) would otherwise
+        // select everything and the following WM_CHAR would wipe the field.
+        if (ctrl && !alt && keyCode == Key::A) {
+            selAnchor = 0;
+            caret = static_cast<int>(cur.size());
+            return true;
+        }
+        switch (keyCode) {
+            case Key::Backspace:
+            case Key::Delete: {
+                size_t s = pos, e = pos;
+                if (hasSelection()) {
+                    s = static_cast<size_t>(selStart());
+                    e = static_cast<size_t>(selEnd());
+                } else if (keyCode == Key::Backspace && pos > 0) {
+                    s = utf8PrevBoundary(cur, pos);
+                } else if (keyCode == Key::Delete && pos < cur.size()) {
+                    e = utf8NextBoundary(cur, pos);
+                } else {
+                    return false;
+                }
+                value->set(cur.substr(0, s) + cur.substr(e));
+                caret = static_cast<int>(s);
+                selAnchor = -1;
+                return true;
+            }
+            case Key::Left:
+            case Key::Right:
+            case Key::Home:
+            case Key::End: {
+                size_t np = pos;
+                switch (keyCode) {
+                    case Key::Left: np = utf8PrevBoundary(cur, pos); break;
+                    case Key::Right: np = utf8NextBoundary(cur, pos); break;
+                    case Key::Home: np = 0; break;
+                    case Key::End: np = cur.size(); break;
+                    default: break;
+                }
+                if (shift) {
+                    if (selAnchor < 0) selAnchor = static_cast<int>(pos);
+                    caret = static_cast<int>(np);   // extend the selection
+                } else {
+                    caret = static_cast<int>(np);
+                    selAnchor = -1;                  // collapse it
+                }
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    void draw(Canvas& cv) override {
+        const std::string text = value.get();
+        if (caret < 0) caret = 0;
+        if (caret > static_cast<int>(text.size()))
+            caret = static_cast<int>(text.size());
+
+        const int pl = mod.padLeft(), pt = mod.padTop();
+        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int contentX = bounds.x + pl;
+        const int contentY = bounds.y + pt;
+        const int contentW = bounds.w - pl - pr;
+        const int contentH = bounds.h - pt - pb;
+        const int textX = contentX + kPadH;
+        const int textY = contentY + kPadV;
+
+        cv.fillRoundedRect(bounds, 4.f, bg);
+
+        const int caretOffset = prefixWidth(cv, text, caret, font);
+        if (focused) {
+            // Keep the caret visible (auto-scroll); unfocused shows the start.
+            const int viewW = contentW - 2 * kPadH;
+            if (caretOffset - scrollX < 0) scrollX = caretOffset;
+            else if (viewW > 0 && caretOffset - scrollX >= viewW)
+                scrollX = caretOffset - viewW + 2;
+            const int maxScroll = std::max(
+                0, cv.measureText(text, font).w - std::max(0, viewW));
+            scrollX = std::clamp(scrollX, 0, maxScroll);
+        } else {
+            scrollX = 0;
+        }
+
+        cv.pushClip(Rect{contentX, contentY, contentW, contentH});
+        if (focused && hasSelection()) {
+            const int sx = textX + prefixWidth(cv, text, selStart(), font) - scrollX;
+            const int ex = textX + prefixWidth(cv, text, selEnd(), font) - scrollX;
+            const int selH = std::max(1, contentH - 2 * kPadV - 2);
+            cv.fillRect(Rect{sx, textY + 1, std::max(1, ex - sx), selH},
+                        caretColor.withAlpha(70));
+        }
+        cv.drawText(text, font, textColor, textX - scrollX, textY);
+        cv.popClip();
+
+        if (focused) {
+            const int cx = textX + caretOffset - scrollX;
+            const int caretH = std::max(1, contentH - 2 * kPadV - 2);
+            cv.fillRect(Rect{cx, textY + 1, 2, caretH}, caretColor);
+            cv.strokeRoundedRect(bounds, 4.f, 1.5f, caretColor);
+        } else {
+            cv.strokeRoundedRect(bounds, 4.f, 1.f, borderColor);
+        }
+    }
+};
+
+// ---------------------------------------------------------------------------
+// TextAreaNode — multi-line editable text.
+//
+// Word-wraps to the content width, scrolls vertically, and shares the
+// TextField's editing model (State-controlled, caret + selection, UTF-8).
+// Enter inserts a newline; Up/Down move between lines; Home/End are
+// line-aware. Vertical scroll keeps the caret visible; there is no
+// horizontal scroll in v1 (long unbroken lines clip).
+// ---------------------------------------------------------------------------
+struct TextAreaNode : Node {
+    static constexpr int kPadH = 8;    // internal horizontal padding
+    static constexpr int kPadV = 6;    // internal vertical padding
+    static constexpr int kMinW = 160;  // default minimum width
+    static constexpr int kMinLines = 3;   // default minimum visible lines
+
+    struct LineInfo {
+        size_t begin = 0;   // byte offset of the line's first char
+        size_t end = 0;     // one past the line's last char (excludes '\n')
+        int width = 0;      // measured width of the line's text
+    };
+
+    State<std::string> value;
+    Font font;
+    Color textColor;
+    Color bg;
+    Color borderColor;
+    Color caretColor;
+    int caret = 0;          // byte index; the selection's active edge while
+                            // dragging
+    int selAnchor = -1;     // fixed selection edge; -1 = no selection
+    int scrollY = 0;        // vertical scroll so the caret stays visible
+    int navX = -1;          // preferred caret x while moving up/down
+    std::vector<LineInfo> lines;   // wrapped layout (rebuilt on measure)
+    int lineHeight = 14;           // measured line height of the font
+    size_t laidOutLen = 0;         // text length the lines_ table covers
+    int wrapWidth = -1;            // content width used for wrapping
+
+    TextAreaNode(Modifier m, State<std::string> v,
+                 Font font_ = currentTheme().body,
+                 Color textColor_ = currentTheme().text,
+                 Color bg_ = currentTheme().surface,
+                 Color borderColor_ = currentTheme().border,
+                 Color caretColor_ = currentTheme().primary)
+        : Node(NodeKind::TextArea, std::move(m)),
+          value(std::move(v)), font(std::move(font_)), textColor(textColor_),
+          bg(bg_), borderColor(borderColor_), caretColor(caretColor_) {
+        // Subscribe the owning group to the value (see TextFieldNode).
+        (void)value.get();
+    }
+
+    bool isFocusable() const override { return true; }
+
+    bool hasSelection() const {
+        return selAnchor >= 0 && selAnchor != caret;
+    }
+    int selStart() const { return selAnchor < caret ? selAnchor : caret; }
+    int selEnd() const { return selAnchor > caret ? selAnchor : caret; }
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const TextAreaNode&>(src);
+        value = o.value;
+        font = o.font;
+        textColor = o.textColor;
+        bg = o.bg;
+        borderColor = o.borderColor;
+        caretColor = o.caretColor;
+        // caret / selAnchor / scrollY / navX / focused are interaction state.
+    }
+
+    // ---- wrapped layout ---------------------------------------------------
+
+    // Rebuild lines_ by greedy word-wrap of text to maxW (maxW <= 0 means no
+    // wrapping). Uses the Composer's measureText so both D2D and the test
+    // canvases agree with how each line is drawn.
+    void relayout(Composer& comp, const std::string& text, int maxW) {
+        lineHeight = std::max(1, comp.measureText(" ", font).h);
+        lines.clear();
+        if (maxW <= 0) maxW = 1 << 28;
+        size_t pos = 0;
+        const size_t n = text.size();
+        while (pos <= n) {
+            const size_t nl = text.find('\n', pos);
+            const size_t hardEnd = (nl == std::string::npos) ? n : nl;
+            const size_t end = wrapSegment(comp, text, pos, hardEnd, maxW);
+            lines.push_back(
+                {pos, end,
+                 comp.measureText(std::string_view(text).substr(pos, end - pos),
+                                  font).w});
+            if (end < hardEnd) {
+                pos = end;   // wrapped inside the segment
+                continue;
+            }
+            if (nl != std::string::npos) {
+                pos = nl + 1;
+                if (pos == n) {   // trailing newline → one empty final line
+                    lines.push_back({pos, pos, 0});
+                    break;
+                }
+                continue;
+            }
+            break;
+        }
+        if (lines.empty()) lines.push_back({0, 0, 0});
+        laidOutLen = text.size();
+        wrapWidth = maxW;
+    }
+
+    // Greedy word wrap of text[start, hardEnd): the longest fitting prefix,
+    // breaking after the last space inside it (or mid-word if a single word
+    // is wider than the line).
+    size_t wrapSegment(Composer& comp, const std::string& text, size_t start,
+                       size_t hardEnd, int maxW) const {
+        if (start >= hardEnd || maxW <= 0) return hardEnd;
+        size_t fitEnd = start;
+        size_t lastSpace = std::string::npos;
+        size_t i = start;
+        while (i < hardEnd) {
+            if (text[i] == ' ') lastSpace = i;
+            const size_t next = utf8NextBoundary(text, i);
+            const std::string_view cand(text.data() + start, next - start);
+            if (comp.measureText(cand, font).w <= maxW) {
+                fitEnd = next;
+                i = next;
+            } else {
+                break;
+            }
+        }
+        if (fitEnd == start) {
+            // Even the first character overflows: hard-break after the
+            // longest fitting prefix (at least one full codepoint).
+            size_t lo = start;
+            while (lo < hardEnd) {
+                const size_t next = std::min(utf8NextBoundary(text, lo), hardEnd);
+                const std::string_view cand(text.data() + start, next - start);
+                if (comp.measureText(cand, font).w > maxW) break;
+                lo = next;
+            }
+            return std::max(lo, utf8NextBoundary(text, start));
+        }
+        if (i >= hardEnd) return hardEnd;   // the whole segment fits — no wrap
+        if (lastSpace != std::string::npos && lastSpace + 1 > start &&
+            lastSpace + 1 <= fitEnd) {
+            return lastSpace + 1;   // break after the last fitting space
+        }
+        return fitEnd;
+    }
+
+    int caretLine() const {
+        if (lines.empty()) return 0;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            if (caret >= static_cast<int>(lines[i].begin) &&
+                caret <= static_cast<int>(lines[i].end)) {
+                return static_cast<int>(i);
+            }
+        }
+        return static_cast<int>(lines.size()) - 1;
+    }
+
+    // Horizontal x of the caret within its line (content-relative).
+    int caretX(Composer& comp, const std::string& text) const {
+        const LineInfo& l = lines[caretLine()];
+        return comp.measureText(std::string_view(text.data() + l.begin,
+                                                 caret - l.begin),
+                                font).w;
+    }
+
+    // Byte caret nearest to (x, y) in content coordinates.
+    int caretFromPoint(Composer& comp, const std::string& text, int x,
+                       int y) const {
+        const int baseY = bounds.y + mod.padTop() + kPadV - scrollY;
+        int line = (y - baseY) / lineHeight;
+        if (line < 0) line = 0;
+        if (line >= static_cast<int>(lines.size()))
+            line = static_cast<int>(lines.size()) - 1;
+        const LineInfo& l = lines[static_cast<size_t>(line)];
+        int best = static_cast<int>(l.begin);
+        int bestDist = 1 << 30;
+        for (size_t i = l.begin;;) {
+            const int px =
+                bounds.x + mod.padLeft() + kPadH +
+                comp.measureText(std::string_view(text.data() + l.begin,
+                                                  i - l.begin),
+                                 font).w;
+            const int dist = px > x ? px - x : x - px;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = static_cast<int>(i);
+            }
+            if (i >= l.end) break;
+            i = utf8NextBoundary(text, i);
+        }
+        return best;
+    }
+
+    // Byte caret in `line` whose x is nearest to the given x.
+    int byteAtX(Composer& comp, const std::string& text, int line,
+                int x) const {
+        const LineInfo& l = lines[static_cast<size_t>(line)];
+        int best = static_cast<int>(l.begin);
+        int bestDist = 1 << 30;
+        for (size_t i = l.begin;;) {
+            const int px =
+                comp.measureText(std::string_view(text.data() + l.begin,
+                                                  i - l.begin),
+                                 font).w;
+            const int dist = px > x ? px - x : x - px;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = static_cast<int>(i);
+            }
+            if (i >= l.end) break;
+            i = utf8NextBoundary(text, i);
+        }
+        return best;
+    }
+
+    void onFocus(Composer& comp, int x, int y) override {
+        const std::string text = value.get();
+        caret = caretFromPoint(comp, text, x, y);
+        selAnchor = -1;
+        navX = -1;
+    }
+
+    void onDrag(Composer& comp, int x, int y) override {
+        if (selAnchor < 0) selAnchor = caret;   // anchor at the press point
+        const std::string text = value.get();
+        caret = caretFromPoint(comp, text, x, y);
+        navX = -1;
+    }
+
+    // Insert UTF-8 text, replacing the selection if any; writes the State.
+    bool handleTextInput(std::string_view text) override {
+        std::string cur = value.get();
+        size_t start = static_cast<size_t>(
+            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        size_t end = start;
+        if (hasSelection()) {
+            start = static_cast<size_t>(selStart());
+            end = static_cast<size_t>(selEnd());
+        }
+        std::string next;
+        next.reserve(cur.size() - (end - start) + text.size());
+        next.append(cur, 0, start);
+        next.append(text);
+        next.append(cur, end);
+        caret = static_cast<int>(start + text.size());
+        selAnchor = -1;
+        navX = -1;
+        value->set(std::move(next));
+        return true;
+    }
+
+    bool handleKeyDown(int keyCode, int mods, Composer& comp) override {
+        std::string cur = value.get();
+        // Keep the line table fresh even if a key arrives before the next
+        // layout pass (e.g. a burst of WM_CHARs).
+        if (wrapWidth < 0 || cur.size() != laidOutLen) {
+            relayout(comp, cur, wrapWidth < 0 ? (1 << 28) : wrapWidth);
+        }
+        const size_t pos = static_cast<size_t>(
+            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        const bool shift = (mods & Key::ModShift) != 0;
+        const bool ctrl = (mods & Key::ModCtrl) != 0;
+        const bool alt = (mods & Key::ModAlt) != 0;
+
+        if (ctrl && !alt && keyCode == Key::A) {   // select all
+            selAnchor = 0;
+            caret = static_cast<int>(cur.size());
+            navX = -1;
+            return true;
+        }
+        switch (keyCode) {
+            case Key::Enter:
+                if (ctrl || alt) return false;
+                {   // insert a newline (replacing the selection if any)
+                    const size_t s = hasSelection() ? static_cast<size_t>(selStart()) : pos;
+                    const size_t e = hasSelection() ? static_cast<size_t>(selEnd()) : pos;
+                    std::string next;
+                    next.reserve(cur.size() - (e - s) + 1);
+                    next.append(cur, 0, s);
+                    next.push_back('\n');
+                    next.append(cur, e);
+                    caret = static_cast<int>(s + 1);
+                    selAnchor = -1;
+                    navX = -1;
+                    value->set(std::move(next));
+                }
+                return true;
+            case Key::Backspace:
+            case Key::Delete: {
+                size_t s = pos, e = pos;
+                if (hasSelection()) {
+                    s = static_cast<size_t>(selStart());
+                    e = static_cast<size_t>(selEnd());
+                } else if (keyCode == Key::Backspace && pos > 0) {
+                    s = utf8PrevBoundary(cur, pos);
+                } else if (keyCode == Key::Delete && pos < cur.size()) {
+                    e = utf8NextBoundary(cur, pos);
+                } else {
+                    return false;
+                }
+                value->set(cur.substr(0, s) + cur.substr(e));
+                caret = static_cast<int>(s);
+                selAnchor = -1;
+                navX = -1;
+                return true;
+            }
+            case Key::Left:
+            case Key::Right: {
+                const size_t np = (keyCode == Key::Left)
+                                      ? utf8PrevBoundary(cur, pos)
+                                      : utf8NextBoundary(cur, pos);
+                if (shift) {
+                    if (selAnchor < 0) selAnchor = static_cast<int>(pos);
+                    caret = static_cast<int>(np);
+                } else {
+                    caret = static_cast<int>(np);
+                    selAnchor = -1;
+                }
+                navX = -1;
+                return true;
+            }
+            case Key::Up:
+            case Key::Down: {
+                const int cl = caretLine();
+                if ((keyCode == Key::Up && cl == 0) ||
+                    (keyCode == Key::Down &&
+                     cl == static_cast<int>(lines.size()) - 1)) {
+                    return false;
+                }
+                if (navX < 0) navX = caretX(comp, cur);
+                const int target =
+                    byteAtX(comp, cur, cl + (keyCode == Key::Up ? -1 : 1), navX);
+                if (shift) {
+                    if (selAnchor < 0) selAnchor = caret;
+                    caret = target;
+                } else {
+                    caret = target;
+                    selAnchor = -1;
+                }
+                return true;
+            }
+            case Key::Home:
+            case Key::End: {
+                const int cl = caretLine();
+                const int np = (keyCode == Key::Home)
+                                   ? static_cast<int>(lines[static_cast<size_t>(cl)].begin)
+                                   : static_cast<int>(lines[static_cast<size_t>(cl)].end);
+                if (shift) {
+                    if (selAnchor < 0) selAnchor = caret;
+                    caret = np;
+                } else {
+                    caret = np;
+                    selAnchor = -1;
+                }
+                navX = -1;
+                return true;
+            }
+            default:
+                return false;
+        }
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        const std::string text = value.get();
+        const int pl = mod.padLeft();
+        const int pr = mod.padRight();
+        // The width the text wraps to: the effective content width, honoring
+        // size / fillMaxWidth overrides (not just the constraint max).
+        int contentMaxW = c.maxW - pl - pr - 2 * kPadH;
+        if (mod.size_ && mod.size_->w >= 0) {
+            contentMaxW = mod.size_->w - pl - pr - 2 * kPadH;
+        } else if (mod.fillMaxWidth_ && c.hasBoundedWidth()) {
+            contentMaxW = static_cast<int>(static_cast<float>(c.maxW) *
+                                           mod.fillFraction_) -
+                          pl - pr - 2 * kPadH;
+        }
+        int wrapW = contentMaxW;
+        if (wrapW < 20 || (!mod.size_ && !mod.fillMaxWidth_ &&
+                           c.maxW >= Constraints::kUnbounded)) {
+            wrapW = 1 << 28;   // effectively no wrapping
+        }
+        relayout(comp, text, wrapW);
+        const int contentH = static_cast<int>(lines.size()) * lineHeight;
+        int textW = 0;
+        for (const LineInfo& l : lines) textW = std::max(textW, l.width);
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{std::max(textW + 2 * kPadH, kMinW),
+                        std::max(contentH + 2 * kPadV,
+                                 kMinLines * lineHeight + 2 * kPadV)};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void draw(Canvas& cv) override {
+        const std::string text = value.get();
+        if (caret < 0) caret = 0;
+        if (caret > static_cast<int>(text.size()))
+            caret = static_cast<int>(text.size());
+
+        const int pl = mod.padLeft(), pt = mod.padTop();
+        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int contentX = bounds.x + pl;
+        const int contentY = bounds.y + pt;
+        const int contentW = bounds.w - pl - pr;
+        const int contentH = bounds.h - pt - pb;
+        const int textX = contentX + kPadH;
+        const int textY = contentY + kPadV;
+
+        cv.fillRoundedRect(bounds, 4.f, bg);
+
+        const int cl = caretLine();
+        const int cy = cl * lineHeight;
+        if (focused) {
+            // Keep the caret visible vertically.
+            const int viewH = contentH - 2 * kPadV;
+            if (cy < scrollY) scrollY = cy;
+            else if (viewH > 0 && cy + lineHeight > scrollY + viewH)
+                scrollY = cy + lineHeight - viewH;
+            const int maxScroll = std::max(
+                0, static_cast<int>(lines.size()) * lineHeight - viewH);
+            scrollY = std::clamp(scrollY, 0, maxScroll);
+        } else {
+            scrollY = 0;
+        }
+
+        cv.pushClip(Rect{contentX, contentY, contentW, contentH});
+        const int first = scrollY / lineHeight;
+        const int last = std::min(
+            static_cast<int>(lines.size()) - 1,
+            (scrollY + contentH) / lineHeight + 1);
+        for (int i = first; i <= last; ++i) {
+            const LineInfo& l = lines[static_cast<size_t>(i)];
+            const int ly = textY + i * lineHeight - scrollY;
+            if (focused && hasSelection()) {
+                const int ss = std::max(selStart(), static_cast<int>(l.begin));
+                const int se = std::min(selEnd(), static_cast<int>(l.end));
+                if (ss < se) {
+                    const int sx =
+                        textX + cv.measureText(std::string_view(text.data() + l.begin, ss - l.begin), font).w;
+                    const int ex =
+                        textX + cv.measureText(std::string_view(text.data() + l.begin, se - l.begin), font).w;
+                    cv.fillRect(Rect{sx, ly + 1, std::max(1, ex - sx),
+                                     std::max(1, lineHeight - 2)},
+                                caretColor.withAlpha(70));
+                }
+            }
+            cv.drawText(std::string_view(text.data() + l.begin, l.end - l.begin),
+                        font, textColor, textX, ly);
+        }
+        cv.popClip();
+
+        if (focused) {
+            const LineInfo& l = lines[static_cast<size_t>(cl)];
+            const int cx =
+                textX + cv.measureText(std::string_view(text.data() + l.begin, caret - l.begin), font).w;
+            const int carety = textY + cy - scrollY;
+            cv.fillRect(Rect{cx, carety + 1, 2, std::max(1, lineHeight - 2)},
+                        caretColor);
+            cv.strokeRoundedRect(bounds, 4.f, 1.5f, caretColor);
+        } else {
+            cv.strokeRoundedRect(bounds, 4.f, 1.f, borderColor);
+        }
+    }
+};
+
+// ---------------------------------------------------------------------------
+// ScrollColumnNode — a vertically scrollable viewport over its children.
+//
+// Children are measured with unbounded height and placed at SCROLLED
+// positions (their bounds are on-screen), so drawing and hit-testing need no
+// transformation. The node clips its content to the viewport (via
+// clipContent) and draws a scrollbar on top when the content overflows. The
+// viewport height comes from the constraints / Modifier (e.g. .height(200)
+// or .fillMaxHeight()); without a bounded height there is nothing to scroll.
+// Wheel input is routed by the Composer; the offset is per-node interaction
+// state, preserved across recomposition.
+// ---------------------------------------------------------------------------
+struct ScrollColumnNode : Node {
+    std::vector<Node*> flatChildren_;
+    std::vector<Size> childSizes_;
+    int contentH_ = 0;   // total content height (from the last measure)
+    int scrollY = 0;     // interaction state — preserved via node reuse
+    Color trackColor;
+    Color thumbColor;
+    // Scrollbar drag state (interaction state — preserved via node reuse).
+    bool barDragging_ = false;
+    int barGrabY_ = 0;   // pointer offset from the thumb's top at press
+
+    explicit ScrollColumnNode(Modifier m,
+                              Color trackColor_ = currentTheme().border.withAlpha(90),
+                              Color thumbColor_ = currentTheme().textSecondary.withAlpha(160))
+        : Node(NodeKind::ScrollColumn, std::move(m)),
+          trackColor(trackColor_), thumbColor(thumbColor_) {}
+
+    bool isScrollContainer() const override { return true; }
+
+    // DIPs, positive = up.
+    bool onScroll(int dips) override {
+        const int viewportH = bounds.h - mod.padTop() - mod.padBottom();
+        const int maxScroll = std::max(0, contentH_ - viewportH);
+        const int before = scrollY;
+        scrollY = std::clamp(scrollY - dips, 0, maxScroll);
+        return scrollY != before;
+    }
+
+    bool clipContent(Canvas& cv) override {
+        cv.pushClip(Rect{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
+                         bounds.w - mod.padLeft() - mod.padRight(),
+                         bounds.h - mod.padTop() - mod.padBottom()});
+        return true;
+    }
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const ScrollColumnNode&>(src);
+        trackColor = o.trackColor;
+        thumbColor = o.thumbColor;
+        // scrollY / barDragging_ are interaction state — preserved.
+    }
+
+    // ---- scrollbar interaction ----
+    int barMaxScroll() const {
+        const int viewportH = bounds.h - mod.padTop() - mod.padBottom();
+        return std::max(0, contentH_ - viewportH);
+    }
+    int barThumbH(int trackH) const {
+        if (trackH <= 0) return 0;
+        const float ratio = std::min(
+            1.f, static_cast<float>(trackH) /
+                     static_cast<float>(std::max(1, contentH_)));
+        return std::min(trackH, std::max(24, static_cast<int>(trackH * ratio)));
+    }
+    bool scrollbarHit(int x, int y) override {
+        const int maxScroll = barMaxScroll();
+        if (maxScroll <= 0) return false;
+        const int barX = bounds.right() - mod.padRight() - 6;
+        if (x < barX - 2 || x > barX + 6) return false;
+        const int y0 = bounds.y + mod.padTop();
+        const int trackH = bounds.h - mod.padTop() - mod.padBottom();
+        if (y < y0 || y > y0 + trackH) return false;
+        const int thumbH = barThumbH(trackH);
+        const int thumbY = y0 + (trackH - thumbH) * scrollY / maxScroll;
+        barGrabY_ = y - thumbY;   // keep the thumb under the pointer
+        barDragging_ = true;
+        return true;
+    }
+    bool scrollbarDrag(int x, int y) override {
+        (void)x;
+        if (!barDragging_) return false;
+        const int maxScroll = barMaxScroll();
+        const int y0 = bounds.y + mod.padTop();
+        const int trackH = bounds.h - mod.padTop() - mod.padBottom();
+        const int thumbH = barThumbH(trackH);
+        const int thumbMax = std::max(y0, y0 + trackH - thumbH);
+        const int thumbY = std::clamp(y - barGrabY_, y0, thumbMax);
+        const int target =
+            (thumbY - y0) * maxScroll / std::max(1, trackH - thumbH);
+        if (target == scrollY) return false;
+        scrollY = target;
+        return true;
+    }
+    void scrollbarDragEnd() override { barDragging_ = false; }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            flatChildren_.clear();
+            childSizes_.clear();
+            if (contentGroup) {
+                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                    flatChildren_.push_back(&ch);
+                });
+            }
+            int maxW = 0;
+            int sumH = 0;
+            for (Node* ch : flatChildren_) {
+                Constraints cc{0, ic.maxW, 0, Constraints::kUnbounded};
+                Size s = ch->measure(cc, comp);
+                ch->measuredSize = s;
+                childSizes_.push_back(s);
+                maxW = std::max(maxW, s.w);
+                sumH += s.h;
+            }
+            contentH_ = sumH;
+            int viewportH = sumH;
+            if (ic.hasBoundedHeight() && sumH > ic.maxH) viewportH = ic.maxH;
+            return Size{maxW, viewportH};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        const int pl = mod.padLeft(), pt = mod.padTop();
+        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int viewportH = measuredSize.h - pt - pb;
+        const int maxScroll = std::max(0, contentH_ - viewportH);
+        scrollY = std::clamp(scrollY, 0, maxScroll);
+        const int availW = measuredSize.w - pl - pr;
+        int cy = y + pt - scrollY;
+        for (size_t i = 0; i < flatChildren_.size(); ++i) {
+            Node* ch = flatChildren_[i];
+            const int childW =
+                (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
+            const int childH =
+                (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
+            const int childX = x + pl + crossAlignOffset(ch->mod, mod, availW, childW);
+            ch->place(childX, cy);
+            cy += childH;
+        }
+    }
+
+    // Scrollbar — called by the Composer after the (clipped) content, so it
+    // draws on top; only when the content overflows the viewport.
+    void draw(Canvas& cv) override {
+        const int pt = mod.padTop(), pr = mod.padRight();
+        const int viewportH = bounds.h - pt - mod.padBottom();
+        const int maxScroll = std::max(0, contentH_ - viewportH);
+        if (maxScroll <= 0) return;
+        const int barH = barThumbH(viewportH);
+        const int barY = bounds.y + pt + (viewportH - barH) * scrollY / maxScroll;
+        const int barX = bounds.right() - pr - 6;
+        cv.fillRoundedRect(Rect{barX, bounds.y + pt, 4, viewportH}, 2.f,
+                           trackColor);
+        cv.fillRoundedRect(Rect{barX, barY, 4, barH}, 2.f, thumbColor);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// LazyColumnNode — a scrollable, LAZY list of fixed-height items.
+//
+// Only the visible window of items (plus a small buffer) is composed: the
+// content group's materializer builds items [first, first+visible) from the
+// shared Window + the observable scroll State, so the composed tree stays
+// bounded regardless of itemCount. Scrolling writes the scroll State (the
+// list window reads it, so only the window recomposes) and items carry
+// stable keys ("lazy-N"), which the engine's keyed reconciliation uses to
+// RECYCLE item nodes as the window shifts — items that stay visible keep
+// their node and interaction state. The item factory must produce items
+// that fit itemHeight. The factory EMITS each item (with its children)
+// into the content scope — the DSL/classic builders wrap their
+// Element-returning factory here; an item must never be reduced to a bare
+// node, or its content is dropped.
+// ---------------------------------------------------------------------------
+struct LazyColumnNode : Node {
+    static constexpr int kBuffer = 2;   // extra items composed beyond the viewport
+
+    struct Window {
+        int itemCount = 0;
+        int itemHeight = 24;
+        int lastViewportH = 0;   // viewport height from the last layout
+        // Emits ONE item (index i) into the given scope.
+        std::function<void(ComposeScope&, int)> factory;
+    };
+
+    std::shared_ptr<Window> window;   // shared with the materializer
+    State<int> scroll;                // observable offset — drives recomposition
+    Color trackColor;
+    Color thumbColor;
+    // Scrollbar drag state (interaction state — preserved via node reuse).
+    bool barDragging_ = false;
+    int barGrabY_ = 0;   // pointer offset from the thumb's top at press
+
+    LazyColumnNode(Modifier m, std::shared_ptr<Window> w, State<int> scroll_,
+                   Color trackColor_ = currentTheme().border.withAlpha(90),
+                   Color thumbColor_ = currentTheme().textSecondary.withAlpha(160))
+        : Node(NodeKind::LazyColumn, std::move(m)),
+          window(std::move(w)), scroll(std::move(scroll_)),
+          trackColor(trackColor_), thumbColor(thumbColor_) {}
+
+    bool isScrollContainer() const override { return true; }
+
+    // DIPs, positive = up.
+    bool onScroll(int dips) override {
+        const int itemCount = window ? window->itemCount : 0;
+        const int itemHeight = std::max(1, window ? window->itemHeight : 1);
+        const int viewportH = bounds.h - mod.padTop() - mod.padBottom();
+        const int maxScroll = std::max(0, itemCount * itemHeight - viewportH);
+        const int before = scroll.get();
+        scroll = std::clamp(scroll.get() - dips, 0, maxScroll);
+        return scroll.get() != before;
+    }
+
+    bool clipContent(Canvas& cv) override {
+        cv.pushClip(Rect{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
+                         bounds.w - mod.padLeft() - mod.padRight(),
+                         bounds.h - mod.padTop() - mod.padBottom()});
+        return true;
+    }
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const LazyColumnNode&>(src);
+        window = o.window;
+        scroll = o.scroll;
+        trackColor = o.trackColor;
+        thumbColor = o.thumbColor;
+        // barDragging_ is interaction state — preserved.
+    }
+
+    // ---- scrollbar interaction ----
+    int barMaxScroll() const {
+        const int viewportH = bounds.h - mod.padTop() - mod.padBottom();
+        const int contentH =
+            (window ? window->itemCount : 0) *
+            std::max(1, window ? window->itemHeight : 1);
+        return std::max(0, contentH - viewportH);
+    }
+    int barThumbH(int trackH) const {
+        if (trackH <= 0) return 0;
+        const int contentH =
+            (window ? window->itemCount : 0) *
+            std::max(1, window ? window->itemHeight : 1);
+        const float ratio = std::min(
+            1.f, static_cast<float>(trackH) / static_cast<float>(std::max(1, contentH)));
+        return std::min(trackH, std::max(24, static_cast<int>(trackH * ratio)));
+    }
+    bool scrollbarHit(int x, int y) override {
+        const int maxScroll = barMaxScroll();
+        if (maxScroll <= 0) return false;
+        const int barX = bounds.right() - mod.padRight() - 6;
+        if (x < barX - 2 || x > barX + 6) return false;
+        const int y0 = bounds.y + mod.padTop();
+        const int trackH = bounds.h - mod.padTop() - mod.padBottom();
+        if (y < y0 || y > y0 + trackH) return false;
+        const int thumbH = barThumbH(trackH);
+        const int thumbY = y0 + (trackH - thumbH) * scroll.get() / maxScroll;
+        barGrabY_ = y - thumbY;   // keep the thumb under the pointer
+        barDragging_ = true;
+        return true;
+    }
+    bool scrollbarDrag(int x, int y) override {
+        (void)x;
+        if (!barDragging_) return false;
+        const int maxScroll = barMaxScroll();
+        const int y0 = bounds.y + mod.padTop();
+        const int trackH = bounds.h - mod.padTop() - mod.padBottom();
+        const int thumbH = barThumbH(trackH);
+        const int thumbMax = std::max(y0, y0 + trackH - thumbH);
+        const int thumbY = std::clamp(y - barGrabY_, y0, thumbMax);
+        const int target =
+            (thumbY - y0) * maxScroll / std::max(1, trackH - thumbH);
+        if (target == scroll.get()) return false;
+        scroll = target;   // observable write → the list window recomposes
+        return true;
+    }
+    void scrollbarDragEnd() override { barDragging_ = false; }
+
+    // Emits the visible window of items (plus a small buffer) into the given
+    // scope: reads the scroll State (subscribing the caller's group) and
+    // calls the factory for each index in [first, first+visible). Used by
+    // the DSL materializer and the classic API.
+    static void windowItems(ComposeScope& is, const std::shared_ptr<Window>& w,
+                            const State<int>& scroll) {
+        if (!w) return;
+        const int itemCount = w->itemCount;
+        const int itemHeight = std::max(1, w->itemHeight);
+        const int s = scroll.get();   // observable read -> the window recomposes
+        const int viewportH = w->lastViewportH > 0
+                                  ? w->lastViewportH
+                                  : std::max(128, itemHeight * 8);
+        const int first =
+            std::clamp(s / itemHeight, 0, std::max(0, itemCount - 1));
+        const int visible = std::min(
+            std::max(0, itemCount - first), viewportH / itemHeight + 1 + kBuffer);
+        for (int i = first; i < first + visible && i < itemCount; ++i) {
+            if (w->factory) w->factory(is, i);
+        }
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        const int pl = mod.padLeft(), pt = mod.padTop();
+        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int contentH =
+            window ? window->itemCount * window->itemHeight : 0;
+        // The viewport height: the modifier's height wins, then a bounded
+        // constraint (parents often give unbounded height), else the content
+        // height (nothing to scroll).
+        int viewportH = contentH;
+        if (mod.size_ && mod.size_->h >= 0) {
+            viewportH = mod.size_->h - pt - pb;
+        } else if (c.hasBoundedHeight()) {
+            viewportH = std::min(contentH, c.maxH - pt - pb);
+        }
+        viewportH = std::max(0, viewportH);
+        if (window) window->lastViewportH = viewportH;
+        // Measure the composed (visible) items with a fixed height so their
+        // bounds match their item slots.
+        const int width = c.maxW >= Constraints::kUnbounded ? 0 : c.maxW - pl - pr;
+        if (contentGroup) {
+            forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                ch.measure(Constraints{0, std::max(0, width), 0,
+                                       window ? window->itemHeight : 0},
+                           comp);
+            });
+        }
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{std::max(0, width), viewportH};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        const int pl = mod.padLeft(), pt = mod.padTop();
+        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int itemHeight = std::max(1, window ? window->itemHeight : 1);
+        const int viewportH = measuredSize.h - pt - pb;
+        const int maxScroll =
+            std::max(0, (window ? window->itemCount : 0) * itemHeight - viewportH);
+        // Clamp the scroll State (a write notifies the window's readers).
+        const int s = std::clamp(scroll.get(), 0, maxScroll);
+        if (s != scroll.get()) scroll = s;
+        const int first = std::min(
+            std::max(0, s / itemHeight),
+            std::max(0, (window ? window->itemCount : 1) - 1));
+        // If the composed window doesn't match the real viewport (the first
+        // pass guessed the viewport height), nudge the scroll state — the
+        // write notifies the list window's readers, so it recomposes with
+        // the correct window.
+        if (contentGroup) {
+            const int childCount = static_cast<int>(contentGroup->children.size());
+            const int idealVisible = std::min(
+                std::max(0, (window ? window->itemCount : 0) - first),
+                viewportH / itemHeight + 1 + kBuffer);
+            if (childCount != idealVisible) scroll = s;
+        }
+        const int availW = measuredSize.w - pl - pr;
+        int k = 0;
+        if (contentGroup) {
+            forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                const int itemX =
+                    x + pl + crossAlignOffset(ch.mod, mod, availW, ch.measuredSize.w);
+                ch.place(itemX, y + pt + (first + k) * itemHeight - s);
+                ++k;
+            });
+        }
+    }
+
+    // Scrollbar — drawn by the Composer after the (clipped) content.
+    void draw(Canvas& cv) override {
+        const int pt = mod.padTop(), pr = mod.padRight();
+        const int viewportH = bounds.h - pt - mod.padBottom();
+        const int maxScroll = std::max(0, barMaxScroll());
+        if (maxScroll <= 0) return;
+        const int barH = barThumbH(viewportH);
+        const int barY = bounds.y + pt + (viewportH - barH) * scroll.get() / maxScroll;
+        const int barX = bounds.right() - pr - 6;
+        cv.fillRoundedRect(Rect{barX, bounds.y + pt, 4, viewportH}, 2.f,
+                           trackColor);
+        cv.fillRoundedRect(Rect{barX, barY, 4, barH}, 2.f, thumbColor);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// SliderNode — a horizontal value slider (Compose-style Slider).
+//
+// Controlled by a State<float> in [min, max]: clicking/dragging the track
+// writes it, arrows nudge by one step, Home/End jump to the ends. With
+// steps > 0 the value snaps to (steps + 2) evenly spaced positions (like
+// Compose's steps). The owning composable is subscribed at build, so
+// changes recompose exactly that section. Focusable for Tab traversal; a
+// focus ring is drawn around the thumb.
+// ---------------------------------------------------------------------------
+struct SliderNode : Node {
+    static constexpr int kTrackH = 4;    // track thickness
+    static constexpr int kThumbD = 14;   // thumb diameter
+    static constexpr int kMinW = 120;    // default minimum width
+
+    State<float> value;
+    float minV = 0.f;
+    float maxV = 1.f;
+    int steps = 0;
+    Color trackColor;
+    Color fillColor;
+    Color thumbColor;
+    Color focusColor;
+
+    SliderNode(Modifier m, State<float> v,
+               float min_ = 0.f, float max_ = 1.f, int steps_ = 0,
+               Color trackColor_ = currentTheme().trackOff,
+               Color fillColor_ = currentTheme().primary,
+               Color thumbColor_ = currentTheme().primary,
+               Color focusColor_ = currentTheme().primary)
+        : Node(NodeKind::Slider, std::move(m)),
+          value(std::move(v)), minV(min_), maxV(max_), steps(steps_),
+          trackColor(trackColor_), fillColor(fillColor_),
+          thumbColor(thumbColor_), focusColor(focusColor_) {
+        // Subscribe the owning group to the value (see TextFieldNode).
+        (void)value.get();
+    }
+
+    bool isFocusable() const override { return true; }
+
+    // The thumb's travel range (left..right edge of the track, so the thumb
+    // stays fully inside).
+    int trackLo() const {
+        return bounds.x + mod.padLeft() + kThumbD / 2;
+    }
+    int trackHi() const {
+        return bounds.right() - mod.padRight() - kThumbD / 2;
+    }
+
+    // Value for a click/drag x (clamped to the track, snapped to steps).
+    float valueFromX(int x) const {
+        const int lo = trackLo();
+        const int hi = std::max(lo + 1, trackHi());
+        const float t = std::clamp(static_cast<float>(x - lo) /
+                                       static_cast<float>(hi - lo),
+                                   0.f, 1.f);
+        float v = minV + t * (maxV - minV);
+        if (steps > 0) {
+            const float pos =
+                std::round(t * static_cast<float>(steps + 1));
+            v = minV + pos * (maxV - minV) / static_cast<float>(steps + 1);
+        }
+        return v;
+    }
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const SliderNode&>(src);
+        value = o.value;
+        minV = o.minV;
+        maxV = o.maxV;
+        steps = o.steps;
+        trackColor = o.trackColor;
+        fillColor = o.fillColor;
+        thumbColor = o.thumbColor;
+        focusColor = o.focusColor;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        (void)comp;
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{kMinW, kThumbD};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void onFocus(Composer& comp, int x, int y) override {
+        (void)comp;
+        // Only jump the value when focus came from a real click ON the
+        // slider; Tab focus passes a far-away sentinel point.
+        if (y < bounds.y || y > bounds.bottom()) return;
+        value->set(valueFromX(x));   // click jumps the value
+    }
+
+    void onDrag(Composer& comp, int x, int) override {
+        (void)comp;
+        value->set(valueFromX(x));   // drag scrubs the value
+    }
+
+    bool handleKeyDown(int keyCode, int mods, Composer&) override {
+        (void)mods;
+        const float span = maxV - minV;
+        const float stepSize = steps > 0
+                                   ? span / static_cast<float>(steps + 1)
+                                   : span / 20.f;
+        switch (keyCode) {
+            case Key::Left:
+            case Key::Down:
+                value->set(std::clamp(value.get() - stepSize,
+                                      std::min(minV, maxV), std::max(minV, maxV)));
+                return true;
+            case Key::Right:
+            case Key::Up:
+                value->set(std::clamp(value.get() + stepSize,
+                                      std::min(minV, maxV), std::max(minV, maxV)));
+                return true;
+            case Key::Home:
+                value->set(minV);
+                return true;
+            case Key::End:
+                value->set(maxV);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void draw(Canvas& cv) override {
+        const int pl = mod.padLeft(), pr = mod.padRight();
+        const int trackW = std::max(0, bounds.w - pl - pr);
+        const int trackY = bounds.y + (bounds.h - kTrackH) / 2;
+        const float span = maxV - minV;
+        const float t = span <= 0.f
+                            ? 0.f
+                            : std::clamp((value.get() - minV) / span, 0.f, 1.f);
+        // Travel is non-negative by construction, so the thumb always lands
+        // inside [trackLo, trackHi] — no std::clamp over runtime bounds.
+        const int travel = std::max(0, trackW - kThumbD);
+        const int thumbX = bounds.x + pl + kThumbD / 2 +
+                           static_cast<int>(t * static_cast<float>(travel));
+        const int trackLeft = bounds.x + pl;
+
+        cv.fillRoundedRect(Rect{trackLeft, trackY, trackW, kTrackH},
+                           static_cast<float>(kTrackH) / 2.f, trackColor);
+        if (thumbX > trackLeft) {
+            cv.fillRoundedRect(Rect{trackLeft, trackY, thumbX - trackLeft, kTrackH},
+                               static_cast<float>(kTrackH) / 2.f, fillColor);
+        }
+        const int thumbY = bounds.y + (bounds.h - kThumbD) / 2;
+        const Color thumb =
+            pressed ? darken(thumbColor, 0.15f)
+                    : hovered ? lighten(thumbColor, 0.08f) : thumbColor;
+        cv.fillRoundedRect(Rect{thumbX - kThumbD / 2, thumbY, kThumbD, kThumbD},
+                           static_cast<float>(kThumbD) / 2.f, thumb);
+        if (focused) {
+            cv.strokeRoundedRect(
+                Rect{thumbX - kThumbD / 2 - 3, thumbY - 3, kThumbD + 6,
+                     kThumbD + 6},
+                static_cast<float>(kThumbD + 6) / 2.f, 2.f, focusColor);
+        }
+    }
+};
+
+// ---------------------------------------------------------------------------
+// ScrollRowNode — a horizontally scrollable viewport over its children.
+//
+// The horizontal mirror of ScrollColumnNode: children are measured with
+// unbounded width, placed at scrolled (on-screen) positions, clipped to the
+// viewport, and scrolled with the horizontal wheel (WM_MOUSEHWHEEL) or
+// Shift+wheel. The viewport width comes from the constraints / Modifier
+// (e.g. .width(200) or .fillMaxWidth()); without a bounded width there is
+// nothing to scroll.
+// ---------------------------------------------------------------------------
+struct ScrollRowNode : Node {
+    std::vector<Node*> flatChildren_;
+    std::vector<Size> childSizes_;
+    int contentW_ = 0;   // total content width (from the last measure)
+    int scrollX = 0;     // interaction state — preserved via node reuse
+    Color trackColor;
+    Color thumbColor;
+    // Scrollbar drag state (interaction state — preserved via node reuse).
+    bool barDragging_ = false;
+    int barGrabX_ = 0;   // pointer offset from the thumb's left at press
+
+    explicit ScrollRowNode(Modifier m,
+                           Color trackColor_ = currentTheme().border.withAlpha(90),
+                           Color thumbColor_ = currentTheme().textSecondary.withAlpha(160))
+        : Node(NodeKind::ScrollRow, std::move(m)),
+          trackColor(trackColor_), thumbColor(thumbColor_) {}
+
+    bool isScrollContainer() const override { return true; }
+
+    // A plain (vertical) wheel over a horizontal strip scrolls it
+    // horizontally too — matches Compose, where the wheel scrolls the hovered
+    // scrollable in whatever direction it has. Keeps the strip usable with a
+    // regular mouse wheel (no tilt wheel, no Shift required).
+    bool onScroll(int dips) override { return onHScroll(dips); }
+
+    // DIPs, positive = left.
+    bool onHScroll(int dips) override {
+        const int viewportW = bounds.w - mod.padLeft() - mod.padRight();
+        const int maxScroll = std::max(0, contentW_ - viewportW);
+        const int before = scrollX;
+        scrollX = std::clamp(scrollX - dips, 0, maxScroll);
+        return scrollX != before;
+    }
+
+    bool clipContent(Canvas& cv) override {
+        cv.pushClip(Rect{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
+                         bounds.w - mod.padLeft() - mod.padRight(),
+                         bounds.h - mod.padTop() - mod.padBottom()});
+        return true;
+    }
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const ScrollRowNode&>(src);
+        trackColor = o.trackColor;
+        thumbColor = o.thumbColor;
+        // scrollX / barDragging_ are interaction state — preserved.
+    }
+
+    // ---- scrollbar interaction ----
+    int barMaxScroll() const {
+        const int viewportW = bounds.w - mod.padLeft() - mod.padRight();
+        return std::max(0, contentW_ - viewportW);
+    }
+    int barThumbW(int trackW) const {
+        if (trackW <= 0) return 0;
+        const float ratio = std::min(
+            1.f, static_cast<float>(trackW) /
+                     static_cast<float>(std::max(1, contentW_)));
+        return std::min(trackW, std::max(24, static_cast<int>(trackW * ratio)));
+    }
+    bool scrollbarHit(int x, int y) override {
+        const int maxScroll = barMaxScroll();
+        if (maxScroll <= 0) return false;
+        const int barY = bounds.bottom() - mod.padBottom() - 6;
+        if (y < barY - 2 || y > barY + 6) return false;
+        const int x0 = bounds.x + mod.padLeft();
+        const int trackW = bounds.w - mod.padLeft() - mod.padRight();
+        if (x < x0 || x > x0 + trackW) return false;
+        const int thumbW = barThumbW(trackW);
+        const int thumbX = x0 + (trackW - thumbW) * scrollX / maxScroll;
+        barGrabX_ = x - thumbX;   // keep the thumb under the pointer
+        barDragging_ = true;
+        return true;
+    }
+    bool scrollbarDrag(int x, int y) override {
+        (void)y;
+        if (!barDragging_) return false;
+        const int maxScroll = barMaxScroll();
+        const int x0 = bounds.x + mod.padLeft();
+        const int trackW = bounds.w - mod.padLeft() - mod.padRight();
+        const int thumbW = barThumbW(trackW);
+        const int thumbMax = std::max(x0, x0 + trackW - thumbW);
+        const int thumbX = std::clamp(x - barGrabX_, x0, thumbMax);
+        const int target =
+            (thumbX - x0) * maxScroll / std::max(1, trackW - thumbW);
+        if (target == scrollX) return false;
+        scrollX = target;
+        return true;
+    }
+    void scrollbarDragEnd() override { barDragging_ = false; }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            flatChildren_.clear();
+            childSizes_.clear();
+            if (contentGroup) {
+                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                    flatChildren_.push_back(&ch);
+                });
+            }
+            int sumW = 0;
+            int maxH = 0;
+            for (Node* ch : flatChildren_) {
+                Constraints cc{0, Constraints::kUnbounded, 0, ic.maxH};
+                Size s = ch->measure(cc, comp);
+                ch->measuredSize = s;
+                childSizes_.push_back(s);
+                sumW += s.w;
+                maxH = std::max(maxH, s.h);
+            }
+            contentW_ = sumW;
+            int viewportW = sumW;
+            if (ic.hasBoundedWidth() && sumW > ic.maxW) viewportW = ic.maxW;
+            return Size{viewportW, maxH};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        const int pl = mod.padLeft(), pt = mod.padTop();
+        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int viewportW = measuredSize.w - pl - pr;
+        const int maxScroll = std::max(0, contentW_ - viewportW);
+        scrollX = std::clamp(scrollX, 0, maxScroll);
+        const int availH = measuredSize.h - pt - pb;
+        int cx = x + pl - scrollX;
+        for (size_t i = 0; i < flatChildren_.size(); ++i) {
+            Node* ch = flatChildren_[i];
+            const int childW =
+                (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
+            const int childH =
+                (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
+            const int childY = y + pt + crossAlignOffset(ch->mod, mod, availH, childH);
+            ch->place(cx, childY);
+            cx += childW;
+        }
+    }
+
+    // Horizontal scrollbar — drawn by the Composer after the (clipped)
+    // content; only when the content overflows the viewport.
+    void draw(Canvas& cv) override {
+        const int pl = mod.padLeft(), pb = mod.padBottom();
+        const int viewportW = bounds.w - pl - mod.padRight();
+        const int maxScroll = std::max(0, barMaxScroll());
+        if (maxScroll <= 0) return;
+        const int barW = barThumbW(viewportW);
+        const int barX = bounds.x + pl + (viewportW - barW) * scrollX / maxScroll;
+        const int barY = bounds.bottom() - pb - 6;
+        cv.fillRoundedRect(Rect{bounds.x + pl, barY, viewportW, 4}, 2.f,
+                           trackColor);
+        cv.fillRoundedRect(Rect{barX, barY, barW, 4}, 2.f, thumbColor);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// LEGACY front-end (ComposeScope& + content lambdas)
+//
+// These builders are the original "classic" API: every call takes a
+// ComposeScope& and wraps content in a lambda. New code should use the
+// expression-tree DSL from <miune/core/element.hpp>: plain functions returning
+// Element, no ComposeScope parameter, no content lambdas. The classic surface
+// is kept compiling and tested (tests/core_tests.cpp) but is not the
+// recommended path for new code.
+// ---------------------------------------------------------------------------
+
+namespace detail {
+template <typename F>
+inline constexpr bool isContentCallable =
+    std::is_invocable_v<F&, ComposeScope&> || std::is_invocable_v<F&>;
+} // namespace detail
+
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void Column(ComposeScope& s, const Modifier& m, F&& content) {
+    auto& n = s.emit<ColumnNode>(m);
+    s.scopedContent(n, std::forward<F>(content));
+}
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void Column(ComposeScope& s, F&& content) {
+    Column(s, Modifier{}, std::forward<F>(content));
+}
+inline void Column(ComposeScope& s, const Modifier& m) {
+    s.emit<ColumnNode>(m);
+}
+
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void Row(ComposeScope& s, const Modifier& m, F&& content) {
+    auto& n = s.emit<RowNode>(m);
+    s.scopedContent(n, std::forward<F>(content));
+}
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void Row(ComposeScope& s, F&& content) {
+    Row(s, Modifier{}, std::forward<F>(content));
+}
+inline void Row(ComposeScope& s, const Modifier& m) {
+    s.emit<RowNode>(m);
+}
+
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void Box(ComposeScope& s, const Modifier& m, F&& content) {
+    auto& n = s.emit<BoxNode>(m);
+    s.scopedContent(n, std::forward<F>(content));
+}
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void Box(ComposeScope& s, F&& content) {
+    Box(s, Modifier{}, std::forward<F>(content));
+}
+inline void Box(ComposeScope& s, const Modifier& m) {
+    s.emit<BoxNode>(m);
+}
+
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void ScrollColumn(ComposeScope& s, const Modifier& m, F&& content) {
+    auto& n = s.emit<ScrollColumnNode>(m);
+    s.scopedContent(n, std::forward<F>(content));
+}
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void ScrollColumn(ComposeScope& s, F&& content) {
+    ScrollColumn(s, Modifier{}, std::forward<F>(content));
+}
+inline void ScrollColumn(ComposeScope& s, const Modifier& m) {
+    s.emit<ScrollColumnNode>(m);
+}
+
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void ScrollRow(ComposeScope& s, const Modifier& m, F&& content) {
+    auto& n = s.emit<ScrollRowNode>(m);
+    s.scopedContent(n, std::forward<F>(content));
+}
+template <typename F, std::enable_if_t<detail::isContentCallable<F>, int> = 0>
+inline void ScrollRow(ComposeScope& s, F&& content) {
+    ScrollRow(s, Modifier{}, std::forward<F>(content));
+}
+inline void ScrollRow(ComposeScope& s, const Modifier& m) {
+    s.emit<ScrollRowNode>(m);
+}
+
+inline void Text(ComposeScope& s, std::string_view text, Font font = {},
+                 Color color = Colors::text, const Modifier& m = {}) {
+    s.emit<TextNode>(m, std::string(text), std::move(font), color);
+}
+
+inline void Button(ComposeScope& s, std::string_view label, const Modifier& m = {},
+                   Color bg = Colors::primary, Color fg = Colors::white, Font font = {}) {
+    s.emit<ButtonNode>(m, std::string(label), bg, fg, std::move(font));
+}
+
+inline void Spacer(ComposeScope& s, const Modifier& m = {}) {
+    s.emit<SpacerNode>(m);
+}
+
+inline void Switch(ComposeScope& s, bool on, const Modifier& m = {}) {
+    s.emit<SwitchNode>(m, on);
+}
+
+inline void TextField(ComposeScope& s, State<std::string> value,
+                      const Modifier& m = {}) {
+    s.emit<TextFieldNode>(m, std::move(value));
+}
+
+inline void TextArea(ComposeScope& s, State<std::string> value,
+                     const Modifier& m = {}) {
+    s.emit<TextAreaNode>(m, std::move(value));
+}
+
+inline void Slider(ComposeScope& s, State<float> value, const Modifier& m = {},
+                   float min = 0.f, float max = 1.f, int steps = 0) {
+    s.emit<SliderNode>(m, std::move(value), min, max, steps);
+}
+
+} // namespace v1
+} // namespace miune

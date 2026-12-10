@@ -1,0 +1,599 @@
+// Miune — visual/golden integration tests.
+//
+// Renders the scene with the software RasterCanvas (no GPU, no window) into a
+// pixel buffer, then:
+//   - compares it against stored golden PNGs (tests/visual/golden/) — run with
+//     --update to (re)generate them, and
+//   - makes paint-level assertions (exact pixels + the recorded draw ops).
+//
+// This is what catches "the bar moved but the pixels didn't" style regressions
+// (like the LaunchedEffect/TLS recomposition bug) before you ever open a
+// window.
+
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/composer.hpp"
+#include "miune/core/element.hpp"
+#include "miune/core/modifier.hpp"
+#include "miune/core/node.hpp"
+#include "miune/core/state.hpp"
+#include "miune/core/theme.hpp"
+#include "miune/core/widgets.hpp"
+#include "visual_harness.hpp"
+
+using namespace miune;
+using miune::visualtest::RasterCanvas;
+
+// ---------------------------------------------------------------------------
+// Minimal test framework (same shape as dsl_tests.cpp)
+// ---------------------------------------------------------------------------
+struct Runner {
+    int passed = 0;
+    int failed = 0;
+    void check(bool ok, const char* expr, const char* file, int line) {
+        if (ok) {
+            ++passed;
+        } else {
+            ++failed;
+            std::printf("  FAIL %s:%d  %s\n", file, line, expr);
+        }
+    }
+};
+static Runner g_runner;
+#define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
+
+// ---------------------------------------------------------------------------
+// Tree walking helpers (same as dsl_tests.cpp)
+// ---------------------------------------------------------------------------
+template <typename F>
+bool walkEntries(Group& g, F&& f) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            if (f(*e.node)) return true;
+            if (e.node->contentGroup && walkEntries(*e.node->contentGroup, f)) return true;
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            if (walkEntries(*e.group, f)) return true;
+        }
+    }
+    return false;
+}
+
+template <typename F>
+bool walkTree(Node& root, F&& f) {
+    if (f(root)) return true;
+    if (root.contentGroup) return walkEntries(*root.contentGroup, f);
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// The scene under test — mirrors the demo's ProgressCard (full-width track +
+// fraction fill, % text).
+// ---------------------------------------------------------------------------
+static Element ProgressScene(State<float> progress) {
+    return Column(
+        Modifier{}.fillMaxWidth().background(Colors::surface).cornerRadius(12)
+                  .border(Colors::border).padding(16),
+        Row(
+            Modifier{}.fillMaxWidth(),
+            Text("Progress", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+            Spacer(Modifier{}.weight(1)),
+            Text(std::to_string((int)(progress * 100.f)) + "%",
+                 Font{"Segoe UI", 13}, Colors::textSecondary)
+        ),
+        Spacer(Modifier{}.size(0, 10)),
+        Box(
+            Modifier{}.fillMaxWidth().height(10).background(Colors::trackOff).cornerRadius(5),
+            Box(Modifier{}.fillMaxWidth(progress).height(10)
+                          .background(Colors::primary).cornerRadius(5))
+        )
+    );
+}
+
+static void render(Composer& comp, RasterCanvas& cv) {
+    cv.beginFrame();   // clears the pixel buffer
+    comp.draw(cv);
+    cv.endFrame();
+}
+
+// ---------------------------------------------------------------------------
+// PNG round-trip: the golden writer must produce files our reader can parse.
+// ---------------------------------------------------------------------------
+static void test_png_roundtrip() {
+    RasterCanvas cv;
+    cv.resize(16, 8);
+    cv.beginFrame();
+    cv.fillRect(Rect{0, 0, 16, 8}, Colors::primary);
+    cv.fillRect(Rect{4, 2, 6, 4}, Colors::success.withAlpha(128));
+    const std::vector<uint32_t> a = cv.pixels;
+
+    const std::string tmp = "tests/visual/golden/_roundtrip_tmp.png";
+    CHECK(miune::visualtest::png::writePng(tmp, cv.width, cv.height, a.data()));
+    std::vector<uint32_t> b;
+    int w = 0, h = 0;
+    CHECK(miune::visualtest::png::readPng(tmp, w, h, b));
+    std::remove(tmp.c_str());
+    CHECK(w == 16 && h == 8);
+    CHECK(b == a);
+    std::printf("ok: PNG round-trip\n");
+}
+
+// ---------------------------------------------------------------------------
+// Golden snapshots of the progress bar at 0%, 50%, 100%.
+// ---------------------------------------------------------------------------
+static void test_progress_goldens() {
+    RasterCanvas cv;
+    cv.resize(400, 120);
+    State<float> p = mutableStateOf(0.0f);
+    Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 120);
+
+    p = 0.0f;
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("progress_0", cv));
+
+    p = 0.5f;
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("progress_50", cv));
+
+    p = 1.0f;
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("progress_100", cv));
+    std::printf("ok: progress goldens (0/50/100%%)\n");
+}
+
+// ---------------------------------------------------------------------------
+// At 50% the fill covers exactly the left half of the track, and the pixels
+// say so: primary on the left edge, trackOff on the right edge.
+// ---------------------------------------------------------------------------
+static void test_progress_fill_half_pixels() {
+    RasterCanvas cv;
+    cv.resize(400, 120);
+    State<float> p = mutableStateOf(0.0f);
+    Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 120);
+    comp.update();
+    p = 0.5f;
+    comp.update();
+    render(comp, cv);
+
+    Node* track = nullptr;
+    Node* fill = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::Box && n.mod.background_) {
+            if (n.mod.background_->color.toARGB() == Colors::trackOff.toARGB()) track = &n;
+            if (n.mod.background_->color.toARGB() == Colors::primary.toARGB()) fill = &n;
+        }
+        return false;
+    });
+    CHECK(track != nullptr);
+    CHECK(fill != nullptr);
+    if (track && fill) {
+        CHECK(fill->bounds.x == track->bounds.x);          // left-aligned
+        CHECK(fill->bounds.w == track->bounds.w / 2);      // 50% of the track
+        CHECK(fill->bounds.h == 10);
+        const int midY = track->bounds.y + track->bounds.h / 2;
+        CHECK(EXPECT_PIXEL(cv, track->bounds.x + 2, midY, Colors::primary));
+        CHECK(EXPECT_PIXEL(cv, track->bounds.right() - 2, midY, Colors::trackOff));
+    }
+    std::printf("ok: progress fill = half the track (bounds + pixels)\n");
+}
+
+// ---------------------------------------------------------------------------
+// Writing progress must change the actual rendered pixels — the regression
+// that broke the demo (progress changed but ProgressCard never recomposed).
+// ---------------------------------------------------------------------------
+static void test_progress_animation_changes_pixels() {
+    RasterCanvas cv;
+    cv.resize(400, 120);
+    State<float> p = mutableStateOf(0.0f);
+    Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 120);
+    comp.update();
+    render(comp, cv);
+    const std::vector<uint32_t> frame0 = cv.pixels;
+
+    p = 0.5f;
+    comp.update();
+    render(comp, cv);
+    const std::vector<uint32_t> frame1 = cv.pixels;
+    CHECK(frame0 != frame1);
+    std::printf("ok: progress write changes rendered pixels\n");
+}
+
+// ---------------------------------------------------------------------------
+// Paint-log assertions (Tier 1): the recorded draw ops contain the card
+// backdrop, the gray track, the blue fill, and the "%" text.
+// ---------------------------------------------------------------------------
+static void test_progress_paint_ops() {
+    RasterCanvas cv;
+    cv.resize(400, 120);
+    State<float> p = mutableStateOf(0.0f);
+    Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 120);
+    comp.update();
+    p = 0.5f;
+    comp.update();
+    render(comp, cv);
+
+    bool sawCard = false, sawTrack = false, sawFill = false, sawPct = false;
+    for (const auto& op : cv.ops) {
+        if (op.rfind("fillRound", 0) == 0 && op.find("#FFFFFF") != std::string::npos)
+            sawCard = true;                     // surface backdrop
+        if (op.rfind("fillRound", 0) == 0 && op.find("#C9C9CE") != std::string::npos)
+            sawTrack = true;                    // trackOff
+        if (op.rfind("fillRound", 0) == 0 && op.find("#0067C0") != std::string::npos)
+            sawFill = true;                     // primary fill
+        if (op.rfind("text[50%]", 0) == 0) sawPct = true;
+    }
+    CHECK(sawCard);
+    CHECK(sawTrack);
+    CHECK(sawFill);
+    CHECK(sawPct);
+    std::printf("ok: paint ops for card/track/fill/text\n");
+}
+
+// ---------------------------------------------------------------------------
+// Dark theme — a demo-style card built entirely from theme defaults and
+// rendered under WithTheme(Theme::Dark(), ...). Regression guard for "the
+// background switched but the widgets inside stayed light": every widget
+// (card surface, border, text, button) must resolve from the dark palette.
+// ---------------------------------------------------------------------------
+static Element DarkCard() {
+    return Column(
+        Modifier{}.fillMaxWidth().background(currentTheme().surface)
+                  .cornerRadius(12).border(currentTheme().border).padding(16),
+        Text("Dark card", currentTheme().label),
+        Spacer(Modifier{}.size(0, 8)),
+        Button("Go")
+    );
+}
+
+static Element DarkThemeScene() {
+    return WithTheme(Theme::Dark(), DarkCard);
+}
+
+static void test_dark_theme() {
+    RasterCanvas cv;
+    cv.resize(300, 120);
+    Composer comp(elementRoot([]() -> Element { return DarkThemeScene(); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(300, 120);
+    comp.update();
+    render(comp, cv);
+
+    // Golden: the whole subtree renders with the dark palette.
+    CHECK(EXPECT_GOLDEN("theme_dark", cv));
+
+    // The card surface pixel is the dark surface — not the light palette's.
+    Node* card = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::Column && n.mod.background_) {
+            card = &n;
+            return true;
+        }
+        return false;
+    });
+    CHECK(card != nullptr);
+    if (card) {
+        // Sample the bottom padding area — pure card surface, away from the
+        // border, the title text, and the button row.
+        const int sampleY = card->bounds.bottom() - 8;
+        CHECK(EXPECT_PIXEL(cv, card->bounds.x + 20, sampleY, Theme::Dark().surface));
+        CHECK(Theme::Dark().surface != Colors::surface);   // they really differ
+    }
+    std::printf("ok: dark theme renders themed card pixels\n");
+}
+
+// ---------------------------------------------------------------------------
+// Text input — a field next to its label; goldens for unfocused / focused
+// (caret + accent border) / typed states, plus a clipping check: long text
+// must never paint outside the field's bounds.
+// ---------------------------------------------------------------------------
+static Element TextFieldScene(State<std::string> v) {
+    return Column(
+        Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
+        Text("Name", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Spacer(Modifier{}.size(0, 6)),
+        TextField(v, Modifier{}.fillMaxWidth())
+    );
+}
+
+static void test_text_field_goldens() {
+    RasterCanvas cv;
+    cv.resize(320, 90);
+    State<std::string> v = mutableStateOf(std::string(""));
+    Composer comp(elementRoot([v]() -> Element { return TextFieldScene(v); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(320, 90);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("text_field", cv));
+
+    Node* f = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::TextField) {
+            f = &n;
+            return true;
+        }
+        return false;
+    });
+    CHECK(f != nullptr);
+    if (f) {
+        comp.handleMouseDown(f->bounds.x + f->bounds.w / 2,
+                             f->bounds.y + f->bounds.h / 2);
+        comp.update();
+        render(comp, cv);
+        CHECK(EXPECT_GOLDEN("text_field_focused", cv));
+
+        comp.handleText("Hi");
+        comp.update();
+        render(comp, cv);
+        CHECK(EXPECT_GOLDEN("text_field_typed", cv));
+        CHECK(v.get() == "Hi");
+
+        // The focused accent border is painted at the field's edge.
+        CHECK(EXPECT_PIXEL(cv, f->bounds.x + 1, f->bounds.y + 1,
+                           Theme::Light().primary));
+    }
+    std::printf("ok: text field goldens (plain/focused/typed)\n");
+}
+
+// Long text in a narrow field must be clipped to the field's bounds — no
+// glyph pixels outside (the canvas clip is honored end-to-end).
+static void test_text_field_clips() {
+    RasterCanvas cv;
+    cv.resize(160, 60);
+    State<std::string> v = mutableStateOf(std::string(""));
+    Composer comp(elementRoot([v]() -> Element {
+        return Column(
+            Modifier{}.fillMaxWidth().fillMaxHeight()
+                      .background(Colors::background).padding(4),
+            TextField(v, Modifier{}.width(80)));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(160, 60);
+    comp.update();
+    Node* f = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::TextField) {
+            f = &n;
+            return true;
+        }
+        return false;
+    });
+    CHECK(f != nullptr);
+    if (!f) return;
+    comp.handleMouseDown(f->bounds.x + f->bounds.w / 2,
+                         f->bounds.y + f->bounds.h / 2);
+    // ~112 px of text into an 80 px field.
+    comp.handleText("abcdefghijklmnop");
+    comp.update();
+    render(comp, cv);
+    CHECK(v.get() == "abcdefghijklmnop");
+    // Text color must not appear just outside the field's right edge at the
+    // text's vertical center (the glyphs are clipped away).
+    const int textY = f->bounds.y + TextFieldNode::kPadV + 7;
+    CHECK(EXPECT_PIXEL(cv, f->bounds.right() + 2, textY, Colors::background));
+    std::printf("ok: text field clips long text to its bounds\n");
+}
+
+// ---------------------------------------------------------------------------
+// TextArea — multi-line: goldens for empty / focused / typed (wrapped) text.
+// ---------------------------------------------------------------------------
+static Element TextAreaScene(State<std::string> v) {
+    return Column(
+        Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
+        Text("Notes", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Spacer(Modifier{}.size(0, 6)),
+        TextArea(v, Modifier{}.fillMaxWidth().height(90))
+    );
+}
+
+static void test_text_area_golden() {
+    RasterCanvas cv;
+    cv.resize(320, 160);
+    State<std::string> v = mutableStateOf(std::string(""));
+    Composer comp(elementRoot([v]() -> Element { return TextAreaScene(v); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(320, 160);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("text_area", cv));
+
+    Node* a = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::TextArea) {
+            a = &n;
+            return true;
+        }
+        return false;
+    });
+    CHECK(a != nullptr);
+    if (a) {
+        comp.handleMouseDown(a->bounds.x + a->bounds.w / 2,
+                             a->bounds.y + a->bounds.h / 2);
+        comp.update();
+        render(comp, cv);
+        CHECK(EXPECT_GOLDEN("text_area_focused", cv));
+        comp.handleText("The quick brown fox jumps over the lazy dog.");
+        comp.handleKeyDown(Key::Enter);
+        comp.handleText("Second line of the notes.");
+        comp.update();
+        render(comp, cv);
+        CHECK(EXPECT_GOLDEN("text_area_typed", cv));
+        CHECK(v.get().find('\n') != std::string::npos);
+    }
+    std::printf("ok: text area goldens (empty/focused/typed)\n");
+}
+
+// ---------------------------------------------------------------------------
+// ScrollColumn — a scrollable list: goldens for the top and scrolled views,
+// plus a pixel check that off-viewport content is clipped.
+// ---------------------------------------------------------------------------
+static Element ScrollScene() {
+    return Column(
+        Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
+        Text("Scrollable list", Font{"Segoe UI", 14, FontWeight::SemiBold},
+             Colors::text),
+        Spacer(Modifier{}.size(0, 6)),
+        ScrollColumn(
+            Modifier{}.fillMaxWidth().height(100)
+                      .background(Colors::surface).cornerRadius(8)
+                      .border(Colors::border),
+            For(10, [](int i) -> Element {
+                return Text("Item " + std::to_string(i + 1),
+                            Font{"Segoe UI", 13}, Colors::text,
+                            Modifier{}.padding(6, 4));
+            }))
+    );
+}
+
+static void test_scroll_golden() {
+    RasterCanvas cv;
+    cv.resize(320, 170);
+    Composer comp(elementRoot([]() -> Element { return ScrollScene(); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(320, 170);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("scroll_column", cv));
+
+    Node* sc = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::ScrollColumn) {
+            sc = &n;
+            return true;
+        }
+        return false;
+    });
+    CHECK(sc != nullptr);
+    if (sc) {
+        // Off-viewport content (item 10 at ~190px content) is clipped: the
+        // area below the viewport stays background.
+        const int below = sc->bounds.y + sc->bounds.h + 10;
+        CHECK(EXPECT_PIXEL(cv, sc->bounds.x + 20, below, Colors::background));
+        // Wheel down and render the scrolled view.
+        comp.handleMouseWheel(sc->bounds.x + 10, sc->bounds.y + 10, -4);
+        comp.update();
+        render(comp, cv);
+        CHECK(EXPECT_GOLDEN("scroll_column_scrolled", cv));
+    }
+    std::printf("ok: scroll column goldens (top/scrolled) + clip\n");
+}
+
+// ---------------------------------------------------------------------------
+// Slider — track + fill + thumb: goldens for two values.
+// ---------------------------------------------------------------------------
+static Element SliderScene(State<float> v) {
+    return Column(
+        Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
+        Text("Volume", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Spacer(Modifier{}.size(0, 10)),
+        Slider(v, Modifier{}.fillMaxWidth())
+    );
+}
+
+static void test_slider_golden() {
+    RasterCanvas cv;
+    cv.resize(320, 90);
+    State<float> v = mutableStateOf(0.3f);
+    Composer comp(elementRoot([v]() -> Element { return SliderScene(v); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(320, 90);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("slider_30", cv));
+
+    v = 0.8f;
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("slider_80", cv));
+    std::printf("ok: slider goldens (30%%/80%%)\n");
+}
+
+// ---------------------------------------------------------------------------
+// ScrollRow — horizontal viewport: goldens for the top and a scrolled view.
+// ---------------------------------------------------------------------------
+static Element ScrollRowScene() {
+    return Column(
+        Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
+        Text("Palette", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Spacer(Modifier{}.size(0, 10)),
+        ScrollRow(
+            Modifier{}.fillMaxWidth().height(44).background(Colors::surface)
+                      .cornerRadius(8).border(Colors::border),
+            For(20, [](int i) -> Element {
+                return Box(
+                    Modifier{}.size(40, 40).cornerRadius(6)
+                              .background(Color::fromHex(
+                                  0xFF000000u |
+                                  static_cast<uint32_t>((i * 41) % 0xFFFFFF))),
+                    Text(""));
+            }))
+    );
+}
+
+static void test_scrollrow_golden() {
+    RasterCanvas cv;
+    cv.resize(320, 110);
+    Composer comp(elementRoot([]() -> Element { return ScrollRowScene(); }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(320, 110);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("scroll_row", cv));
+
+    Node* sr = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind == NodeKind::ScrollRow) {
+            sr = &n;
+            return true;
+        }
+        return false;
+    });
+    CHECK(sr != nullptr);
+    if (sr) {
+        // The last swatch (20 * 40 = 800px content) is clipped away.
+        CHECK(EXPECT_PIXEL(cv, sr->bounds.x + sr->bounds.w + 12,
+                           sr->bounds.y + 8, Colors::background));
+        comp.handleMouseWheel(sr->bounds.x + 10, sr->bounds.y + 10, -6, true);
+        comp.update();
+        render(comp, cv);
+        CHECK(EXPECT_GOLDEN("scroll_row_scrolled", cv));
+    }
+    std::printf("ok: scroll row goldens (top/scrolled) + clip\n");
+}
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
+    }
+    test_png_roundtrip();
+    test_progress_goldens();
+    test_progress_fill_half_pixels();
+    test_progress_animation_changes_pixels();
+    test_progress_paint_ops();
+    test_dark_theme();
+    test_text_field_goldens();
+    test_text_field_clips();
+    test_text_area_golden();
+    test_scroll_golden();
+    test_slider_golden();
+    test_scrollrow_golden();
+
+    std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,
+                g_runner.failed);
+    return g_runner.failed == 0 ? 0 : 1;
+}

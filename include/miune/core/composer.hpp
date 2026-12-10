@@ -1,0 +1,1516 @@
+// Miune — the recomposition engine.
+//
+// Modeled after Jetpack Compose:
+//  - composable functions emit nodes into a slot table (here: groups)
+//  - reading a MutableState inside a group records a dependency
+//  - writing a MutableState marks exactly the reading groups dirty
+//  - update() re-runs dirty groups ("recomposition"), reconciles the emitted
+//    nodes against the previous ones (positional identity + optional keys),
+//    then re-measures and re-places the tree.
+//
+// Threading: single-threaded UI loop. State writes defer recomposition to the
+// next update() call.
+
+#pragma once
+
+#include <algorithm>
+#include <any>
+#include <cstdio>
+#include <cstdint>
+#include <deque>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/layout.hpp"
+#include "miune/core/modifier.hpp"
+#include "miune/core/node.hpp"
+#include "miune/core/state.hpp"
+#include "miune/core/theme.hpp"
+
+namespace miune { inline namespace v1 {
+
+class Composer;
+class ComposeScope;
+
+// Keyboard key codes passed to Composer::handleKeyDown. The values match the
+// Win32 VK_* codes for these keys (which coincide with the ASCII codes for
+// the printable ones), so a host loop can pass wParam straight through.
+namespace Key {
+enum : int {
+    Backspace = 0x08,
+    Tab = 0x09,
+    Enter = 0x0D,
+    Escape = 0x1B,
+    Home = 0x24,
+    Left = 0x25,
+    Up = 0x26,
+    Right = 0x27,
+    Down = 0x28,
+    End = 0x23,
+    Delete = 0x2E,
+    A = 0x41,   // Ctrl+A = select all (the key code, not the letter)
+    Space = 0x20,
+};
+
+// Modifier-key bitmask passed as the second argument of
+// Composer::handleKeyDown (and Node::handleKeyDown). Windows reports AltGr
+// as Ctrl+Alt — handlers must not treat Ctrl shortcuts as pressed when
+// ModAlt is also set.
+enum Mods : int {
+    ModShift = 1,
+    ModCtrl = 2,
+    ModAlt = 4,
+};
+} // namespace Key
+
+// Format an exception for error reporting. Never throws; returns a stable
+// string even for non-std exceptions.
+inline std::string describeException(std::exception_ptr ep) {
+    if (!ep) return "unknown error";
+    try {
+        std::rethrow_exception(ep);
+    } catch (const std::exception& e) {
+        return e.what();
+    } catch (...) {
+        return "non-std exception";
+    }
+}
+
+// The unit of recomposition: one composable call site.
+struct Group {
+    int id = -1;
+    Group* parent = nullptr;
+    bool active = false;            // still present in the tree
+    bool dirty = true;
+    uint64_t lastRecomposeGen = 0;  // set when this group ran in a pass
+    std::function<void(ComposeScope&)> fn;
+
+    std::vector<SlotEntry> children;   // committed entries
+    std::vector<SlotEntry> fresh;      // entries produced by the current run
+    // remember() slots, indexed by call position. A deque, NOT a vector:
+    // remember<T> returns T& into this storage, and a later remember call can
+    // push_back — a vector reallocates and invalidates every outstanding
+    // reference (use-after-free). Deque push_back never invalidates references
+    // to existing elements, so the returned T& stays valid until the group is
+    // deactivated.
+    std::deque<std::any> remembered;
+    // States this group read during its last run. Mirrors
+    // StateBase::readers_, so every pointer in here is alive.
+    std::unordered_set<const StateBase*> deps;
+    int rememberCursor = 0;
+    std::function<void()> onDeactivate;  // called when the group leaves composition
+    // The theme in effect when this group last composed (a State copy, set
+    // while inside a ThemeNode's subtree). State copies share storage with the
+    // theme, so this never dangles — unlike a raw pointer into a ThemeNode,
+    // which can be destroyed by reconciliation. Restored when the group
+    // recomposes on its own, so currentTheme() keeps resolving for isolated
+    // recompositions.
+    bool hasTheme = false;
+    State<Theme> themeState;
+
+    // Reuse this slot for a new group: drop ALL state left by the previous
+    // occupant (which was deactivated). The object keeps its address and id,
+    // so any Group* still held — e.g. a dirty-list snapshot taken before this
+    // pass — stays valid and is safely skipped by the active check, instead
+    // of dangling into a replaced slot.
+    void reset() {
+        parent = nullptr;
+        active = false;
+        dirty = true;
+        lastRecomposeGen = 0;
+        fn = nullptr;
+        children.clear();
+        fresh.clear();
+        remembered.clear();
+        deps.clear();
+        rememberCursor = 0;
+        onDeactivate = nullptr;
+        hasTheme = false;
+        themeState = State<Theme>();
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Composer
+// ---------------------------------------------------------------------------
+class Composer {
+public:
+    using RootFn = std::function<void(ComposeScope&)>;
+
+    struct Stats {
+        int nodeCount = 0;   // nodes in the current (active) tree
+        int groupCount = 0;  // total groups ever created (active + retired);
+                             // grows only with structural churn, never per pass
+    };
+
+    explicit Composer(RootFn root) : rootFn_(std::move(root)) {}
+
+    Composer(const Composer&) = delete;
+    Composer& operator=(const Composer&) = delete;
+
+    // ---- setup -----------------------------------------------------------
+    void setRoot(RootFn fn) {
+        rootFn_ = std::move(fn);
+        compositionDone_ = false;
+        recomposePending_ = true;
+    }
+    void setViewport(int w, int h) {
+        viewportW_ = w;
+        viewportH_ = h;
+        layoutDone_ = false;
+        markDamageAll();   // a resize repaints everything
+    }
+    void setMeasureCanvas(Canvas* cv) { measureCanvas_ = cv; }
+
+    // ---- dirty-region invalidation ---------------------------------------
+    // The union of everything that needs repainting since the last frame, in
+    // viewport DIP coordinates. Input handlers and recomposition mark damage;
+    // the host clips its redraw to it and falls back to a full repaint when
+    // the damage is unknown or the canvas was recreated.
+    void markDamage(const Rect& r) {
+        if (damageFull_) return;
+        if (r.w <= 0 || r.h <= 0) return;
+        damage_ = damage_.merged(r);
+    }
+    void markDamageAll() {
+        damageFull_ = true;
+        damage_ = {};
+    }
+    // Consumed by the host after update() returned true. Returns false when
+    // the damage is unknown (a full repaint is required) or nothing is dirty;
+    // otherwise returns the damaged region and clears it for the next frame.
+    bool takeDirtyRegion(Rect& out) {
+        if (damageFull_) {
+            damageFull_ = false;
+            return false;
+        }
+        if (damage_.w > 0 && damage_.h > 0) {
+            out = damage_;
+            damage_ = {};
+            return true;
+        }
+        damage_ = {};
+        return false;
+    }
+
+    // ---- error handling ---------------------------------------------------
+    // Production hardening: nothing inside the engine ever lets a user-code
+    // exception escape. Coroutine bodies, composable bodies, and click
+    // handlers that throw are caught, reported through this handler, and the
+    // engine keeps running (the failing piece is left dead / retried).
+    // The default handler prints to stderr.
+    using ErrorHandler = std::function<void(const std::string&)>;
+    void setErrorHandler(ErrorHandler h) { errorHandler_ = std::move(h); }
+
+    // Report a runtime error. Also used by the host loop / user code for
+    // backend-level failures. Never throws.
+    void reportError(const std::string& msg);
+
+    // ---- frame -----------------------------------------------------------
+    // Recomposition + layout if needed. Returns true when a repaint is due.
+    bool update() {
+        bool changed = false;
+        if (needsRecompose()) {
+            recomposeAll();
+            layout();
+            // After layout the bounds are final: mark the recomposed groups'
+            // subtrees dirty (their content and/or layout changed).
+            collectRecomposeDamage();
+            refreshHoverIfNeeded();
+            changed = true;
+        } else if (!layoutDone_) {
+            layout();
+            changed = true;
+        }
+        const bool repaint = changed || repaintPending_;
+        repaintPending_ = false;
+        return repaint;
+    }
+
+    // Draws the current tree. Call only after update() returned true.
+    void draw(Canvas& cv) {
+        if (root_) drawEntry(cv, *root_);
+    }
+
+    bool needsRecompose() const { return !compositionDone_ || recomposePending_; }
+    bool needsRepaint() const { return repaintPending_ || needsRecompose(); }
+
+    // ---- input (logical DIP coordinates) --------------------------------
+    void handleMouseMove(int x, int y);
+    void handleMouseLeave();
+    void handleMouseDown(int x, int y);
+    void handleMouseUp(int x, int y);
+    // Scroll the scroll container under (x, y) by the wheel delta
+    // (in notches, positive = up/left). Fractions are fine: precision
+    // touchpads and free-spinning wheels send a fraction of a notch per
+    // event, and what is too small to move a whole DIP is carried over.
+    // horizontal routes to a container's onHScroll (horizontal wheel /
+    // Shift+wheel); otherwise onScroll.
+    // No-op when there is none under the point.
+    void handleMouseWheel(int x, int y, float notches, bool horizontal = false);
+
+    // ---- keyboard / focus ------------------------------------------------
+    // Route text/keyboard input to the focused node (a TextField; see Key).
+    // Consumed input schedules a repaint; unused keys are ignored.
+    void handleText(std::string_view text);
+    void handleKeyDown(int key, int mods = 0);
+    void clearFocus();
+    Node* focusedNode() const { return focusedNode_; }
+
+    // Tab / Shift+Tab focus traversal: move focus to the next (or previous,
+    // when reverse) focusable node in draw order — text widgets get the
+    // caret at the end, clickable nodes get a focus ring — wrapping around.
+    void focusNext(bool reverse = false);
+
+    // ---- state plumbing --------------------------------------------------
+    void markGroupDirty(int groupId);
+    void markRecomposePending() { recomposePending_ = true; }
+
+    // Id of the group whose composable body is currently executing.
+    int activeGroupId() const {
+        return groupStack_.empty() ? -1 : groupStack_.back()->id;
+    }
+
+    Size measureText(std::string_view text, const Font& font) {
+        if (measureCanvas_) return measureCanvas_->measureText(text, font);
+        return Size{static_cast<int>(text.size() * 7),
+                    static_cast<int>(font.size * 1.4f)};
+    }
+
+    const Stats& stats() const { return stats_; }
+
+    // The root scene node (after the first layout pass).
+    Node* rootNode() const { return rootNode_; }
+
+    // ---- effects (LaunchedEffect-style side channels) ---------------------
+    // The coroutine layer (effect.hpp) registers resume/cancel thunks; the
+    // host loop drives everything with runEffects() each timer tick / frame.
+    ~Composer();
+    long long nowMs() const { return nowMs_; }
+    int addEffect(std::function<void()> resume, std::function<void()> cancel);
+    void removeEffect(int id);
+    void scheduleEffectDelay(int id, long long ms);
+    void scheduleEffectFrame(int id);
+    void runEffects(long long nowMs);
+    void cancelAllEffects();
+    // When the host must call runEffects() next: the earliest pending delay()
+    // deadline, or nowMs() when an effect waits for the next frame. -1 when no
+    // effect is waiting, so an idle host needs no timer.
+    long long nextEffectDeadlineMs() const;
+
+    // ---- ComposeScope internals ------------------------------------------
+    Group& currentGroup() { return *groupStack_.back(); }
+    ComposeScope& scope();
+
+    template <typename T, typename... Args>
+    T& emit(Modifier m, Args&&... args);
+
+    template <typename T, typename... Args>
+    T& emitKeyed(std::string key, Modifier m, Args&&... args);
+
+    Group* beginNestedGroup(std::function<void(ComposeScope&)> fn);
+
+    void runGroupBody(Group& g);
+
+    template <typename T, typename F>
+    T& remember(F&& factory);
+
+private:
+    friend class ComposeScope;
+    friend class StateBase;   // maintains Group::deps
+
+    RootFn rootFn_;
+    std::vector<std::unique_ptr<Group>> groups_;   // registry; id == index
+    // Deactivated group slots, reusable by createGroup: lazy-list item groups
+    // leave composition as the visible window shifts, so without slot reuse
+    // the registry would grow without bound (every scrolled-away item leaves
+    // a retired group behind).
+    std::vector<size_t> freeGroupSlots_;
+    std::vector<Group*> groupStack_;
+    std::vector<Group*> dirtyGroups_;
+    std::unordered_set<int> dirtySet_;
+    Group* root_ = nullptr;
+    std::unique_ptr<ComposeScope> scope_;
+
+    bool compositionDone_ = false;
+    bool recomposePending_ = true;
+    bool repaintPending_ = false;
+    bool layoutDone_ = false;
+    int viewportW_ = 800;
+    int viewportH_ = 600;
+    uint64_t generation_ = 0;
+
+    // dirty-region state
+    Rect damage_ = {};           // union of damaged areas this frame
+    bool damageFull_ = false;    // damage unknown / covers the viewport
+    std::vector<Group*> recomposedGroups_;   // groups run this pass (for the
+                                             // post-layout damage collect)
+
+    Canvas* measureCanvas_ = nullptr;
+    Node* rootNode_ = nullptr;
+
+    // interaction state
+    Node* hoverNode_ = nullptr;
+    Node* pressedNode_ = nullptr;
+    Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
+    Node* scrollbarNode_ = nullptr; // a scroll container being bar-dragged
+    bool mouseInside_ = false;
+    bool mouseDown_ = false;   // left button currently held
+    int lastMouseX_ = -1;
+    int lastMouseY_ = -1;
+    static constexpr float kWheelDipsPerNotch = 48.f;
+    float wheelRemainder_ = 0.f;     // DIPs scrolled by less than a whole one
+    bool wheelHorizontal_ = false;   // axis of wheelRemainder_
+    std::vector<std::pair<Node*, Rect>> hitRegions_;
+
+    ErrorHandler errorHandler_;
+
+    Stats stats_;
+
+    // effects scheduler (see effect.hpp)
+    struct EffectEntry {
+        std::function<void()> resume;  // resumes the coroutine
+        std::function<void()> cancel;  // destroys the coroutine frame
+        long long deadlineMs = -1;     // -1 → frame waiter
+        bool cancelled = false;
+    };
+    std::vector<std::unique_ptr<EffectEntry>> effects_;
+    std::vector<int> delayQueue_;
+    std::vector<int> frameQueue_;
+    long long nowMs_ = 0;
+
+    void resumeEffect(int id);
+    void deactivateGroup(Group& g);
+
+    Group* createGroup(Group* parent, std::function<void(ComposeScope&)> fn);
+    Group* matchChildGroup(Group& parent, size_t pos, std::function<void(ComposeScope&)> fn);
+    void recomposeAll();
+    void reconcileGroup(Group& g);
+    void collectGroupDamage(Group& g);
+    void collectRecomposeDamage();
+    void layout();
+    void collectHitRegions(Node& n);
+    void collectHitRegionsGroup(Group& g);
+    void layoutTopLevelGroup(Group& g, const Constraints& c);
+    void findFirstNode(Group& g, Node*& out);
+    int countNodesRoot(Group& g);
+    void drawNode(Canvas& cv, Node& n);
+    void drawEntry(Canvas& cv, Group& g);
+    Node* hitTest(int x, int y);
+    void refreshHoverIfNeeded();
+    // Drop interaction references to a node that is about to be destroyed, so
+    // a later handleMouseUp/refresh can never touch freed memory.
+    void clearInteraction(Node* n);
+    void focusNode(Node* n, int x, int y);
+    void collectFocusable(Node& n, std::vector<Node*>& out);
+    void collectFocusableGroup(Group& g, std::vector<Node*>& out);
+    void findScrollableGroup(Group& g, int x, int y, Node*& best);
+    void findScrollbarGroup(Group& g, int x, int y, Node*& best);
+    int countNodes(Node& n);
+    int countNodesGroup(Group& g);
+};
+
+// ---------------------------------------------------------------------------
+// ComposeScope — the handle passed to composable functions (LEGACY).
+//
+// This is the classic front-end's handle; the expression-tree DSL in
+// <miune/core/element.hpp> is the recommended API for new code. ComposeScope
+// is still the engine's composition context (the DSL builds on it), so it
+// stays public — but user code should prefer Element-returning functions.
+// ---------------------------------------------------------------------------
+class ComposeScope {
+public:
+    // Emit a widget node of type T (constructor: T(Modifier, args...)).
+    template <typename T, typename... Args>
+    T& emit(Modifier m, Args&&... args) {
+        auto node = std::make_unique<T>(std::move(m), std::forward<Args>(args)...);
+        T* raw = node.get();
+        comp_.currentGroup().fresh.push_back(SlotEntry::makeNode(std::move(node)));
+        return *raw;
+    }
+
+    // Like emit() but with a stable key used for reconciliation.
+    template <typename T, typename... Args>
+    T& emitKeyed(std::string key, Modifier m, Args&&... args) {
+        auto node = std::make_unique<T>(std::move(m), std::forward<Args>(args)...);
+        node->key = std::move(key);
+        T* raw = node.get();
+        comp_.currentGroup().fresh.push_back(SlotEntry::makeNode(std::move(node)));
+        return *raw;
+    }
+
+    // Adopt an already-constructed node into the current group, taking
+    // ownership. Used by the expression-tree DSL (element.hpp) to commit
+    // nodes built off-line into the slot table. Returns the raw pointer.
+    Node* adopt(std::unique_ptr<Node> node) {
+        Node* raw = node.get();
+        comp_.currentGroup().fresh.push_back(SlotEntry::makeNode(std::move(node)));
+        return raw;
+    }
+
+    // Define a recomposition boundary. State read inside f only recomposes
+    // this group, not its parent. The lambda may take (ComposeScope&) or ().
+    template <typename F>
+    void composable(F&& f) {
+        Group* g = comp_.beginNestedGroup([f = std::forward<F>(f)](ComposeScope& s) mutable {
+            if constexpr (std::is_invocable_v<F&, ComposeScope&>) f(s);
+            else f();
+        });
+        comp_.runGroupBody(*g);
+    }
+
+    // Attach a content lambda to a layout node (used by Column/Row/Box).
+    // The content group is owned by the node (matched across recompositions
+    // through the committed owner node at the same slot position) and is NOT
+    // pushed as a separate entry into the parent's slot table.
+    template <typename F>
+    void scopedContent(Node& owner, F&& f) {
+        auto contentFn = [f = std::forward<F>(f)](ComposeScope& s) mutable {
+            if constexpr (std::is_invocable_v<F&, ComposeScope&>) f(s);
+            else f();
+        };
+        Group& cur = comp_.currentGroup();
+        const size_t nodePos = cur.fresh.size() - 1;  // owner was just emitted
+        Group* g = nullptr;
+        if (owner.key.empty()) {
+            // Unkeyed owner: positional reuse of the committed node at the
+            // same slot (stable containers like Column/Row/Box).
+            if (nodePos < cur.children.size()) {
+                SlotEntry& oe = cur.children[nodePos];
+                if (oe.kind == SlotEntry::Kind::Node && oe.node &&
+                    oe.node->kind == owner.kind) {
+                    g = oe.node->contentGroup;  // reuse across recompositions
+                }
+            }
+        } else {
+            // Keyed owner (lazy list items): reuse the committed node with the
+            // SAME key. A positional match is wrong here — the visible window
+            // shifts, so the committed node at this position may be a
+            // DIFFERENT item, and handing its live group to this fresh twin
+            // would make the reconcile deactivate a LIVE group.
+            for (auto& oe : cur.children) {
+                if (oe.kind == SlotEntry::Kind::Node && oe.node &&
+                    oe.node->key == owner.key && oe.node->kind == owner.kind) {
+                    g = oe.node->contentGroup;
+                    break;
+                }
+            }
+        }
+        if (!g) g = comp_.createGroup(&cur, contentFn);
+        g->fn = contentFn;
+        g->active = true;
+        g->parent = &cur;
+        owner.contentGroup = g;
+        comp_.runGroupBody(*g);
+    }
+
+    // Stable per-slot storage that survives recomposition.
+    template <typename T, typename F>
+    T& remember(F&& factory) {
+        return comp_.remember<T>(std::forward<F>(factory));
+    }
+
+    // Convenience: remember a State initialized to v.
+    template <typename T>
+    State<T> rememberState(T v) {
+        return remember<State<T>>([v = std::move(v)]() mutable {
+            return State<T>(std::make_shared<MutableState<T>>(std::move(v)));
+        });
+    }
+
+private:
+    friend class Composer;
+    explicit ComposeScope(Composer& c) : comp_(c) {}
+    Composer& comp_;
+};
+
+// ---------------------------------------------------------------------------
+// State glue (state.hpp deferred definitions)
+// ---------------------------------------------------------------------------
+
+inline Composer* currentActiveComposer() { return detail::tlsCurrentComposer; }
+
+inline int currentComposerGroupId() {
+    Composer* c = currentActiveComposer();
+    return c ? c->activeGroupId() : -1;
+}
+
+inline void StateBase::recordRead(int groupId) const {
+    Composer* c = detail::tlsCurrentComposer;
+    if (!c || groupId < 0) return;
+    if (readers_[c].insert(groupId).second) {
+        c->groups_[static_cast<size_t>(groupId)]->deps.insert(this);
+    }
+}
+
+inline StateBase::~StateBase() {
+    for (auto& [composer, ids] : readers_) {
+        for (int id : ids) {
+            composer->groups_[static_cast<size_t>(id)]->deps.erase(this);
+        }
+    }
+}
+
+inline void StateBase::forgetReader(Composer* composer, int groupId) const {
+    auto it = readers_.find(composer);
+    if (it != readers_.end()) {
+        it->second.erase(groupId);
+        if (it->second.empty()) readers_.erase(it);
+    }
+}
+
+inline void StateBase::notifyChanged() const {
+    for (auto& [composer, ids] : readers_) {
+        for (int id : ids) composer->markGroupDirty(id);
+        composer->markRecomposePending();
+    }
+}
+
+template <typename T>
+inline int MutableState<T>::currentGroupId() const {
+    return miune::currentComposerGroupId();
+}
+
+// ---------------------------------------------------------------------------
+// Composer implementation
+// ---------------------------------------------------------------------------
+
+inline ComposeScope& Composer::scope() {
+    if (!scope_) scope_.reset(new ComposeScope(*this));
+    return *scope_;
+}
+
+inline Group* Composer::createGroup(Group* parent, std::function<void(ComposeScope&)> fn) {
+    Group* raw = nullptr;
+    if (!freeGroupSlots_.empty()) {
+        // In-place reuse of a deactivated group's slot: the object keeps its
+        // address and id, so stale Group* (dirty-list snapshots, parent
+        // entries) never dangle — the active flag + lastRecomposeGen guards
+        // keep them from being mis-run.
+        const size_t slot = freeGroupSlots_.back();
+        freeGroupSlots_.pop_back();
+        Group* g = groups_[slot].get();
+        g->reset();
+        g->id = static_cast<int>(slot);
+        g->parent = parent;
+        g->active = true;
+        g->dirty = true;
+        g->fn = std::move(fn);
+        raw = g;
+    } else {
+        auto g = std::make_unique<Group>();
+        g->id = static_cast<int>(groups_.size());
+        g->parent = parent;
+        g->active = true;
+        g->dirty = true;
+        g->fn = std::move(fn);
+        raw = g.get();
+        groups_.push_back(std::move(g));
+    }
+    return raw;
+}
+
+inline Group* Composer::matchChildGroup(Group& parent, size_t pos,
+                                        std::function<void(ComposeScope&)> fn) {
+    if (pos < parent.children.size()) {
+        SlotEntry& oe = parent.children[pos];
+        if (oe.kind == SlotEntry::Kind::Group && oe.group) {
+            Group* g = oe.group;
+            g->fn = std::move(fn);
+            g->active = true;
+            g->parent = &parent;
+            return g;
+        }
+    }
+    return createGroup(&parent, std::move(fn));
+}
+
+inline Group* Composer::beginNestedGroup(std::function<void(ComposeScope&)> fn) {
+    Group& cur = *groupStack_.back();
+    const size_t pos = cur.fresh.size();
+    Group* g = matchChildGroup(cur, pos, std::move(fn));
+    cur.fresh.push_back(SlotEntry::makeGroup(g));
+    return g;
+}
+
+template <typename T, typename... Args>
+inline T& Composer::emit(Modifier m, Args&&... args) {
+    auto node = std::make_unique<T>(std::move(m), std::forward<Args>(args)...);
+    T* raw = node.get();
+    currentGroup().fresh.push_back(SlotEntry::makeNode(std::move(node)));
+    return *raw;
+}
+
+template <typename T, typename... Args>
+inline T& Composer::emitKeyed(std::string key, Modifier m, Args&&... args) {
+    auto node = std::make_unique<T>(std::move(m), std::forward<Args>(args)...);
+    node->key = std::move(key);
+    T* raw = node.get();
+    currentGroup().fresh.push_back(SlotEntry::makeNode(std::move(node)));
+    return *raw;
+}
+
+template <typename T, typename F>
+inline T& Composer::remember(F&& factory) {
+    Group& g = *groupStack_.back();
+    const size_t idx = static_cast<size_t>(g.rememberCursor++);
+    if (idx < g.remembered.size()) {
+        if (g.remembered[idx].type() == typeid(T)) {
+            return std::any_cast<T&>(g.remembered[idx]);
+        }
+        g.remembered[idx] = std::any(factory());
+    } else {
+        g.remembered.push_back(std::any(factory()));
+    }
+    return std::any_cast<T&>(g.remembered[idx]);
+}
+
+// Executes a group body: clears stale deps, runs the fn, reconciles entries.
+inline void Composer::runGroupBody(Group& g) {
+    g.lastRecomposeGen = generation_;
+    for (auto* st : g.deps) st->forgetReader(this, g.id);
+    g.deps.clear();
+    g.fresh.clear();
+    g.rememberCursor = 0;
+
+    // Theme context: a group inside a ThemeNode's subtree records the theme
+    // that was active when it composed. If the group later recomposes on its
+    // own (via recomposeAll, outside the ThemeNode's materialization), restore
+    // that theme so currentTheme() keeps resolving to the right scheme. The
+    // group holds a State COPY (shares storage with the theme) — safe even if
+    // the ThemeNode that established it is replaced by reconciliation.
+    State<Theme>* prevTheme = detail::tlsThemeState;
+    if (prevTheme) {
+        g.themeState = *prevTheme;   // copy — shares storage, never dangles
+        g.hasTheme = true;
+    } else if (g.hasTheme) {
+        detail::tlsThemeState = &g.themeState;
+    }
+
+    // Save the previous TLS composer: a nested group (e.g. a LaunchedEffect
+    // group or a Composable section) can be run in the middle of an enclosing
+    // composition. Unconditionally resetting to nullptr here would leave the
+    // enclosing group's LATER state reads untracked, so they'd never trigger
+    // recomposition.
+    Composer* prevTls = detail::tlsCurrentComposer;
+    groupStack_.push_back(&g);
+    detail::tlsCurrentComposer = this;
+    try {
+        if (g.fn) g.fn(scope());
+    } catch (...) {
+        groupStack_.pop_back();
+        detail::tlsCurrentComposer = prevTls;
+        detail::tlsThemeState = prevTheme;
+        throw;
+    }
+    groupStack_.pop_back();
+    detail::tlsCurrentComposer = prevTls;
+    detail::tlsThemeState = prevTheme;
+
+    if (static_cast<size_t>(g.rememberCursor) < g.remembered.size()) {
+        g.remembered.resize(static_cast<size_t>(g.rememberCursor));
+    }
+    reconcileGroup(g);
+    g.dirty = false;
+}
+
+// Reconciliation of fresh entries against committed children, with KEYED
+// matching: a fresh node carrying a non-empty key is first matched to the
+// committed node with the same key anywhere in the list. This is what lets
+// lazy lists recycle item nodes as the visible window shifts — items that
+// stay visible keep their node (and interaction state) even as they move
+// position. Unkeyed entries keep the original positional behavior.
+inline void Composer::reconcileGroup(Group& g) {
+    std::vector<SlotEntry> merged;
+    merged.reserve(std::max(g.children.size(), g.fresh.size()));
+
+    // key -> index of the committed node with that key.
+    std::unordered_map<std::string, size_t> keyed;
+    std::vector<bool> used(g.children.size(), false);
+    for (size_t i = 0; i < g.children.size(); ++i) {
+        const SlotEntry& e = g.children[i];
+        if (e.kind == SlotEntry::Kind::Node && e.node && !e.node->key.empty() &&
+            !keyed.count(e.node->key)) {
+            keyed.emplace(e.node->key, i);
+        }
+    }
+
+    // Committed nodes carried into merged (reused); everything else is
+    // leaving the window and must have its content group deactivated below —
+    // the loop only catches TRAILING committed entries, so leading ones
+    // (e.g. lazy items scrolled away) need the explicit pass afterwards.
+    std::unordered_set<Node*> carried;
+
+    const size_t n = std::max(g.children.size(), g.fresh.size());
+    for (size_t i = 0; i < n; ++i) {
+        SlotEntry* oe = (i < g.children.size()) ? &g.children[i] : nullptr;
+        SlotEntry* ne = (i < g.fresh.size()) ? &g.fresh[i] : nullptr;
+        if (ne && ne->kind == SlotEntry::Kind::Node) {
+            SlotEntry* match = nullptr;
+            if (!ne->node->key.empty()) {
+                // Keyed: match the committed node with the same key.
+                auto it = keyed.find(ne->node->key);
+                if (it != keyed.end() && !used[it->second]) {
+                    SlotEntry& ce = g.children[it->second];
+                    if (ce.kind == SlotEntry::Kind::Node && ce.node &&
+                        ce.node->sameIdentity(*ne->node)) {
+                        match = &ce;
+                        used[it->second] = true;
+                    }
+                }
+            }
+            if (!match && oe && oe->kind == SlotEntry::Kind::Node && oe->node &&
+                !used[i] && oe->node->sameIdentity(*ne->node)) {
+                match = oe;   // positional fallback (unkeyed / stable position)
+                used[i] = true;
+            }
+            if (match) {
+                // Reuse the committed node object (keeps interaction state),
+                // copying the freshly-emitted configuration into it.
+                if (ne->node->key.empty()) {
+                    // Unkeyed positional match: the container's content group
+                    // is handed over from the committed node to the reused one.
+                    if (match->node->contentGroup &&
+                        match->node->contentGroup != ne->node->contentGroup) {
+                        deactivateGroup(*match->node->contentGroup);
+                    }
+                    match->node->contentGroup = ne->node->contentGroup;
+                }
+                // KEYED match (lazy list items): the committed node KEEPS its
+                // own content group. The twin's group (resolved by the keyed
+                // search) is either the same group or a stale one from a
+                // recycled slot that another node may own — reassigning it
+                // here would let this node point at a group that gets reset
+                // (or freed) under it, leaving the item with nothing to paint.
+                match->node->applyConfig(*ne->node);
+                carried.insert(match->node.get());
+                merged.push_back(std::move(*match));
+                ne->node.reset();  // discard the twin
+            } else {
+                // Replaced: the fresh node (new key or no match) takes this
+                // slot. Do NOT deactivate the committed oe's content group
+                // here — with position-independent KEYED matching, oe at this
+                // position may be a STAYING item matched elsewhere (it is in
+                // `carried`); freeing its group while it stays would leave it
+                // pointing at a reset slot and painting nothing. The end-of-
+                // reconcile pass deactivates exactly the non-carried groups.
+                merged.push_back(std::move(*ne));
+            }
+        } else if (ne && ne->kind == SlotEntry::Kind::Group) {
+            merged.push_back(std::move(*ne));
+        }
+    }
+    // Deactivate child groups that are no longer present.
+    std::unordered_set<Group*> present;
+    for (auto& e : merged) {
+        if (e.kind == SlotEntry::Kind::Group && e.group) present.insert(e.group);
+    }
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Group && e.group && !present.count(e.group)) {
+            deactivateGroup(*e.group);
+        }
+    }
+    // Any committed node NOT carried into merged is about to be destroyed.
+    // Deactivate its content group first (lazy items scrolled away) and drop
+    // stale interaction references (they already moved or were dropped above),
+    // so a later handleMouseUp/refresh can never touch freed memory — e.g. a
+    // button removed by conditional content while pressed.
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            if (!carried.count(e.node.get()) && e.node->contentGroup) {
+                deactivateGroup(*e.node->contentGroup);
+            }
+            clearInteraction(e.node.get());
+        }
+    }
+    g.children = std::move(merged);
+    g.fresh.clear();
+}
+
+// Recursively marks a group and its subtree as no longer in the tree, firing
+// any onDeactivate hooks (used to cancel LaunchedEffect coroutines), then
+// releases the group's committed entries.
+inline void Composer::deactivateGroup(Group& g) {
+    if (!g.active) return;
+    g.active = false;
+    if (g.onDeactivate) g.onDeactivate();
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node && e.node->contentGroup)
+            deactivateGroup(*e.node->contentGroup);
+        else if (e.kind == SlotEntry::Kind::Group && e.group)
+            deactivateGroup(*e.group);
+    }
+    // Release committed entries: a deactivated group is unreachable from the
+    // active tree, so its nodes would otherwise be retained until the Composer
+    // dies — a slow leak for conditional content toggled on/off repeatedly.
+    // Drop interaction references first (the nodes below are about to be
+    // destroyed), then free remember() slots and stale dependency records.
+    // Leave-composition semantics: re-entering the group rebuilds fresh state,
+    // exactly like Compose.
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            clearInteraction(e.node.get());
+        }
+    }
+    g.children.clear();
+    for (auto* st : g.deps) st->forgetReader(this, g.id);
+    g.deps.clear();
+    g.remembered.clear();
+    // The slot is reusable: lazy-list item groups leave composition as the
+    // window shifts; without recycling them the registry grows unboundedly.
+    freeGroupSlots_.push_back(static_cast<size_t>(g.id));
+}
+
+inline Composer::~Composer() {
+    if (detail::tlsCurrentComposer == this) detail::tlsCurrentComposer = nullptr;
+    cancelAllEffects();
+    // States can outlive this Composer (globals, handles held by the app):
+    // unsubscribe, so a later write does not notify a destroyed Composer.
+    for (auto& g : groups_) {
+        for (const StateBase* st : g->deps) st->forgetReader(this, g->id);
+        g->deps.clear();
+    }
+}
+
+inline int Composer::addEffect(std::function<void()> resume, std::function<void()> cancel) {
+    const int id = static_cast<int>(effects_.size());
+    auto e = std::make_unique<EffectEntry>();
+    e->resume = std::move(resume);
+    e->cancel = std::move(cancel);
+    effects_.push_back(std::move(e));
+    return id;
+}
+
+inline void Composer::removeEffect(int id) {
+    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
+    EffectEntry& e = *effects_[id];
+    if (e.cancelled) return;
+    e.cancelled = true;
+    if (e.cancel) e.cancel();
+    delayQueue_.erase(std::remove(delayQueue_.begin(), delayQueue_.end(), id),
+                      delayQueue_.end());
+    frameQueue_.erase(std::remove(frameQueue_.begin(), frameQueue_.end(), id),
+                      frameQueue_.end());
+    effects_[id].reset();
+}
+
+inline void Composer::scheduleEffectDelay(int id, long long ms) {
+    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
+    EffectEntry& e = *effects_[id];
+    if (e.cancelled) return;
+    e.deadlineMs = nowMs_ + ms;
+    delayQueue_.push_back(id);
+}
+
+inline void Composer::scheduleEffectFrame(int id) {
+    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
+    if (effects_[id]->cancelled) return;
+    frameQueue_.push_back(id);
+}
+
+inline void Composer::resumeEffect(int id) {
+    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
+    EffectEntry& e = *effects_[id];
+    if (e.cancelled) return;
+    delayQueue_.erase(std::remove(delayQueue_.begin(), delayQueue_.end(), id),
+                      delayQueue_.end());
+    frameQueue_.erase(std::remove(frameQueue_.begin(), frameQueue_.end(), id),
+                      frameQueue_.end());
+    if (e.resume) e.resume();
+}
+
+inline void Composer::runEffects(long long nowMs) {
+    nowMs_ = nowMs;
+    // Frame waiters resume first (one per frame).
+    std::vector<int> frames;
+    frames.swap(frameQueue_);
+    for (int id : frames) resumeEffect(id);
+    // Due delays — repeat so a resumed effect that schedules another due
+    // effect runs in the same tick, but bound the work per call.
+    int budget = 4096;
+    bool progressed = true;
+    while (progressed && budget > 0) {
+        progressed = false;
+        for (size_t i = 0; i < delayQueue_.size() && budget > 0;) {
+            const int id = delayQueue_[i];
+            EffectEntry* e = (id >= 0 && id < static_cast<int>(effects_.size()))
+                                 ? effects_[static_cast<size_t>(id)].get()
+                                 : nullptr;
+            if (e && !e->cancelled && e->deadlineMs <= nowMs_) {
+                delayQueue_.erase(delayQueue_.begin() + static_cast<ptrdiff_t>(i));
+                resumeEffect(id);
+                progressed = true;
+                --budget;
+            } else {
+                ++i;
+            }
+        }
+    }
+}
+
+inline long long Composer::nextEffectDeadlineMs() const {
+    if (!frameQueue_.empty()) return nowMs_;
+    long long next = -1;
+    for (int id : delayQueue_) {
+        const auto& e = effects_[static_cast<size_t>(id)];
+        if (!e || e->cancelled) continue;
+        if (next < 0 || e->deadlineMs < next) next = e->deadlineMs;
+    }
+    return next;
+}
+
+inline void Composer::cancelAllEffects() {
+    for (size_t i = 0; i < effects_.size(); ++i) removeEffect(static_cast<int>(i));
+}
+
+inline void Composer::reportError(const std::string& msg) {
+    if (errorHandler_) {
+        try {
+            errorHandler_(msg);
+            return;
+        } catch (...) {
+            // A throwing user handler must not take down the UI loop either;
+            // fall through to the stderr fallback.
+        }
+    }
+    std::fprintf(stderr, "Miune error: %s\n", msg.c_str());
+}
+
+inline void Composer::clearInteraction(Node* n) {
+    if (pressedNode_ == n) pressedNode_ = nullptr;
+    if (hoverNode_ == n) hoverNode_ = nullptr;
+    if (focusedNode_ == n) focusedNode_ = nullptr;
+    if (scrollbarNode_ == n) {
+        scrollbarNode_->scrollbarDragEnd();
+        scrollbarNode_ = nullptr;
+    }
+}
+
+inline void Composer::focusNode(Node* n, int x, int y) {
+    if (focusedNode_ == n) {
+        n->onFocus(*this, x, y);   // re-click: re-place the caret
+        markDamage(n->bounds);
+        repaintPending_ = true;
+        return;
+    }
+    if (focusedNode_) {
+        markDamage(focusedNode_->bounds);
+        focusedNode_->focused = false;
+    }
+    focusedNode_ = n;
+    n->focused = true;
+    n->onFocus(*this, x, y);
+    markDamage(n->bounds);
+    repaintPending_ = true;
+}
+
+inline void Composer::clearFocus() {
+    if (!focusedNode_) return;
+    focusedNode_->focused = false;
+    markDamage(focusedNode_->bounds);
+    focusedNode_ = nullptr;
+    repaintPending_ = true;
+}
+
+inline void Composer::handleText(std::string_view text) {
+    if (focusedNode_ && focusedNode_->handleTextInput(text)) {
+        markDamage(focusedNode_->bounds);
+        repaintPending_ = true;
+    }
+}
+
+inline void Composer::handleKeyDown(int key, int mods) {
+    if (key == Key::Escape) {
+        clearFocus();   // first Escape drops focus; the host may close on the
+        return;         // second one (when nothing is focused)
+    }
+    if (key == Key::Tab) {
+        focusNext((mods & Key::ModShift) != 0);
+        return;
+    }
+    // Editing keys go to the focused text widget first (e.g. Enter inserts a
+    // newline in a TextArea).
+    if (focusedNode_ && focusedNode_->handleKeyDown(key, mods, *this)) {
+        markDamage(focusedNode_->bounds);
+        repaintPending_ = true;
+        return;
+    }
+    // Enter / Space activate a focused clickable (button, switch) — the
+    // keyboard-activation half of Tab traversal.
+    if ((key == Key::Enter || key == Key::Space) && focusedNode_ &&
+        focusedNode_->mod.clickable_ && focusedNode_->mod.clickable_->onClick) {
+        try {
+            focusedNode_->mod.clickable_->onClick();
+        } catch (...) {
+            reportError("click handler threw: " +
+                        describeException(std::current_exception()));
+        }
+        markDamage(focusedNode_->bounds);
+        repaintPending_ = true;
+    }
+}
+
+inline void Composer::collectFocusable(Node& n, std::vector<Node*>& out) {
+    if (n.isFocusable() || n.mod.clickable_) out.push_back(&n);
+    if (n.contentGroup) collectFocusableGroup(*n.contentGroup, out);
+}
+
+inline void Composer::collectFocusableGroup(Group& g, std::vector<Node*>& out) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            collectFocusable(*e.node, out);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            collectFocusableGroup(*e.group, out);
+        }
+    }
+}
+
+inline void Composer::focusNext(bool reverse) {
+    std::vector<Node*> order;
+    if (root_) collectFocusableGroup(*root_, order);
+    if (order.empty()) return;
+    int idx = -1;
+    for (size_t i = 0; i < order.size(); ++i) {
+        if (order[i] == focusedNode_) {
+            idx = static_cast<int>(i);
+            break;
+        }
+    }
+    const size_t n = order.size();
+    const size_t next =
+        reverse ? (idx < 0 ? n - 1 : (static_cast<size_t>(idx) + n - 1) % n)
+                : (idx < 0 ? 0 : (static_cast<size_t>(idx) + 1) % n);
+    Node* target = order[next];
+    // A text widget gets the caret at the end (clamped by a far-away point).
+    focusNode(target, 1 << 30, 1 << 30);
+}
+
+inline void Composer::recomposeAll() {
+    ++generation_;
+    if (!compositionDone_) {
+        if (!root_) root_ = createGroup(nullptr, rootFn_);
+        try {
+            runGroupBody(*root_);
+            compositionDone_ = true;
+            recomposePending_ = false;
+        } catch (...) {
+            // Error boundary: a throwing root must not escape update() and
+            // kill the host loop. Report it and retry on the next pass.
+            reportError("root composition threw: " +
+                        describeException(std::current_exception()));
+            root_->dirty = true;
+        }
+        return;
+    }
+    auto work = std::move(dirtyGroups_);
+    dirtyGroups_.clear();
+    dirtySet_.clear();
+    recomposedGroups_.clear();
+    // Parents before children: a parent may remove a dirty child, which must
+    // then not run again (its condition no longer holds). The order the
+    // groups were marked in is no help, it comes from hash-set iteration.
+    auto depth = [](const Group* g) {
+        int d = 0;
+        while ((g = g->parent) != nullptr) ++d;
+        return d;
+    };
+    std::vector<std::pair<int, Group*>> ordered;
+    ordered.reserve(work.size());
+    for (Group* g : work) {
+        if (g && g->active) ordered.emplace_back(depth(g), g);
+    }
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (auto& [d, g] : ordered) {
+        if (!g->active) continue;                         // removed by a parent
+        if (g->lastRecomposeGen == generation_) continue;  // ran via a parent
+        // BEFORE the body runs: mark what was on screen (the current bounds
+        // of this group's subtree) dirty, so nodes REMOVED by this pass
+        // still get their old area repainted (no ghosting).
+        collectGroupDamage(*g);
+        recomposedGroups_.push_back(g);
+        try {
+            runGroupBody(*g);
+        } catch (...) {
+            // Same boundary for recomposition: report, keep the last
+            // committed tree, and re-mark the group dirty so the next pass
+            // retries it. The stale tree stays on screen instead of the app
+            // crashing.
+            reportError("group " + std::to_string(g->id) +
+                        " composition threw: " +
+                        describeException(std::current_exception()));
+            g->dirty = true;
+            if (dirtySet_.insert(g->id).second) dirtyGroups_.push_back(g);
+        }
+    }
+    recomposePending_ = false;
+}
+
+// Unions the bounds of every node under `g` into the damage region. Used
+// both before a group runs (what is on screen now) and after layout (what
+// changed), so removed, moved, and redrawn content is all covered.
+inline void Composer::collectGroupDamage(Group& g) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            markDamage(e.node->bounds);
+            if (e.node->contentGroup) collectGroupDamage(*e.node->contentGroup);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            collectGroupDamage(*e.group);
+        }
+    }
+}
+
+inline void Composer::collectRecomposeDamage() {
+    for (Group* g : recomposedGroups_) {
+        if (g) collectGroupDamage(*g);
+    }
+    recomposedGroups_.clear();
+}
+
+inline void Composer::markGroupDirty(int groupId) {
+    if (groupId < 0 || groupId >= static_cast<int>(groups_.size())) return;
+    Group* g = groups_[static_cast<size_t>(groupId)].get();
+    if (!g || !g->active) return;
+    if (!g->dirty && dirtySet_.insert(groupId).second) {
+        g->dirty = true;
+        dirtyGroups_.push_back(g);
+    }
+}
+
+inline void Composer::layout() {
+    rootNode_ = nullptr;
+    if (root_) {
+        Constraints c{0, viewportW_, 0, viewportH_};
+        layoutTopLevelGroup(*root_, c);
+        findFirstNode(*root_, rootNode_);
+        hitRegions_.clear();
+        collectHitRegionsGroup(*root_);
+        stats_.nodeCount = countNodesRoot(*root_);
+        stats_.groupCount = static_cast<int>(groups_.size());
+    }
+    layoutDone_ = true;
+}
+
+// Lays out every top-level entry (nodes and nested groups) with full
+// viewport constraints, placing each at the origin (Box-like semantics).
+inline void Composer::layoutTopLevelGroup(Group& g, const Constraints& c) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            Size sz = e.node->measure(c, *this);
+            e.node->measuredSize = sz;
+            e.node->place(0, 0);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            layoutTopLevelGroup(*e.group, c);
+        }
+    }
+}
+
+inline void Composer::findFirstNode(Group& g, Node*& out) {
+    if (out) return;
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            out = e.node.get();
+            return;
+        }
+        if (e.kind == SlotEntry::Kind::Group && e.group) {
+            findFirstNode(*e.group, out);
+            if (out) return;
+        }
+    }
+}
+
+inline int Composer::countNodesRoot(Group& g) {
+    int total = 0;
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            total += countNodes(*e.node);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            total += countNodesRoot(*e.group);
+        }
+    }
+    return total;
+}
+
+inline void Composer::collectHitRegions(Node& n) {
+    if (n.mod.clickable_ || n.isFocusable()) hitRegions_.emplace_back(&n, n.bounds);
+    if (n.contentGroup) collectHitRegionsGroup(*n.contentGroup);
+}
+
+inline void Composer::collectHitRegionsGroup(Group& g) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            collectHitRegions(*e.node);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            collectHitRegionsGroup(*e.group);
+        }
+    }
+}
+
+inline void Composer::drawNode(Canvas& cv, Node& n) {
+    // Modifier backdrop
+    if (n.mod.background_) {
+        const float r = static_cast<float>(n.mod.cornerRadius_);
+        if (r > 0.f) cv.fillRoundedRect(n.bounds, r, n.mod.background_->color);
+        else cv.fillRect(n.bounds, n.mod.background_->color);
+    }
+    // Content
+    if (n.contentGroup) {
+        // Scroll containers clip their content to the viewport.
+        const bool clipped = n.clipContent(cv);
+        drawEntry(cv, *n.contentGroup);
+        if (clipped) cv.popClip();
+        n.draw(cv);   // overlay UI (e.g. the scrollbar) on top of content
+    } else {
+        n.draw(cv);
+    }
+    // Modifier border
+    if (n.mod.border_) {
+        const float r = static_cast<float>(n.mod.cornerRadius_);
+        cv.strokeRoundedRect(n.bounds, r, n.mod.border_->width, n.mod.border_->color);
+    }
+}
+
+inline void Composer::drawEntry(Canvas& cv, Group& g) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            drawNode(cv, *e.node);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            drawEntry(cv, *e.group);
+        }
+    }
+}
+
+inline Node* Composer::hitTest(int x, int y) {
+    for (auto it = hitRegions_.rbegin(); it != hitRegions_.rend(); ++it) {
+        if (it->second.contains(x, y)) return it->first;
+    }
+    return nullptr;
+}
+
+inline void Composer::refreshHoverIfNeeded() {
+    // Keep the pressed node across recompositions: a drag is a hold on the
+    // original node, and an animation timer may recompose while the button
+    // is held down. Only clear the press once the button is released.
+    if (!mouseDown_) {
+        if (pressedNode_) {
+            markDamage(pressedNode_->bounds);
+            pressedNode_->pressed = false;
+        }
+        pressedNode_ = nullptr;
+        if (scrollbarNode_) {
+            markDamage(scrollbarNode_->bounds);
+            scrollbarNode_->scrollbarDragEnd();
+            scrollbarNode_ = nullptr;
+        }
+    }
+    Node* prevHover = hoverNode_;
+    hoverNode_ = nullptr;
+    if (mouseInside_ && lastMouseX_ >= 0 && lastMouseY_ >= 0) {
+        if (Node* n = hitTest(lastMouseX_, lastMouseY_)) {
+            n->hovered = true;
+            hoverNode_ = n;
+        }
+    }
+    // Damage the hover change (old and new areas) so hover styles repaint.
+    if (prevHover != hoverNode_) {
+        if (prevHover) {
+            prevHover->hovered = false;
+            markDamage(prevHover->bounds);
+        }
+        if (hoverNode_) markDamage(hoverNode_->bounds);
+    }
+}
+
+inline void Composer::handleMouseMove(int x, int y) {
+    lastMouseX_ = x;
+    lastMouseY_ = y;
+    mouseInside_ = true;
+    // A scrollbar drag owns the pointer (capture is held from the press).
+    if (mouseDown_ && scrollbarNode_) {
+        if (scrollbarNode_->scrollbarDrag(x, y)) {
+            markDamage(scrollbarNode_->bounds);
+            layoutDone_ = false;
+            repaintPending_ = true;
+        }
+        return;
+    }
+    Node* n = hitTest(x, y);
+    if (n != hoverNode_) {
+        if (hoverNode_) {
+            markDamage(hoverNode_->bounds);
+            hoverNode_->hovered = false;
+        }
+        hoverNode_ = n;
+        if (hoverNode_) {
+            hoverNode_->hovered = true;
+            markDamage(hoverNode_->bounds);
+        }
+        repaintPending_ = true;
+    }
+    // Drag-to-select: while the left button is held on the focused node,
+    // extend its selection to the pointer (the widget clamps outside its
+    // bounds). Mouse capture is held from the press, so moves keep arriving.
+    if (mouseDown_ && focusedNode_ && pressedNode_ == focusedNode_) {
+        focusedNode_->onDrag(*this, x, y);
+        markDamage(focusedNode_->bounds);
+        repaintPending_ = true;
+    }
+}
+
+inline void Composer::handleMouseLeave() {
+    mouseInside_ = false;
+    if (hoverNode_) {
+        hoverNode_->hovered = false;
+        markDamage(hoverNode_->bounds);
+        hoverNode_ = nullptr;
+        repaintPending_ = true;
+    }
+}
+
+inline void Composer::handleMouseDown(int x, int y) {
+    mouseDown_ = true;
+    // Scrollbars are drawn INSIDE the container and overlap its content, so
+    // a press on one must grab the scrollbar before any content node.
+    if (root_) {
+        Node* bar = nullptr;
+        findScrollbarGroup(*root_, x, y, bar);
+        if (bar) {
+            scrollbarNode_ = bar;
+            if (focusedNode_) clearFocus();
+            markDamage(bar->bounds);
+            repaintPending_ = true;
+            return;
+        }
+    }
+    Node* n = hitTest(x, y);
+    if (n && (n->isFocusable() || n->mod.clickable_)) {
+        // A click on a focusable/clickable widget moves focus (text widgets
+        // also place their caret).
+        focusNode(n, x, y);
+        pressedNode_ = n;
+        n->pressed = true;
+        markDamage(n->bounds);
+        return;
+    }
+    if (focusedNode_) clearFocus();   // clicking anywhere else drops focus
+    if (n) {
+        pressedNode_ = n;
+        n->pressed = true;
+        markDamage(n->bounds);
+        repaintPending_ = true;
+    }
+}
+
+inline void Composer::handleMouseUp(int x, int y) {
+    mouseDown_ = false;
+    if (scrollbarNode_) {
+        scrollbarNode_->scrollbarDragEnd();
+        markDamage(scrollbarNode_->bounds);
+        scrollbarNode_ = nullptr;
+        repaintPending_ = true;
+    }
+    if (pressedNode_) {
+        Node* n = pressedNode_;
+        pressedNode_ = nullptr;
+        n->pressed = false;
+        markDamage(n->bounds);
+        if (n->mod.clickable_ && n->mod.clickable_->onClick &&
+            n->bounds.contains(x, y)) {
+            try {
+                n->mod.clickable_->onClick();
+            } catch (...) {
+                reportError("click handler threw: " +
+                            describeException(std::current_exception()));
+            }
+        }
+        repaintPending_ = true;
+    }
+}
+
+inline void Composer::findScrollableGroup(Group& g, int x, int y, Node*& best) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            if (e.node->isScrollContainer() && e.node->bounds.contains(x, y)) {
+                best = e.node.get();   // deepest wins (visited after outer)
+            }
+            if (e.node->contentGroup) {
+                findScrollableGroup(*e.node->contentGroup, x, y, best);
+            }
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            findScrollableGroup(*e.group, x, y, best);
+        }
+    }
+}
+
+// The deepest scroll container whose scrollbar is under (x, y). Note that
+// scrollbarHit records the grab offset, so it must only be consulted while
+// probing for a press — the winning (deepest) hit's state is the one used.
+inline void Composer::findScrollbarGroup(Group& g, int x, int y, Node*& best) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            if (e.node->isScrollContainer() && e.node->bounds.contains(x, y) &&
+                e.node->scrollbarHit(x, y)) {
+                best = e.node.get();   // deepest wins (visited after outer)
+            }
+            if (e.node->contentGroup) {
+                findScrollbarGroup(*e.node->contentGroup, x, y, best);
+            }
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            findScrollbarGroup(*e.group, x, y, best);
+        }
+    }
+}
+
+inline void Composer::handleMouseWheel(int x, int y, float notches,
+                                       bool horizontal) {
+    if (!root_ || notches == 0.f) return;
+    Node* target = nullptr;
+    findScrollableGroup(*root_, x, y, target);
+    if (!target) return;
+    if (horizontal != wheelHorizontal_ || notches * wheelRemainder_ < 0.f) {
+        wheelRemainder_ = 0.f;   // new axis or direction: nothing to carry over
+    }
+    wheelHorizontal_ = horizontal;
+    wheelRemainder_ += notches * kWheelDipsPerNotch;
+    const int dips = static_cast<int>(wheelRemainder_);
+    wheelRemainder_ -= static_cast<float>(dips);
+    if (dips == 0) return;
+    const bool moved =
+        horizontal ? target->onHScroll(dips) : target->onScroll(dips);
+    if (moved) {
+        markDamage(target->bounds);   // the whole viewport changed
+        layoutDone_ = false;      // re-place children at the new offsets
+        repaintPending_ = true;
+    }
+}
+
+inline int Composer::countNodes(Node& n) {
+    int total = 1;
+    if (n.contentGroup) total += countNodesGroup(*n.contentGroup);
+    return total;
+}
+
+inline int Composer::countNodesGroup(Group& g) {
+    int total = 0;
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            total += countNodes(*e.node);
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            total += countNodesGroup(*e.group);
+        }
+    }
+    return total;
+}
+
+} // namespace v1
+} // namespace miune

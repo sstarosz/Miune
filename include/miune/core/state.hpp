@@ -1,0 +1,217 @@
+// Miune — observable state (mutableStateOf) with dependency tracking.
+#pragma once
+
+#include <any>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+
+namespace miune { inline namespace v1 {
+
+class Composer;
+
+namespace detail {
+// Set while a composition/recomposition pass is running.
+inline thread_local Composer* tlsCurrentComposer = nullptr;
+} // namespace detail
+
+// Base class of all observable state. Tracks which composer groups read it,
+// so writes can schedule exactly those groups for recomposition.
+//
+// The subscription is recorded on both sides (readers_ here, Group::deps in
+// the Composer), and whichever side dies first removes itself from the other.
+// A State may therefore outlive its Composer, and the other way around.
+class StateBase {
+public:
+    StateBase() = default;
+    virtual ~StateBase();
+
+    // Subscriptions belong to one object; copies share storage through
+    // State<T> instead.
+    StateBase(const StateBase&) = delete;
+    StateBase& operator=(const StateBase&) = delete;
+
+    // Called by MutableState::get() during a composition pass.
+    void recordRead(int groupId) const;
+
+    // Called when a group recomposes and no longer reads this state.
+    void forgetReader(Composer* composer, int groupId) const;
+
+    // Mark every reading group dirty and request a recomposition pass.
+    void notifyChanged() const;
+
+private:
+    // composer -> set of group ids currently reading this state.
+    mutable std::unordered_map<Composer*, std::unordered_set<int>> readers_;
+
+    friend class Composer;
+};
+
+template <typename T>
+class MutableState : public StateBase {
+public:
+    explicit MutableState(T v) : value_(std::move(v)) {}
+
+    // Read the current value. Inside a composition pass this also records a
+    // dependency from the currently executing group to this state.
+    const T& get() const {
+        if (detail::tlsCurrentComposer) {
+            recordRead(currentGroupId());
+        }
+        return value_;
+    }
+
+    // Write a new value and invalidate every group that read this state.
+    void set(T v) {
+        value_ = std::move(v);
+        notifyChanged();
+    }
+
+    const T& operator*() const { return get(); }
+
+private:
+    int currentGroupId() const;
+    T value_;
+};
+
+// ---------------------------------------------------------------------------
+// State<T> — the ergonomic handle to observable state returned by
+// mutableStateOf() / rememberState(). Cheap to copy (copies share the same
+// underlying storage), so it is safe to capture in composables and callbacks
+// by value. Reads are implicit, writes are assignment:
+//
+//   static State<int> count = mutableStateOf(0);
+//   Text(std::to_string(count));   // read  (no ->get())
+//   count = count + 1;             // write (no ->set())
+//   count->get();                  // still works (classic style)
+// ---------------------------------------------------------------------------
+template <typename T>
+class State {
+public:
+    // A fresh, valid state initialized to a default value.
+    State() : inner_(std::make_shared<MutableState<T>>(T{})) {}
+
+    explicit State(std::shared_ptr<MutableState<T>> inner)
+        : inner_(std::move(inner)) {}
+
+    State(const State&) = default;
+    State& operator=(const State&) = default;
+
+    // ---- read ----
+    operator T() const { return inner_->get(); }
+    T get() const { return inner_->get(); }
+    T operator*() const { return inner_->get(); }
+
+    // ---- write ----
+    State& operator=(const T& v) {
+        inner_->set(v);
+        return *this;
+    }
+    State& operator=(T&& v) {
+        inner_->set(std::move(v));
+        return *this;
+    }
+    void set(const T& v) { inner_->set(v); }
+    void set(T&& v) { inner_->set(std::move(v)); }
+
+    // Classic access to the underlying MutableState (get()/set()). Like
+    // shared_ptr, the const overload still returns a non-const pointer so
+    // state captured by value in (non-mutable) lambdas can be written.
+    MutableState<T>* operator->() const { return inner_.get(); }
+
+private:
+    std::shared_ptr<MutableState<T>> inner_;
+};
+
+// Creates an observable state holder, e.g.:
+//   auto count = mutableStateOf(0);
+//   count = count + 1;                 // write
+//   Text(std::to_string(count));       // read
+//   count->set(count->get() + 1);      // classic style still works
+template <typename T>
+State<T> mutableStateOf(T v) {
+    return State<T>(std::make_shared<MutableState<T>>(std::move(v)));
+}
+
+// ---------------------------------------------------------------------------
+// Named state store — Compose ViewModel / CompositionLocal analog.
+//
+// state() returns the same State everywhere it is called, so shared state can
+// be reached from any composable or app-loop callback without threading it
+// through parameters. Prefer a typed key so the type and name are written
+// once:
+//
+//   static constexpr auto kPasses = key<long long>("telemetry.passes");
+//
+//   static Element TelemetryRow() {
+//       auto passes = state(kPasses);                    // read side
+//       ...
+//   }
+//   // elsewhere, e.g. from the host loop:
+//   state(kPasses) = 42;                                 // write side
+//
+// (The plain form `state<T>("name", initial)` works too for one-offs.)
+//
+// The initial value is only used the first time a key is accessed; later
+// calls return the existing state (a copy that shares the same storage). A
+// key must always map to the same type. Reads/writes behave exactly like any
+// other State: reads inside a composable record a dependency, writes mark the
+// reading groups dirty. The store lives for the lifetime of the app
+// (single-threaded UI loop — no locking needed).
+// ---------------------------------------------------------------------------
+namespace detail {
+inline std::unordered_map<std::string, std::any>& namedStates() {
+    static std::unordered_map<std::string, std::any> reg;
+    return reg;
+}
+
+// Shared core of the store: get the named state or create it from initial.
+template <typename T>
+State<T> getOrCreateNamedState(std::string_view name, T initial) {
+    std::string k(name);
+    auto& reg = namedStates();
+    auto it = reg.find(k);
+    if (it != reg.end()) {
+        return std::any_cast<State<T>>(it->second);
+    }
+    State<T> s(std::make_shared<MutableState<T>>(std::move(initial)));
+    reg.emplace(std::move(k), s);
+    return s;
+}
+} // namespace detail
+
+// A typed key for the named state store. constexpr: a compile-time descriptor
+// (name + type), never mutable state itself.
+template <typename T>
+struct StateKey {
+    std::string_view name;
+};
+
+// Define a named state key once, then access it anywhere via state(key).
+template <typename T>
+constexpr StateKey<T> key(std::string_view name) {
+    return StateKey<T>{name};
+}
+
+// Access a named state through its typed key.
+template <typename T>
+State<T> state(const StateKey<T>& k) {
+    return detail::getOrCreateNamedState<T>(k.name, T{});
+}
+template <typename T>
+State<T> state(const StateKey<T>& k, T initial) {
+    return detail::getOrCreateNamedState<T>(k.name, std::move(initial));
+}
+
+// Get or create a named state by string name. The initial value is only used
+// the first time the name is accessed.
+template <typename T>
+State<T> state(std::string_view key, T initial = T{}) {
+    return detail::getOrCreateNamedState<T>(key, std::move(initial));
+}
+
+} // namespace v1
+} // namespace miune

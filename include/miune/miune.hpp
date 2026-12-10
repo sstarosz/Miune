@@ -1,0 +1,20 @@
+// Miune — umbrella header: the backend-agnostic core and the expression-tree
+// DSL. Backends are included separately:
+//   <miune/backend/win32/app.hpp>           windowed app host (Windows)
+//   <miune/backend/vulkan/vulkan_canvas.hpp> Vulkan canvas
+#pragma once
+
+#include "miune/version.hpp"
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/composer.hpp"
+#include "miune/core/effect.hpp"
+#include "miune/core/element.hpp"
+#include "miune/core/layout.hpp"
+#include "miune/core/modifier.hpp"
+#include "miune/core/node.hpp"
+#include "miune/core/state.hpp"
+#include "miune/core/theme.hpp"
+#include "miune/core/utf8.hpp"
+#include "miune/core/widgets.hpp"

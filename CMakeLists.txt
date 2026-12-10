@@ -1,0 +1,114 @@
+cmake_minimum_required(VERSION 3.21)
+project(Miune
+  VERSION 0.1.0
+  DESCRIPTION "Compose-style declarative UI library for C++20"
+  LANGUAGES CXX)
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
+# ---- options -----------------------------------------------------------------
+# Tests and examples are only built when Miune is the top-level project, so a
+# consumer pulling it in with add_subdirectory/FetchContent only gets the
+# library targets.
+option(MIUNE_BUILD_TESTS    "Build Miune's tests"    ${PROJECT_IS_TOP_LEVEL})
+option(MIUNE_BUILD_EXAMPLES "Build Miune's examples" ${PROJECT_IS_TOP_LEVEL})
+option(MIUNE_VULKAN         "Build the Vulkan canvas backend (Windows only, needs the Vulkan SDK)" ON)
+option(MIUNE_INSTALL        "Generate install/export rules" ${PROJECT_IS_TOP_LEVEL})
+
+include(MiuneWarnings)   # miune_warnings: build-only, never exported
+
+# ---- generated version header -------------------------------------------------
+configure_file(cmake/version.hpp.in
+  ${PROJECT_BINARY_DIR}/include/miune/version.hpp @ONLY)
+
+# ---- Miune::core (header-only, all platforms) -------------------------------------
+add_library(miune_core INTERFACE)
+add_library(Miune::core ALIAS miune_core)
+set_target_properties(miune_core PROPERTIES EXPORT_NAME core)
+target_include_directories(miune_core INTERFACE
+  $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
+  $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_compile_features(miune_core INTERFACE cxx_std_20)
+
+set(MIUNE_EXPORTED_TARGETS miune_core)
+
+# ---- Miune::vulkan (optional; Windows only: Win32 surface, DirectWrite text) --------------------------------------------------
+set(MIUNE_HAS_VULKAN OFF)
+if(MIUNE_VULKAN AND WIN32)
+  find_package(Vulkan)
+  if(Vulkan_FOUND)
+    set(MIUNE_HAS_VULKAN ON)
+    add_library(miune_vulkan STATIC
+      src/backend/vulkan/vulkan_canvas.cpp
+      src/backend/vulkan/dwrite_text.cpp)
+    add_library(Miune::vulkan ALIAS miune_vulkan)
+    set_target_properties(miune_vulkan PROPERTIES EXPORT_NAME vulkan)
+    target_link_libraries(miune_vulkan
+      PUBLIC Miune::core
+      PRIVATE Vulkan::Vulkan dwrite $<BUILD_INTERFACE:miune_warnings>)
+    target_include_directories(miune_vulkan PRIVATE src/backend/vulkan)
+    target_compile_definitions(miune_vulkan PRIVATE VK_USE_PLATFORM_WIN32_KHR)
+    list(APPEND MIUNE_EXPORTED_TARGETS miune_vulkan)
+  else()
+    message(WARNING "Miune: Vulkan SDK not found; Vulkan backend skipped "
+                    "(install the SDK or pass -DMIUNE_VULKAN=OFF to silence this)")
+  endif()
+endif()
+
+# ---- Miune::win32 (Direct2D + DirectWrite host; Windows only) --------------------
+if(WIN32)
+  add_library(miune_win32 STATIC
+    src/backend/win32/app.cpp
+    src/backend/win32/d2d_canvas.cpp)
+  add_library(Miune::win32 ALIAS miune_win32)
+  set_target_properties(miune_win32 PROPERTIES EXPORT_NAME win32)
+  # System libs are PUBLIC so consumers link them transitively.
+  target_link_libraries(miune_win32
+    PUBLIC Miune::core d2d1 dwrite ole32 user32
+    PRIVATE $<BUILD_INTERFACE:miune_warnings>)
+  if(MIUNE_HAS_VULKAN)
+    # The Vulkan canvas plugs into the same app host (--vulkan on the demo).
+    target_link_libraries(miune_win32 PRIVATE Miune::vulkan)
+    target_compile_definitions(miune_win32 PRIVATE MIUNE_HAS_VULKAN=1)
+  endif()
+  list(APPEND MIUNE_EXPORTED_TARGETS miune_win32)
+endif()
+
+# ---- tests / examples -----------------------------------------------------------
+if(MIUNE_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+if(MIUNE_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()
+
+# ---- install / export: find_package(Miune) -> Miune::core / ::win32 / ::vulkan --
+if(MIUNE_INSTALL)
+  install(TARGETS ${MIUNE_EXPORTED_TARGETS} EXPORT MiuneTargets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(FILES ${PROJECT_BINARY_DIR}/include/miune/version.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/miune)
+  install(EXPORT MiuneTargets
+    FILE MiuneTargets.cmake
+    NAMESPACE Miune::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Miune)
+
+  configure_package_config_file(cmake/MiuneConfig.cmake.in
+    ${PROJECT_BINARY_DIR}/MiuneConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Miune)
+  # 0.x: minor versions may break the API, so only the same minor is compatible.
+  write_basic_package_version_file(${PROJECT_BINARY_DIR}/MiuneConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMinorVersion)
+  install(FILES
+    ${PROJECT_BINARY_DIR}/MiuneConfig.cmake
+    ${PROJECT_BINARY_DIR}/MiuneConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Miune)
+endif()

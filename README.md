@@ -1,0 +1,426 @@
+# Miune
+
+A **Jetpack-Compose-style declarative UI library for C++20**, with a
+GPU-accelerated native Windows backend (Direct2D + DirectWrite) and an optional
+Vulkan one.
+
+<img src="docs/images/demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
+
+> **Status:** 0.1, an early release. Windows is the only windowed platform; the
+> core and its tests also build on Linux. The API may change between 0.x
+> versions.
+
+Build UI by *composing* small functions instead of mutating a widget tree.
+State is observable: when a MutableState you read changes, **only the
+composables that read it are re-run** (recomposition), the emitted nodes are
+reconciled, and the window repaints — but only if something actually changed,
+so an idle window costs **zero** GPU work.
+
+## Features
+
+- **Declarative composition** — UI is a function of state:
+  ```cpp
+  Element Counter() {
+      auto count = rememberState(0);
+      return Column(
+          Modifier{}.padding(16),
+          Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
+          Button("+1", Modifier{}.clickable([count]() mutable { count = count + 1; })));
+  }
+  ```
+- **Observable state** — `mutableStateOf(v)` / `rememberState(v)` return a
+  `State<T>` handle: reads are implicit (`g_passes`), writes are assignment
+  (`count = count + 1`), and classic `->get()` / `->set()` still work. Reads
+  inside a composable register dependencies; writes invalidate exactly those
+  groups.
+- **Targeted recomposition** — a state write re-runs only the groups that
+  read it; parents and siblings are untouched (verified by tests).
+- **Grouped composition** — every section function is its own recomposition
+  boundary; `remember` gives stable per-slot storage.
+- **Reconciliation** — nodes are matched positionally (+ optional
+  `Modifier.key(...)`) and reused across recomposition, preserving
+  interaction state (hover/pressed).
+- **Conditional content** — `if`/loops inside composables work; groups that
+  disappear are deactivated and their nodes released.
+- **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
+  `clickable`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
+- **Layout** — Compose-style two-pass measure/place with `Constraints`;
+  `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
+  `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
+  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider`.
+- **Input** — hit-testing from the layout tree, hover/press visual states,
+  click callbacks, mouse-capture semantics, mouse-wheel scrolling, **Tab
+  focus traversal** (Tab / Shift+Tab cycles focus through text widgets and
+  clickables, Enter / Space activate the focused button or switch), focused
+  single-line text (`TextField`) and multi-line text (`TextArea`) with
+  keyboard editing (typing, backspace/delete, arrows, home/end, UTF-8 aware,
+  selection, auto-scrolling caret, click-to-place), and word-wrapping text
+  areas that scroll vertically.
+- **Performance** — Direct2D/DirectWrite (GPU), cached brushes & text formats,
+  repaint only when dirty, DPI-aware (logical DIPs).
+- **Headless tests** — assertions covering state, recomposition,
+  reconciliation, layout, input, effects, and draw order (no GPU required),
+  in `tests/unit`.
+- **Randomized fuzzer** — `miune_fuzz_tests` drives a complex UI (conditional
+  sections, keyed lists, effects, mouse input) with a deterministic RNG,
+  interleaving state writes, input events, and effect ticks, and asserts
+  engine invariants after every pass (no error reports, bounded node/group
+  counts, stable `remember` slots). Runs in `ctest` and under ASan/UBSan in
+  CI; stress it locally with
+  `build\tests\Release\miune_fuzz_tests.exe --iterations 200000 --seed 7 --sections 32`.
+- **Visual/golden tests** — `visual_tests` renders scenes with a software
+  rasterizer (no GPU, no window) and compares pixels against PNG goldens in
+  `tests\visual\golden` (run `miune_visual_tests --update` from the repo root to regenerate).
+  Catches "the state changed but the pixels didn't" regressions.
+- **Live-window probe** — `python tools\window_probe.py` drives the REAL
+  windowed demo (Direct2D + DirectWrite) through its message queue and
+  asserts on real pixels: the empty field's height, the caret advancing past
+  a trailing space, and drag selection (pure ctypes, no external packages).
+
+## Building
+
+Requirements: Visual Studio 2022 or newer (MSVC toolchain), Ninja, CMake 3.25+,
+vcpkg with the `VCPKG_ROOT` environment variable set, and the Vulkan SDK for
+the Vulkan backend (optional, Windows only; it is skipped with a warning when
+the SDK is missing).
+
+The presets use the *Ninja Multi-Config* generator, which needs the MSVC
+environment: run the commands below from an "x64 Native Tools Command Prompt",
+or use VS Code with CMake Tools (it sets the environment up from the preset).
+
+```bat
+cmake --preset default            rem configure into build\
+cmake --build --preset default    rem Release build: library, tests, demo
+ctest --preset default            rem run all tests
+build\examples\Release\miune_demo.exe          rem the demo (add --vulkan for the Vulkan canvas)
+```
+
+Other presets: `debug` (build/test), `asan` (MSVC AddressSanitizer), and
+`linux` (core + tests only, no window backend yet).
+
+Repository layout:
+
+```
+include/miune/      public headers (miune.hpp umbrella, core/, backend/)
+src/backend/        win32/ (Direct2D host) and vulkan/ (Vulkan canvas)
+tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
+examples/demo/      the interactive demo
+tools/              Python dev scripts (window probe, shader embedding)
+cmake/              package config, warnings, version header template
+docs/               consuming.md, api-comparison.md
+```
+
+The demo shows a live counter, a toggle with conditional content, an animated
+progress bar, a frame-clock pulse, and a selectable list — all animation and
+periodic work runs as `LaunchedEffect` coroutines inside the composition, so
+`main()` is just configuration plus the root.
+
+## Quick tour of the API
+
+Everything is built from plain expressions: widgets are functions that return an
+`Element`, and containers take their children as arguments.
+
+```cpp
+#include <miune/backend/win32/app.hpp>
+#include <miune/miune.hpp>
+using namespace miune;
+
+static Element ClickCounter() {   // a section = its own recomposition boundary
+    auto count = rememberState(0);
+    return Column(
+        Text("Clicked " + std::to_string(count) + " times"),
+        Spacer(Modifier{}.size(0, 8)),
+        Row(
+            Modifier{}.fillMaxWidth(),
+            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Spacer(Modifier{}.size(8, 0)),
+            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; }))),
+        If(count > 3, Text("More than three!")));   // conditional content
+}
+
+static Element Screen() {
+    return Column(
+        Modifier{}.fillMaxWidth().padding(24),
+        Text("Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold}, Colors::primary),
+        ClickCounter);                              // placed by name
+}
+
+int main() {
+    return App(
+        Modifier{}.title("My App").size(640, 480),   // window config on a Modifier
+        Screen                                        // root composable
+    ).run();
+}
+```
+
+Window config (title/size/timer) lives on a `Modifier`; the root is any
+composable (function name, lambda, pre-built `Element`, or adapted `RootFn`).
+
+Rules of the road:
+
+- Widgets are plain functions returning `Element`; containers take their
+  children as arguments.
+- A **zero-argument function returning `Element`** placed in a child list is
+  automatically wrapped into a recomposition boundary — state read inside it
+  recomposes only that group. So `ClickCounter,` == `Composable(ClickCounter)`.
+  `Composable(fn)` is still available where a ternary needs an `Element` on
+  both sides, e.g. `show ? Composable(Section) : Element::none()`.
+- Conditional content is `If(cond, then, else)` — the `else` branch is
+  optional (`If(cond, A)` shows nothing when false), and branches may be
+  section functions (`If(show, ClickCounter)`).
+- Lists are built inline with `For(count, fn)` / `ForEach(range, fn)`; their
+  results flatten into the container.
+- `remember`/`rememberState` work without a scope (the current group comes
+  from the TLS composition context).
+- **Effects** — `LaunchedEffect(key, fn)` (in `include/miune/core/effect.hpp`)
+  runs a real C++20 coroutine while the section is composed: `co_await delay(ms)`
+  is the timer, `co_await withFrameMillis()` / `withFrameNanos()` the per-frame
+  one. It restarts when a `State` key changes and cancels when the section
+  leaves composition. The window wakes up by itself when an effect is due;
+  set `.timerIntervalMs(ms)` only if you want a fixed tick instead:
+  ```cpp
+  LaunchedEffect(0, [progress]() mutable -> Effect {   // key 0: start once
+      while (true) { co_await delay(50); progress = progress + 0.01f; }
+  });
+  ```
+- **State scoping** — per-section UI state lives in the composable via
+  `rememberState(...)` (e.g. a counter's value). With effects inside the
+  composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
+  nothing left to share — `main()` is just config + root. If code outside
+  the composition must write UI state, declare that state in `main()` and pass
+  it in with `Composable(fn, args...)` — `State` copies share the same
+  storage, so reads and writes propagate both ways. A keyed
+  store (`state(key<...>("name"))`) is also available for state shared across
+  translation units. Stateless components take plain values.
+- The only lambdas left are `clickable(...)` event handlers, `For`/`If`
+  factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
+  value (State handles are cheap copies that share the same storage).
+- `elementRoot` reuses the exact `emit`/`scopedContent`/`composable` machinery,
+  so targeted recomposition, `remember`, reconciliation, and dependency
+  tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
+  an argument form — `cfg.root = elementRoot(MainScreen, passes, groups, ...)`
+  — so `main()` needs no lambda wrapper for the root.
+
+Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
+
+## Theming
+
+Widget defaults (text color, button background, switch colors, fonts) resolve
+from the active theme via `currentTheme()`. Like Compose's `MaterialTheme`,
+the theme wraps the app root; everything below reads it:
+
+```cpp
+// App root — establishes the theme for the whole screen (like MaterialTheme).
+static Element MiuneApp() {
+    auto dark = rememberState(false);
+    return WithTheme(dark ? Theme::Dark() : Theme::Light(),
+                     Composable(MainScreen, dark));   // the whole screen
+}
+```
+
+`WithTheme` can also theme just a subtree — theme-dependent content goes in
+deferred sections, e.g. `WithTheme(t, CounterCard, ProgressCard)`.
+
+`Theme::Light()` is the classic palette and the default; `Theme::Dark()` is a
+dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the
+groups that read themed defaults. Explicit colors/fonts always win over theme
+defaults. The demo shows a live dark-mode switch.
+
+## Error handling
+
+User code that throws — inside a `LaunchedEffect` body, a composable body, or
+a `clickable(...)` handler — is caught by the engine instead of crashing the
+app. The error is reported through `AppConfig::onError` (or
+`Composer::setErrorHandler(...)`); the default handler prints to stderr. A
+throwing composable leaves the last committed tree on screen and is retried on
+the next frame; a throwing effect is cancelled and never resumed; a throwing
+click handler only skips that click.
+
+## Text input
+
+`TextField(State<std::string> value, Modifier{}.fillMaxWidth())` is a
+single-line, UTF-8-aware editable field controlled by a `State` (the single
+source of truth — typing writes it, external writes are reflected):
+
+```cpp
+static Element NameCard() {
+    auto name = rememberState(std::string(""));
+    return Column(
+        Modifier{}.fillMaxWidth().background(currentTheme().surface)
+                  .cornerRadius(12).border(currentTheme().border).padding(16),
+        TextField(name, Modifier{}.fillMaxWidth()),
+        Text("Hello, " + std::string(name))   // live — recomposes as you type
+    );
+}
+```
+
+- **Focus** — clicking the field focuses it and places the caret at the click
+  point; clicking anywhere else drops focus; `Escape` clears focus (the
+  window's own Escape-to-close only fires when nothing is focused).
+- **Editing** — typing inserts at the caret; `Backspace`/`Delete`,
+  `Left`/`Right` (by codepoint), `Home`/`End`. Caret and focus survive
+  recomposition (the node is reused by identity), and the section that built
+  the field is subscribed to its value, so edits recompose exactly that
+  section.
+- **Selection** — drag to select a range (the highlight is drawn and edits
+  act on the whole selection), `Shift`+arrows extend it, `Ctrl+A` selects
+  all, and a plain click collapses it.
+- **Rendering** — the field is clipped to its bounds with an auto-scrolling
+  caret, so long text never overflows (a trailing space counts toward the
+  caret position). The classic API form `TextField(s, value, m)` works
+  identically.
+
+### TextArea (multi-line)
+
+`TextArea(State<std::string> value, Modifier{}.fillMaxWidth().height(90))`
+adds multi-line editing on the same model: text word-wraps to the content
+width, **Enter** inserts a newline, **Up/Down** move between lines (keeping
+the horizontal caret position), **Home/End** are line-aware, selection works
+across lines, and a height-constrained area scrolls vertically to keep the
+caret visible. The same `State` control and subscription rules apply.
+
+- Not yet (text): clipboard (cut/copy/paste), undo, multi-line IME composition,
+  horizontal scroll for very long unbroken lines.
+
+## Keyboard navigation
+
+`Tab` / `Shift+Tab` cycles focus through every focusable widget (text
+fields, text areas, and anything with a `clickable` modifier) in draw order,
+wrapping around; a focused text widget puts the caret at the end. `Enter`
+(or `Space`) activates the focused clickable — buttons, switches, list
+items — so the whole UI is operable without a mouse. Focused clickables draw
+a focus ring; text widgets show it in their border. Clicking a widget also
+focuses it; `Escape` drops focus.
+
+## Scrolling
+
+`ScrollColumn(Modifier{}.fillMaxWidth().height(200), children...)` lays its
+children out with unbounded height, clips them to the viewport, and scrolls
+them with the **mouse wheel** (a scrollbar appears when the content
+overflows). Give it a bounded height (`.height(200)` or `.fillMaxHeight()`);
+without one it sizes to its content and has nothing to scroll. Children are
+placed at on-screen positions, so clicks and focus follow what is visible.
+
+**`LazyColumn`** is the lazy, recycled version for fixed-height item lists:
+
+```cpp
+LazyColumn(
+    Modifier{}.fillMaxWidth().height(220),   // the viewport
+    1000, 32,                                 // itemCount, itemHeight
+    [selected](int i) -> Element {            // the item factory
+        return Box(
+            Modifier{}.fillMaxWidth().height(32)
+                      .clickable([selected, i]() mutable { selected = i; }),
+            Text("Item " + std::to_string(i + 1)));
+    })
+```
+
+Only the visible window of items (plus a small buffer) is composed — a
+1000-item list holds ~8 nodes in the tree — and as the list scrolls, items
+that stay visible **recycle their nodes** (stable per-item keys matched by
+the engine's keyed reconciliation), so interaction state survives scrolling.
+The factory must produce items that fit `itemHeight`. The demo's item list
+is a 1000-item `LazyColumn`.
+
+`ScrollRow` is the horizontal mirror — children are laid out with unbounded
+width, clipped to the viewport, and scrolled with the **horizontal wheel**
+(`WM_MOUSEHWHEEL`) or **Shift+wheel**. The demo's Volume card has a
+horizontally scrollable strip of color swatches.
+
+`Slider(State<float> value, Modifier{}.fillMaxWidth(), min = 0, max = 1,
+steps = 0)` is a horizontal value slider controlled by the State — clicking
+or dragging the track writes it, `Left`/`Right` arrows nudge by one step,
+`Home`/`End` jump to the ends, and with `steps > 0` the value snaps to
+`steps + 2` evenly spaced positions. It is focusable (Tab traversal draws a
+ring around the thumb), and the owning section is subscribed to the value so
+drag changes recompose exactly that section. The demo's Volume card shows a
+live percentage label driven by the same state.
+
+## Classic API (legacy)
+
+The same engine can also be driven through an explicit `ComposeScope&`. This
+form still works and is tested, but new code should use the API above.
+
+```cpp
+#include <miune/backend/win32/app.hpp>
+#include <miune/core/widgets.hpp>
+using namespace miune;
+
+static auto count = mutableStateOf(0);   // observable state
+
+int main() {
+    AppConfig cfg;
+    cfg.title = "My app";
+    cfg.width = 640; cfg.height = 480;
+    cfg.root = [](ComposeScope& s) {
+        Column(s, Modifier{}.fillMaxWidth().padding(24), [](ComposeScope& c) {
+            Text(c, "Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold});
+            Button(c, "Click me", Modifier{}.clickable([] {
+                count->set(count->get() + 1);
+            }));
+            if (count->get() > 3)   // conditional content
+                Text(c, "More than three clicks!", Font{"Segoe UI", 14}, Colors::success);
+        });
+    };
+    return App(std::move(cfg)).run();   // message loop
+}
+```
+
+Composable lambdas should **capture state by value** (the handles share their
+storage) and take the scope as a parameter: they may be invoked after the
+enclosing frame has returned.
+
+## How it maps to Compose
+
+| Jetpack Compose            | Miune                                         |
+|----------------------------|-------------------------------------------------|
+| `@Composable fun`          | function returning `Element`                    |
+| `mutableStateOf`           | `mutableStateOf`, `rememberState`               |
+| `remember`                 | `remember<T>(factory)`                          |
+| slot table / groups        | `Group` per composable call site                |
+| recomposition              | dirty groups re-run in `Composer::update()`     |
+| `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
+| `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |
+| keyed reconciliation       | `Modifier{}.key("id")` (positional by default)  |
+| `LaunchedEffect`           | `LaunchedEffect(key, fn)` coroutine blocks       |
+| `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
+| `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |
+
+## Using Miune in another project
+
+See [docs/consuming.md](docs/consuming.md). In short:
+
+```cmake
+find_package(Miune 0.1 REQUIRED)
+target_link_libraries(app PRIVATE Miune::win32)   # windowed app (Windows)
+target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platform
+```
+
+- `Miune::core`: the backend-agnostic, header-only core. `#include <miune/miune.hpp>`.
+- `Miune::win32`: the Win32 host (`App`, `D2DCanvas`), Windows only. Brings
+  `Miune::core` and the system libraries with it.
+- `Miune::vulkan`: the Vulkan canvas, present when the package was built with
+  the Vulkan SDK. The config file finds Vulkan for you.
+- `MIUNE_VERSION_*` macros live in `<miune/version.hpp>`, generated from the
+  CMake project version.
+
+## Layout
+
+- Core library: header-only (`include/miune/core`), backend-agnostic.
+- Win32 backend: `include/miune/backend/win32` + `src/backend/win32`.
+- A `Canvas` interface separates rendering from the engine; a recording
+  canvas drives the headless tests.
+
+## Roadmap
+
+- Clipboard and undo in text fields
+- Multi-line IME composition
+- Drag-and-drop, tooltips
+- `Canvas` composable (custom drawing), image widget, gradients
+- Multiple windows / multi-composition state routing
+- D3D11/DXGI swap-chain backend for even lower-level control
+
+## License
+
+MIT (this project is a from-scratch educational implementation; not affiliated
+with or derived from JetBrains/Google code).

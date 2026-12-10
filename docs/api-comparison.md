@@ -1,0 +1,197 @@
+# Miune vs Jetpack Compose — side-by-side API comparison
+
+This document maps every major Jetpack Compose API to its Miune
+equivalent, with real code from both sides. It assumes Jetpack Compose
+(Kotlin) on the left and Miune (C++20, Win32 backend) on the right.
+
+---
+
+## 1. The big picture
+
+| Concept | Jetpack Compose (Kotlin) | Miune (C++) |
+|---------|--------------------------|------------------|
+| UI is built from | `@Composable` functions | functions returning an `Element` |
+| Recompose trigger | a `MutableState` read inside a composable | same model: `MutableState` reads register dependencies |
+| Recomposition scope | every `@Composable` function (compiler-managed) | every section function placed by name, or `Composable(fn, args...)` |
+| State storage | `remember` / `rememberSaveable` slots | `remember<T>(factory)` / `rememberState(v)` slots |
+| Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
+| Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
+| Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `WithTheme(theme, ...)` + `currentTheme()` |
+| Host loop | Android framework / Compose Desktop `Window` | `App(Modifier{}.title(...).size(...), Root).run()` |
+
+---
+
+## 2. The same app, both languages
+
+A counter with a bonus toggle and conditional content:
+
+**Jetpack Compose**
+
+```kotlin
+@Composable
+fun CounterApp() {
+    var count by remember { mutableStateOf(0) }
+    var enabled by remember { mutableStateOf(true) }
+
+    Column(Modifier.fillMaxSize().padding(24.dp)) {
+        Text("Count: $count", fontSize = 24.sp,
+             fontWeight = FontWeight.Bold,
+             color = MaterialTheme.colorScheme.primary)
+
+        Row(Modifier.fillMaxWidth()) {
+            Button(onClick = { count-- }, modifier = Modifier.weight(1f)) { Text("-1") }
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { count++ }, modifier = Modifier.weight(1f)) { Text("+1") }
+        }
+
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Bonus")
+            Spacer(Modifier.weight(1f))
+            Switch(checked = enabled, onCheckedChange = { enabled = it })
+        }
+
+        if (enabled) {
+            Surface(color = Color(0x1A0F7B0F)) {
+                Text("Bonus visible!", color = Color(0xFF0F7B0F),
+                     modifier = Modifier.padding(12.dp))
+            }
+        }
+    }
+}
+```
+
+**Miune**
+
+```cpp
+static Element CounterApp() {
+    auto count   = rememberState(0);      // like remember { mutableStateOf(0) }
+    auto enabled = rememberState(true);
+
+    return Column(
+        Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
+        Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold},
+             currentTheme().primary),
+
+        Row(Modifier{}.fillMaxWidth(),
+            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Spacer(Modifier{}.size(8, 0)),
+            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; }))),
+
+        Row(Modifier{}.fillMaxWidth(),
+            Text("Bonus"),
+            Spacer(Modifier{}.weight(1)),
+            Switch(enabled, Modifier{}.clickable([enabled]() mutable { enabled = !enabled; }))),
+
+        If(enabled,
+           Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
+                         .cornerRadius(10).padding(12),
+               Text("Bonus visible!", Font{"Segoe UI", 14}, Colors::success))));
+}
+```
+
+---
+
+## 3. State & composition
+
+| Jetpack Compose | Miune | Notes |
+|-----------------|------------|-------|
+| `mutableStateOf(0)` | `mutableStateOf(0)` | same name; C++ returns a `State<T>` handle (implicit read, assignment write) |
+| `var x by remember { mutableStateOf(0) }` | `auto x = rememberState(0)` | slot survives recomposition |
+| `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
+| `remember { HeavyObject() }` | `remember<HeavyObject>(factory)` | stable per-slot storage |
+| `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
+| automatic composable boundary | `Foo` in a child list, or `Composable(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
+| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |
+| `derivedStateOf {}` | — (roadmap) | |
+| `snapshotFlow {}` | — (roadmap) | |
+| `rememberSaveable` | — (not implemented) | |
+| `CompositionLocalProvider` | — (not implemented) | |
+
+**Key difference**: Kotlin lambdas capture safely by reference (the compiler
+keeps the frame alive); C++ lambdas must capture by value —
+`State` handles are cheap copies that share storage. Do not capture stack
+references in handlers or sections, they run after the function has returned.
+
+---
+
+## 4. Modifier chain
+
+| Jetpack Compose | Miune |
+|-----------------|------------|
+| `Modifier.padding(16.dp)` | `Modifier{}.padding(16)` |
+| `Modifier.padding(horizontal = 12.dp, vertical = 8.dp)` | `Modifier{}.padding(12, 8)` |
+| `Modifier.padding(start=4.dp, top=8.dp, end=4.dp, bottom=8.dp)` | `Modifier{}.padding(4, 8, 4, 8)` |
+| `Modifier.size(100.dp)` | `Modifier{}.size(100, 100)` |
+| `Modifier.width(100.dp)` / `Modifier.height(50.dp)` | `Modifier{}.width(100)` / `Modifier{}.height(50)` |
+| `Modifier.fillMaxWidth()` | `Modifier{}.fillMaxWidth()` |
+| `Modifier.fillMaxHeight()` | `Modifier{}.fillMaxHeight()` |
+| `Modifier.fillMaxSize()` | `Modifier{}.fillMaxWidth().fillMaxHeight()` |
+| `Modifier.background(color)` | `Modifier{}.background(color)` |
+| `Modifier.clip(RoundedCornerShape(8.dp))` | `Modifier{}.cornerRadius(8)` |
+| `Modifier.border(1.dp, color)` | `Modifier{}.border(color, 1.f)` |
+| `Modifier.clickable { ... }` | `Modifier{}.clickable(fn)` |
+| `Modifier.weight(1f)` (Row/Column scope) | `Modifier{}.weight(1.f)` (any child) |
+| `Modifier.align(Alignment.CenterHorizontally)` (scope) | `Modifier{}.align(Modifier::Align::Center)` |
+| `Modifier.key("id")` | `Modifier{}.key("id")` |
+| `Modifier.then(other)` / element composition | — (one instance per option) |
+
+---
+
+## 5. Widgets / composables
+
+| Jetpack Compose | Miune |
+|-----------------|------------|
+| `Text("hi", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ...)` | `Text("hi", Font{"Segoe UI", 20, FontWeight::Bold}, color)` |
+| `Button(onClick = { }) { Text("Go") }` | `Button("Go", Modifier{}.clickable(fn))` (label, not content) |
+| `Switch(checked = c, onCheckedChange = { })` | `Switch(c, Modifier{}.clickable(fn))` (controlled) |
+| `Slider(value, onValueChange, steps)` | `Slider(valueState, m, min, max, steps)` (controlled, snaps to steps) |
+| `BasicTextField(value, onValueChange)` | `TextField(value, m)` (controlled by a `State<std::string>`, UTF-8) |
+| multi-line text input | `TextArea(value, m)` — word-wrap, Enter, Up/Down, vertical scroll |
+| `Spacer(Modifier.size(8.dp))` | `Spacer(Modifier{}.size(8, 8))` |
+| `Column { ... }` / `Row { ... }` / `Box { ... }` | `Column(m, children...)` / `Row(...)` / `Box(...)` |
+| `Surface(color, shape) { ... }` | `Box(Modifier{}.background(c).cornerRadius(r), children...)` |
+| `Arrangement.spacedBy(12.dp)` | `Spacer(Modifier{}.size(0, 12))` inside the column (v1) |
+| `LazyColumn { items(...) { } }` | `LazyColumn(m, itemCount, itemHeight, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
+| `Canvas { drawRect(...) }` | — (roadmap) |
+| `Card {}` / `Icon()` / `Image()` | — (roadmap) |
+
+---
+
+## 6. Layout model
+
+Both implement the same two-pass model:
+
+| Jetpack Compose | Miune |
+|-----------------|------------|
+| `Modifier.measure(Constraints)` | `Node::measure(const Constraints&, Composer&)` |
+| `Modifier.layout { measurable, constraints -> ... }` | `Node::place(int x, int y)` sets absolute bounds |
+| `Constraints(minWidth, maxWidth, ...)` | `Constraints{ minW, maxW, minH, maxH }` |
+| `Dp` / `IntrinsicSize` | plain `int` DIPs; intrinsic sizing not implemented |
+| `BoxWithConstraints` | — (roadmap) |
+| `ConstraintLayout` | — (roadmap) |
+
+---
+
+## 7. Host / runtime
+
+| Jetpack Compose | Miune |
+|-----------------|------------|
+| `setContent { }` on an Activity | `App(Modifier{}.title(...), Root).run()` |
+| recomposition scheduled by the frame clock | recomposition runs inside `Composer::update()` on `WM_PAINT`; the window wakes itself when an effect is due |
+| `LaunchedEffect { }` / coroutines | `LaunchedEffect(key, fn)` — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
+| `withFrameNanos { }` | `withFrameMillis()` / `withFrameNanos()` (resume on the next host frame) |
+| `MaterialTheme.colorScheme` | `currentTheme().primary / surface / text / ...` |
+| `FontWeight.Bold`, `FontSize(20.sp)` | `FontWeight::Bold`, `Font{"Segoe UI", 20, ...}` |
+| `Color(0xFF0067C0)` | `Color::fromHex(0xFF0067C0)` |
+
+---
+
+## 8. What is NOT there yet (roadmap)
+
+- Multi-line IME composition
+- Drag-and-drop, tooltips, keyboard navigation polish
+- `derivedStateOf`, `snapshotFlow`, `Animatable` / `animate*AsState`-style animation APIs
+- `CompositionLocal`, `rememberSaveable`, ViewModel-style state
+- Intrinsic measurement, `BoxWithConstraints`, `ConstraintLayout`
+- Custom-drawing `Canvas` composable, image widget, gradients
+- D3D11/DXGI swap-chain backend

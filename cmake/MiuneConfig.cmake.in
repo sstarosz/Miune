@@ -1,0 +1,36 @@
+@PACKAGE_INIT@
+
+# Miune — a Compose-style declarative UI library for C++20.
+#
+# Imported targets:
+#   Miune::core    header-only, backend-agnostic core (all platforms).
+#                  #include <miune/miune.hpp>  (or individual <miune/core/...>)
+#   Miune::win32   Win32 host (App, D2DCanvas; Direct2D + DirectWrite).
+#                  Windows only: #include <miune/backend/win32/app.hpp>
+#   Miune::vulkan  Vulkan canvas backend, when the package was built with it.
+#
+# Usage:
+#   find_package(Miune 0.1 REQUIRED)                    # or COMPONENTS win32 vulkan
+#   target_link_libraries(app PRIVATE Miune::win32)     # windowed app
+#   target_link_libraries(app PRIVATE Miune::core)      # headless / tests
+#
+# Asking for a component the package was not built with fails the find.
+
+include(CMakeFindDependencyMacro)
+
+set(MIUNE_HAS_VULKAN @MIUNE_HAS_VULKAN@)
+if(MIUNE_HAS_VULKAN)
+  # Miune::vulkan (and Miune::win32, which links it) need Vulkan::Vulkan.
+  find_dependency(Vulkan)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/MiuneTargets.cmake")
+
+foreach(_miune_comp win32 vulkan)
+  if(TARGET Miune::${_miune_comp})
+    set(Miune_${_miune_comp}_FOUND TRUE)
+  endif()
+endforeach()
+unset(_miune_comp)
+
+check_required_components(Miune)

@@ -1,0 +1,1755 @@
+// Miune — Vulkan canvas backend implementation (Win32 WSI).
+#include "miune/backend/vulkan/vulkan_canvas.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+#include <vulkan/vulkan.h>
+
+#include "shaders/miune2d.vert.spv.h"
+#include "shaders/miune2d.frag.spv.h"
+#include "shaders/miune2d.frag.dual.spv.h"
+
+#include "dwrite_text.hpp"
+
+namespace miune { inline namespace v1 {
+
+namespace {
+
+#define VK_CHECK(expr, msg)                                        \
+    do {                                                           \
+        const VkResult r_ = (expr);                                \
+        if (r_ != VK_SUCCESS) {                                    \
+            std::fprintf(stderr, "[vulkan] %s: %d\n", msg, (int)r_); \
+            return false;                                          \
+        }                                                          \
+    } while (0)
+
+constexpr std::uint32_t kShapeFlagTextured = 1u;
+constexpr std::uint32_t kShapeFlagStroke = 2u;
+constexpr std::uint32_t kShapeFlagClearType = 4u;   // glyph with R,G,B coverage
+
+// Glyph atlas pages hold 4 bytes per pixel: R,G,B coverage (equal for
+// grayscale glyphs) + max coverage in A.
+constexpr int kGlyphBpp = 4;
+
+// Push constants shared by both shader stages (see miune2d.vert/.frag).
+struct PushConstants {
+    float scale[2];
+    float fbSize[2];
+    float gammaRatios[4];
+    float contrast[2];   // grayscale, ClearType
+    float pad[2];
+};
+
+// DirectWrite's gamma-correction ratios for a display gamma (the same table
+// Direct2D uses; via Microsoft Terminal, MIT license).
+void gammaRatios(float gamma, float out[4]) {
+    static const float kRatios[13][4] = {
+        {0.0000f, 0.0000f, 0.0000f, 0.0000f},  {0.0166f, -0.0807f, 0.2227f, -0.0751f},
+        {0.0350f, -0.1760f, 0.4325f, -0.1370f}, {0.0543f, -0.2821f, 0.6302f, -0.1876f},
+        {0.0739f, -0.3963f, 0.8167f, -0.2287f}, {0.0933f, -0.5161f, 0.9926f, -0.2616f},
+        {0.1121f, -0.6395f, 1.1588f, -0.2877f}, {0.1300f, -0.7649f, 1.3159f, -0.3080f},
+        {0.1469f, -0.8911f, 1.4644f, -0.3234f}, {0.1627f, -1.0170f, 1.6051f, -0.3347f},
+        {0.1773f, -1.1420f, 1.7385f, -0.3426f}, {0.1908f, -1.2652f, 1.8650f, -0.3476f},
+        {0.2031f, -1.3864f, 1.9851f, -0.3501f},
+    };
+    const float norm13 = static_cast<float>(65536.0 / (255.0 * 255.0) * 4.0);
+    const float norm24 = static_cast<float>(256.0 / 255.0 * 4.0);
+    const int i = std::clamp(static_cast<int>(std::lround(gamma * 10.f)), 10, 22) - 10;
+    out[0] = kRatios[i][0] / 4.f * norm13;
+    out[1] = kRatios[i][1] / 4.f * norm24;
+    out[2] = kRatios[i][2] / 4.f * norm13;
+    out[3] = kRatios[i][3] / 4.f * norm24;
+}
+
+constexpr int kMaxGlyphPages = 16;
+constexpr int kGlyphPageSize = 256;
+constexpr int kMaxImagePages = 16;      // RGBA pages for drawImage
+constexpr int kImagePageSize = 256;
+constexpr float kImagePageBase = 256.f; // page ids >= this = the image array
+constexpr std::size_t kVertexBufferSize = 4u * 1024 * 1024;   // ~52k vertices
+constexpr int kFramesInFlight = 2;
+
+// One batched vertex (80 bytes). Every primitive fills the same layout;
+// the fragment shader picks the code path from the shape flags.
+struct alignas(4) Vertex {
+    float posX, posY;        // corner position, DIP
+    float rectX, rectY;      // rect origin, DIP
+    float rectW, rectH;      // rect size, DIP
+    float u, v;              // atlas UV (textured quads)
+    float r, g, b, a;        // color
+    float radius;            // corner radius, DIP
+    float stroke;            // stroke width, DIP
+    float flags;             // kShapeFlag*
+    float page;              // atlas page (textured quads)
+    float rot;               // rotation (radians) around the pivot
+    float pivotX, pivotY;    // pivot as fractions of the rect
+    float pad;
+};
+
+struct Batch {
+    std::uint32_t firstVertex = 0;
+    std::uint32_t vertexCount = 0;
+    VkRect2D scissor{};
+};
+
+// A unit of draw state for the current frame.
+struct FrameResources {
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    VkSemaphore acquireSem = VK_NULL_HANDLE;   // signaled when THIS frame's
+                                               // swapchain image is available
+    VkBuffer vertexBuf = VK_NULL_HANDLE;
+    VkDeviceMemory vertexMem = VK_NULL_HANDLE;
+    Vertex* vertices = nullptr;      // mapped
+    std::uint32_t vertexCount = 0;   // used vertices
+};
+
+std::uint32_t findMemoryType(VkPhysicalDevice gpu, std::uint32_t typeBits,
+                             VkMemoryPropertyFlags props) {
+    VkPhysicalDeviceMemoryProperties mp{};
+    vkGetPhysicalDeviceMemoryProperties(gpu, &mp);
+    for (std::uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
+        if ((typeBits & (1u << i)) && (mp.memoryTypes[i].propertyFlags & props) == props)
+            return i;
+    }
+    return 0;
+}
+
+// Validation-layer messenger: routes driver diagnostics to stderr.
+VkBool32 VKAPI_PTR debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT,
+                                 VkDebugUtilsMessageTypeFlagsEXT,
+                                 const VkDebugUtilsMessengerCallbackDataEXT* data,
+                                 void*) {
+    std::fprintf(stderr, "[vulkan validation] %s\n", data->pMessage);
+    return VK_FALSE;
+}
+
+VkDebugUtilsMessengerEXT g_debugMessenger = VK_NULL_HANDLE;
+bool g_validationAvailable = false;
+
+void installDebugMessenger(VkInstance instance) {
+    auto createMessenger =
+        reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
+            vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
+    if (!createMessenger) return;
+    VkDebugUtilsMessengerCreateInfoEXT mi{};
+    mi.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+    mi.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                         VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+    mi.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                     VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                     VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+    mi.pfnUserCallback = debugCallback;
+    if (createMessenger(instance, &mi, nullptr, &g_debugMessenger) != VK_SUCCESS)
+        g_debugMessenger = VK_NULL_HANDLE;
+}
+
+} // namespace
+
+struct VulkanCanvas::Impl {
+    HWND hwnd = nullptr;
+    bool initialized = false;
+    bool failed = false;
+    float dpiScale = 1.f;
+
+    // instance / device
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice gpu = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    std::uint32_t queueFamily = 0;
+    bool dualSource = false;   // dualSrcBlend enabled: ClearType text possible
+
+    // surface / swapchain
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
+    VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+    VkFormat swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    VkExtent2D extent{};
+    std::vector<VkImage> swapImages;
+    std::vector<VkImageView> swapViews;
+
+    // persistent composition target (partial repaints preserve it)
+    VkImage composeImage = VK_NULL_HANDLE;
+    VkDeviceMemory composeMem = VK_NULL_HANDLE;
+    VkImageView composeView = VK_NULL_HANDLE;
+    bool composeFresh = true;   // first frame must CLEAR
+
+    // render passes: CLEAR (first frame) and LOAD (dirty-region repaints)
+    VkRenderPass passClear = VK_NULL_HANDLE;
+    VkRenderPass passLoad = VK_NULL_HANDLE;
+    VkFramebuffer framebuffer = VK_NULL_HANDLE;
+
+    // pipeline
+    VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
+    VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+
+    // glyph atlas (RGBA coverage pages in a texture array)
+    VkImage atlasImage = VK_NULL_HANDLE;
+    VkDeviceMemory atlasMem = VK_NULL_HANDLE;
+    VkImageView atlasView = VK_NULL_HANDLE;
+    int atlasPages = 0;         // allocated pages
+    int atlasUsedPages = 0;     // pages with content
+
+    // image array (RGBA pages for drawImage)
+    VkImage imageArray = VK_NULL_HANDLE;
+    VkDeviceMemory imageArrayMem = VK_NULL_HANDLE;
+    VkImageView imageArrayView = VK_NULL_HANDLE;
+    struct ImageSlot {
+        int page = 0;
+        float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+    };
+    std::unordered_map<std::uint64_t, ImageSlot> imageSlots;   // by contentId
+    bool imageArrayFull = false;   // start over at the next frame
+    std::array<std::vector<std::uint8_t>, kMaxImagePages> imagePagesData;
+    std::array<int, kMaxImagePages> imageCursorX{};
+    std::array<int, kMaxImagePages> imageCursorY{};
+    int imagePagesUsed = 0;
+    bool imagesNeedsUpload = false;
+
+    // command pool + frame resources
+    VkCommandPool commandPool = VK_NULL_HANDLE;
+    std::array<FrameResources, kFramesInFlight> frames{};
+    int frameIndex = 0;
+    // ONE present semaphore PER SWAPCHAIN IMAGE: a present may still
+    // reference the image's semaphore when the same image is acquired again.
+    std::vector<VkSemaphore> presentSems;
+
+    // staging buffer for glyph-atlas uploads (host-visible, reused)
+    VkBuffer stagingBuf = VK_NULL_HANDLE;
+    VkDeviceMemory stagingMem = VK_NULL_HANDLE;
+    std::uint8_t* stagingPtr = nullptr;
+    bool atlasNeedsUpload = false;
+    bool atlasReady = false;   // the atlas image has been transitioned
+
+    // frame recording state
+    std::vector<Batch> batches;
+    std::vector<Rect> clipStack;
+    int emptyClipLevels = 0;
+    Rect currentClip;      // intersection of the clip stack
+    bool frameActive = false;
+
+    // text: DirectWrite shapes and rasterizes (the same engine as the
+    // Direct2D backend); glyph coverage is packed 1:1 into the RGBA atlas pages
+    // and drawn pixel-aligned.
+    detail::DWriteText dwrite;
+    struct Glyph {
+        int page = 0;
+        float u0 = 0, v0 = 0, u1 = 0, v1 = 0;   // atlas UV
+        int left = 0, top = 0, w = 0, h = 0;    // physical px, baseline-relative
+        bool clearType = false;
+    };
+    std::unordered_map<std::uint64_t, Glyph> glyphs;   // DWriteText glyph key
+    std::array<std::vector<std::uint8_t>, kMaxGlyphPages> atlasPagesData;
+    // Shelf packer state per page.
+    std::array<int, kMaxGlyphPages> shelfX{};
+    std::array<int, kMaxGlyphPages> shelfY{};
+    std::array<int, kMaxGlyphPages> shelfH{};
+    std::vector<detail::PlacedGlyph> placed;   // scratch for drawText
+
+    // ---- lifecycle ----
+    bool createInstance();
+    bool pickDevice();
+    bool createSurfaceSwapchain();
+    bool createComposeTarget();
+    bool createRenderPasses();
+    bool createPipeline();
+    bool createAtlas();
+    bool createFrames();
+    void destroyAll();
+
+    // ---- helpers ----
+    int recordAndSubmit();
+    VkRect2D scissorFor(const Rect& r) const;
+    void addQuad(const Rect& r, float radius, float stroke, std::uint32_t flags,
+                 float u0, float v0, float u1, float v1, float page, Color c,
+                 float rot = 0.f, float pivotX = 0.5f, float pivotY = 0.5f);
+    // Float-rect variant used by text: glyph quads must stay pixel-aligned
+    // (integer-DIP positions × dpiScale would land texels between pixels and
+    // LINEAR filtering would smear them).
+    bool addQuadF(float x, float y, float w, float h, float radius, float stroke,
+                  std::uint32_t flags, float u0, float v0, float u1, float v1,
+                  float page, Color c);
+    void newBatch();
+    const ImageSlot* imageSlot(const Image& img);
+    void rotateLastQuad(float rot, float pivotX, float pivotY);
+
+    // ---- text ----
+    const Glyph* glyphFor(std::uint64_t key);
+    bool packGlyph(const detail::GlyphBitmap& bmp, Glyph& g);
+};
+
+// ---------------------------------------------------------------------------
+// Init / teardown
+// ---------------------------------------------------------------------------
+
+VulkanCanvas::VulkanCanvas() : impl_(new Impl()) {}
+VulkanCanvas::~VulkanCanvas() {
+    if (impl_) impl_->destroyAll();
+}
+
+bool VulkanCanvas::ok() const { return impl_ && impl_->initialized && !impl_->failed; }
+
+bool VulkanCanvas::init(HWND hwnd) {
+    if (!impl_ || impl_->initialized) return impl_ && impl_->initialized;
+    impl_->hwnd = hwnd;
+    impl_->dpiScale = static_cast<float>(GetDpiForWindow(hwnd)) / 96.f;
+    if (!impl_->dwrite.init()) {
+        std::fprintf(stderr, "[vulkan] DirectWrite unavailable: text disabled\n");
+    }
+    impl_->dwrite.setDpiScale(impl_->dpiScale);
+    if (!impl_->createInstance()) return false;
+    if (!impl_->pickDevice()) return false;
+    impl_->dwrite.setClearTypeAllowed(impl_->dualSource);
+    if (!impl_->createSurfaceSwapchain()) return false;
+    if (!impl_->createComposeTarget()) return false;
+    if (!impl_->createRenderPasses()) return false;
+    if (!impl_->createPipeline()) return false;
+    if (!impl_->createAtlas()) return false;
+    if (!impl_->createFrames()) return false;
+    impl_->initialized = true;
+    return true;
+}
+
+void VulkanCanvas::resize(HWND hwnd) {
+    if (!impl_ || !impl_->initialized) return;
+    impl_->hwnd = hwnd;
+    impl_->dpiScale = static_cast<float>(GetDpiForWindow(hwnd)) / 96.f;
+    impl_->dwrite.setDpiScale(impl_->dpiScale);
+    // Recreate everything size-dependent.
+    vkDeviceWaitIdle(impl_->device);
+    for (auto& fr : impl_->frames) {
+        if (fr.cmd) vkFreeCommandBuffers(impl_->device, impl_->commandPool, 1, &fr.cmd);
+        if (fr.fence) vkDestroyFence(impl_->device, fr.fence, nullptr);
+        if (fr.acquireSem) vkDestroySemaphore(impl_->device, fr.acquireSem, nullptr);
+        if (fr.vertexBuf) vkDestroyBuffer(impl_->device, fr.vertexBuf, nullptr);
+        if (fr.vertexMem) vkFreeMemory(impl_->device, fr.vertexMem, nullptr);
+        fr = FrameResources{};
+    }
+    if (impl_->framebuffer) {
+        vkDestroyFramebuffer(impl_->device, impl_->framebuffer, nullptr);
+        impl_->framebuffer = VK_NULL_HANDLE;
+    }
+    for (auto v : impl_->swapViews) vkDestroyImageView(impl_->device, v, nullptr);
+    impl_->swapViews.clear();
+    impl_->swapImages.clear();
+    for (auto s : impl_->presentSems) vkDestroySemaphore(impl_->device, s, nullptr);
+    impl_->presentSems.clear();
+    if (impl_->swapchain) {
+        vkDestroySwapchainKHR(impl_->device, impl_->swapchain, nullptr);
+        impl_->swapchain = VK_NULL_HANDLE;
+    }
+    if (impl_->composeView) {
+        vkDestroyImageView(impl_->device, impl_->composeView, nullptr);
+        impl_->composeView = VK_NULL_HANDLE;
+    }
+    if (impl_->composeImage) {
+        vkDestroyImage(impl_->device, impl_->composeImage, nullptr);
+        impl_->composeImage = VK_NULL_HANDLE;
+    }
+    if (impl_->composeMem) {
+        vkFreeMemory(impl_->device, impl_->composeMem, nullptr);
+        impl_->composeMem = VK_NULL_HANDLE;
+    }
+    if (!impl_->createSurfaceSwapchain()) {
+        impl_->failed = true;
+        return;
+    }
+    if (!impl_->createComposeTarget() || !impl_->createRenderPasses() ||
+        !impl_->createFrames()) {
+        impl_->failed = true;
+        return;
+    }
+    impl_->composeFresh = true;
+}
+
+void VulkanCanvas::Impl::destroyAll() {
+    if (!device) {
+        // No device — the instance may still exist.
+        if (g_debugMessenger) {
+            auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+                vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
+            if (destroyMessenger) destroyMessenger(instance, g_debugMessenger, nullptr);
+            g_debugMessenger = VK_NULL_HANDLE;
+        }
+        if (instance) vkDestroyInstance(instance, nullptr);
+        instance = VK_NULL_HANDLE;
+        return;
+    }
+    vkDeviceWaitIdle(device);
+    for (auto& fr : frames) {
+        if (fr.cmd) vkFreeCommandBuffers(device, commandPool, 1, &fr.cmd);
+        if (fr.fence) vkDestroyFence(device, fr.fence, nullptr);
+        if (fr.acquireSem) vkDestroySemaphore(device, fr.acquireSem, nullptr);
+        if (fr.vertexBuf) vkDestroyBuffer(device, fr.vertexBuf, nullptr);
+        if (fr.vertexMem) vkFreeMemory(device, fr.vertexMem, nullptr);
+    }
+    if (framebuffer) vkDestroyFramebuffer(device, framebuffer, nullptr);
+    if (passClear) vkDestroyRenderPass(device, passClear, nullptr);
+    if (passLoad) vkDestroyRenderPass(device, passLoad, nullptr);
+    if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+    if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
+    if (setLayout) vkDestroyDescriptorSetLayout(device, setLayout, nullptr);
+    if (descriptorPool) vkDestroyDescriptorPool(device, descriptorPool, nullptr);
+    if (sampler) vkDestroySampler(device, sampler, nullptr);
+    if (atlasView) vkDestroyImageView(device, atlasView, nullptr);
+    if (atlasImage) vkDestroyImage(device, atlasImage, nullptr);
+    if (atlasMem) vkFreeMemory(device, atlasMem, nullptr);
+    if (imageArrayView) vkDestroyImageView(device, imageArrayView, nullptr);
+    if (imageArray) vkDestroyImage(device, imageArray, nullptr);
+    if (imageArrayMem) vkFreeMemory(device, imageArrayMem, nullptr);
+    if (composeView) vkDestroyImageView(device, composeView, nullptr);
+    if (composeImage) vkDestroyImage(device, composeImage, nullptr);
+    if (composeMem) vkFreeMemory(device, composeMem, nullptr);
+    for (auto v : swapViews) vkDestroyImageView(device, v, nullptr);
+    for (auto s : presentSems) vkDestroySemaphore(device, s, nullptr);
+    presentSems.clear();
+    if (swapchain) vkDestroySwapchainKHR(device, swapchain, nullptr);
+    if (surface) vkDestroySurfaceKHR(instance, surface, nullptr);
+    if (commandPool) vkDestroyCommandPool(device, commandPool, nullptr);
+    if (stagingBuf) vkDestroyBuffer(device, stagingBuf, nullptr);
+    if (stagingMem) vkFreeMemory(device, stagingMem, nullptr);
+    vkDestroyDevice(device, nullptr);
+    if (g_debugMessenger) {
+        auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
+            vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
+        if (destroyMessenger) destroyMessenger(instance, g_debugMessenger, nullptr);
+        g_debugMessenger = VK_NULL_HANDLE;
+    }
+    vkDestroyInstance(instance, nullptr);
+    device = VK_NULL_HANDLE;
+    instance = VK_NULL_HANDLE;
+    initialized = false;
+}
+
+// ---------------------------------------------------------------------------
+// Instance / device
+// ---------------------------------------------------------------------------
+
+bool VulkanCanvas::Impl::createInstance() {
+    VkApplicationInfo app{};
+    app.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    app.pApplicationName = "Miune";
+    app.applicationVersion = VK_MAKE_VERSION(0, 2, 0);
+    app.apiVersion = VK_API_VERSION_1_2;
+
+    const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME,
+                                VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
+                                VK_EXT_DEBUG_UTILS_EXTENSION_NAME};
+
+    // Enable the validation layer when it is installed (the layer names are not
+    // #defined by the headers). It is slow, so only in debug builds or when
+    // MIUNE_VULKAN_VALIDATION is set.
+#ifdef NDEBUG
+    const bool wantValidation =
+        GetEnvironmentVariableA("MIUNE_VULKAN_VALIDATION", nullptr, 0) > 0;
+#else
+    const bool wantValidation = true;
+#endif
+    bool hasValidation = false;
+    if (wantValidation) {
+        std::uint32_t layerCount = 0;
+        vkEnumerateInstanceLayerProperties(&layerCount, nullptr);
+        std::vector<VkLayerProperties> available(layerCount);
+        vkEnumerateInstanceLayerProperties(&layerCount, available.data());
+        for (const auto& l : available) {
+            if (std::strcmp(l.layerName, "VK_LAYER_KHRONOS_validation") == 0)
+                hasValidation = true;
+        }
+    }
+    g_validationAvailable = hasValidation;
+    const char* validationLayer = "VK_LAYER_KHRONOS_validation";
+    const char* layers[] = {validationLayer};
+    const std::uint32_t enabledLayers = hasValidation ? 1u : 0u;
+
+    VkInstanceCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    ci.pApplicationInfo = &app;
+    ci.enabledExtensionCount = 3;
+    ci.ppEnabledExtensionNames = extensions;
+    ci.enabledLayerCount = enabledLayers;
+    ci.ppEnabledLayerNames = hasValidation ? layers : nullptr;
+    VK_CHECK(vkCreateInstance(&ci, nullptr, &instance), "vkCreateInstance");
+    installDebugMessenger(instance);
+    return true;
+}
+
+bool VulkanCanvas::Impl::pickDevice() {
+    std::uint32_t count = 0;
+    vkEnumeratePhysicalDevices(instance, &count, nullptr);
+    if (count == 0) {
+        std::fprintf(stderr, "[vulkan] no physical devices\n");
+        return false;
+    }
+    std::vector<VkPhysicalDevice> devices(count);
+    vkEnumeratePhysicalDevices(instance, &count, devices.data());
+
+    // Prefer a discrete GPU, fall back to the first device.
+    gpu = devices[0];
+    for (VkPhysicalDevice d : devices) {
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(d, &props);
+        std::fprintf(stderr, "[vulkan] device: %s (type %d, api %u.%u.%u)\n",
+                     props.deviceName, (int)props.deviceType,
+                     VK_VERSION_MAJOR(props.apiVersion),
+                     VK_VERSION_MINOR(props.apiVersion),
+                     VK_VERSION_PATCH(props.apiVersion));
+        if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+            gpu = d;
+            break;
+        }
+    }
+
+    std::uint32_t qfCount = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &qfCount, nullptr);
+    std::vector<VkQueueFamilyProperties> qf(qfCount);
+    vkGetPhysicalDeviceQueueFamilyProperties(gpu, &qfCount, qf.data());
+    queueFamily = 0;
+    for (std::uint32_t i = 0; i < qfCount; ++i) {
+        if (qf[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+            queueFamily = i;
+            break;
+        }
+    }
+
+    const float prio = 1.f;
+    VkDeviceQueueCreateInfo qci{};
+    qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+    qci.queueFamilyIndex = queueFamily;
+    qci.queueCount = 1;
+    qci.pQueuePriorities = &prio;
+
+    // Dual-source blending lets ClearType text blend each color channel with
+    // its own coverage (like Direct2D). Optional: without it text is grayscale.
+    VkPhysicalDeviceFeatures supported{};
+    vkGetPhysicalDeviceFeatures(gpu, &supported);
+    VkPhysicalDeviceFeatures enabled{};
+    if (supported.dualSrcBlend) {
+        enabled.dualSrcBlend = VK_TRUE;
+        dualSource = true;
+    }
+
+    const char* devExts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkDeviceCreateInfo dci{};
+    dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    dci.queueCreateInfoCount = 1;
+    dci.pQueueCreateInfos = &qci;
+    dci.enabledExtensionCount = 1;
+    dci.ppEnabledExtensionNames = devExts;
+    dci.pEnabledFeatures = &enabled;
+    VK_CHECK(vkCreateDevice(gpu, &dci, nullptr, &device), "vkCreateDevice");
+    vkGetDeviceQueue(device, queueFamily, 0, &queue);
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Swapchain + composition target
+// ---------------------------------------------------------------------------
+
+bool VulkanCanvas::Impl::createSurfaceSwapchain() {
+    VkWin32SurfaceCreateInfoKHR sci{};
+    sci.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+    sci.hwnd = hwnd;
+    sci.hinstance = GetModuleHandleW(nullptr);
+    VK_CHECK(vkCreateWin32SurfaceKHR(instance, &sci, nullptr, &surface),
+             "vkCreateWin32SurfaceKHR");
+
+    VkBool32 supported = VK_FALSE;
+    if (vkGetPhysicalDeviceSurfaceSupportKHR(gpu, queueFamily, surface,
+                                             &supported) != VK_SUCCESS ||
+        !supported) {
+        std::fprintf(stderr, "[vulkan] surface not supported\n");
+        return false;
+    }
+
+    std::uint32_t fmtCount = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &fmtCount, nullptr);
+    std::vector<VkSurfaceFormatKHR> formats(fmtCount);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, &fmtCount, formats.data());
+    swapFormat = formats[0].format;
+    for (const auto& f : formats) {
+        if (f.format == VK_FORMAT_B8G8R8A8_UNORM &&
+            f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            swapFormat = f.format;
+            break;
+        }
+    }
+
+    VkSurfaceCapabilitiesKHR caps{};
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps);
+    extent = caps.currentExtent;
+    if (extent.width == 0 || extent.height == 0) {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        extent.width = std::max<LONG>(1, rc.right - rc.left);
+        extent.height = std::max<LONG>(1, rc.bottom - rc.top);
+    }
+
+    VkSwapchainCreateInfoKHR si{};
+    si.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+    si.surface = surface;
+    si.minImageCount = std::max(2u, caps.minImageCount);
+    si.imageFormat = swapFormat;
+    si.imageColorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    si.imageExtent = extent;
+    si.imageArrayLayers = 1;
+    // COLOR_ATTACHMENT satisfies the image-view usage validation (the
+    // promoted usage2 form) on newer drivers; TRANSFER_DST is the blit.
+    si.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    si.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    si.preTransform = caps.currentTransform;
+    si.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    si.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    si.clipped = VK_TRUE;
+    si.oldSwapchain = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateSwapchainKHR(device, &si, nullptr, &swapchain),
+             "vkCreateSwapchainKHR");
+
+    std::uint32_t imgCount = 0;
+    vkGetSwapchainImagesKHR(device, swapchain, &imgCount, nullptr);
+    swapImages.resize(imgCount);
+    vkGetSwapchainImagesKHR(device, swapchain, &imgCount, swapImages.data());
+    swapViews.resize(imgCount);
+    presentSems.resize(imgCount);
+    VkSemaphoreCreateInfo sc{};
+    sc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    for (std::uint32_t i = 0; i < imgCount; ++i) {
+        VkImageViewCreateInfo vi{};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = swapImages[i];
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        vi.format = swapFormat;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VK_CHECK(vkCreateImageView(device, &vi, nullptr, &swapViews[i]),
+                 "swapchain image view");
+        VK_CHECK(vkCreateSemaphore(device, &sc, nullptr, &presentSems[i]),
+                 "present semaphore");
+    }
+    return true;
+}
+
+bool VulkanCanvas::Impl::createComposeTarget() {
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = swapFormat;
+    ii.extent = {extent.width, extent.height, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+               VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VK_CHECK(vkCreateImage(device, &ii, nullptr, &composeImage),
+             "compose image");
+
+    VkMemoryRequirements req{};
+    vkGetImageMemoryRequirements(device, composeImage, &req);
+    VkMemoryAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex =
+        findMemoryType(gpu, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VK_CHECK(vkAllocateMemory(device, &ai, nullptr, &composeMem),
+             "compose memory");
+    VK_CHECK(vkBindImageMemory(device, composeImage, composeMem, 0),
+             "compose bind");
+
+    VkImageViewCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    vi.image = composeImage;
+    vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    vi.format = swapFormat;
+    vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    VK_CHECK(vkCreateImageView(device, &vi, nullptr, &composeView),
+             "compose view");
+    composeFresh = true;
+    return true;
+}
+
+bool VulkanCanvas::Impl::createRenderPasses() {
+    // Called again on every resize.
+    if (passClear) vkDestroyRenderPass(device, passClear, nullptr);
+    if (passLoad) vkDestroyRenderPass(device, passLoad, nullptr);
+    passClear = VK_NULL_HANDLE;
+    passLoad = VK_NULL_HANDLE;
+
+    VkAttachmentDescription att{};
+    att.format = swapFormat;
+    att.samples = VK_SAMPLE_COUNT_1_BIT;
+    att.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    att.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    att.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+    VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription sub{};
+    sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    sub.colorAttachmentCount = 1;
+    sub.pColorAttachments = &ref;
+
+    VkRenderPassCreateInfo rp{};
+    rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    rp.attachmentCount = 1;
+    rp.pAttachments = &att;
+    rp.subpassCount = 1;
+    rp.pSubpasses = &sub;
+
+    // CLEAR pass (first frame after (re)creation).
+    VK_CHECK(vkCreateRenderPass(device, &rp, nullptr, &passClear), "passClear");
+
+    // LOAD pass — preserves the previous frame (dirty-region repaints).
+    att.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    att.initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VK_CHECK(vkCreateRenderPass(device, &rp, nullptr, &passLoad), "passLoad");
+
+    VkFramebufferCreateInfo fb{};
+    fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    fb.renderPass = passClear;
+    fb.attachmentCount = 1;
+    fb.pAttachments = &composeView;
+    fb.width = extent.width;
+    fb.height = extent.height;
+    fb.layers = 1;
+    VK_CHECK(vkCreateFramebuffer(device, &fb, nullptr, &framebuffer),
+             "framebuffer");
+    return true;
+}
+
+bool VulkanCanvas::Impl::createPipeline() {
+    // Shader modules from the embedded SPIR-V.
+    VkShaderModuleCreateInfo sm{};
+    sm.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    sm.codeSize = vkdetail::miune2dVertSpvSize;
+    sm.pCode = vkdetail::miune2dVertSpv;
+    VkShaderModule vert = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateShaderModule(device, &sm, nullptr, &vert), "vert module");
+    sm.codeSize = dualSource ? vkdetail::miune2dFragDualSpvSize
+                             : vkdetail::miune2dFragSpvSize;
+    sm.pCode = dualSource ? vkdetail::miune2dFragDualSpv : vkdetail::miune2dFragSpv;
+    VkShaderModule frag = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateShaderModule(device, &sm, nullptr, &frag), "frag module");
+
+    VkPipelineShaderStageCreateInfo stages[2]{};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+
+    const VkVertexInputBindingDescription bind = {0, sizeof(Vertex),
+                                                  VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputAttributeDescription attrs[] = {
+        {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, posX)},
+        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, rectX)},
+        {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, rectW)},
+        {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, u)},
+        {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, r)},
+        {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, radius)},
+        {6, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, rot)},
+    };
+    VkPipelineVertexInputStateCreateInfo vi{};
+    vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vi.vertexBindingDescriptionCount = 1;
+    vi.pVertexBindingDescriptions = &bind;
+    vi.vertexAttributeDescriptionCount = 7;
+    vi.pVertexAttributeDescriptions = attrs;
+
+    VkPipelineInputAssemblyStateCreateInfo ia{};
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+    VkPipelineViewportStateCreateInfo vp{};
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+
+    VkPipelineRasterizationStateCreateInfo rs{};
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.frontFace = VK_FRONT_FACE_CLOCKWISE;
+    rs.lineWidth = 1.f;
+
+    VkPipelineMultisampleStateCreateInfo ms{};
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+    VkPipelineColorBlendAttachmentState ba{};
+    ba.blendEnable = VK_TRUE;
+    ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;   // premultiplied alpha
+    // Dual-source: the second output carries per-channel coverage (equal to
+    // alpha for everything except ClearType glyphs).
+    ba.dstColorBlendFactor = dualSource ? VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR
+                                        : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    ba.colorBlendOp = VK_BLEND_OP_ADD;
+    ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    ba.dstAlphaBlendFactor = dualSource ? VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA
+                                        : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    ba.alphaBlendOp = VK_BLEND_OP_ADD;
+    ba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                        VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+
+    VkPipelineColorBlendStateCreateInfo cb{};
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &ba;
+
+    const VkDynamicState dyn[] = {VK_DYNAMIC_STATE_VIEWPORT,
+                                  VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo ds{};
+    ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    ds.dynamicStateCount = 2;
+    ds.pDynamicStates = dyn;
+
+    const VkPushConstantRange pc = {
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+        sizeof(PushConstants)};
+
+    VkDescriptorSetLayoutBinding atlasBindings[2]{};
+    atlasBindings[0].binding = 0;   // glyph atlas (RGBA coverage array)
+    atlasBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    atlasBindings[0].descriptorCount = 1;
+    atlasBindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    atlasBindings[1].binding = 1;   // image array (RGBA)
+    atlasBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    atlasBindings[1].descriptorCount = 1;
+    atlasBindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo dl{};
+    dl.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    dl.bindingCount = 2;
+    dl.pBindings = atlasBindings;
+    VK_CHECK(vkCreateDescriptorSetLayout(device, &dl, nullptr, &setLayout),
+             "set layout");
+
+    VkPipelineLayoutCreateInfo pl{};
+    pl.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    pl.setLayoutCount = 1;
+    pl.pSetLayouts = &setLayout;
+    pl.pushConstantRangeCount = 1;
+    pl.pPushConstantRanges = &pc;
+    VK_CHECK(vkCreatePipelineLayout(device, &pl, nullptr, &pipelineLayout),
+             "pipeline layout");
+
+    VkGraphicsPipelineCreateInfo gp{};
+    gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    gp.stageCount = 2;
+    gp.pStages = stages;
+    gp.pVertexInputState = &vi;
+    gp.pInputAssemblyState = &ia;
+    gp.pViewportState = &vp;
+    gp.pRasterizationState = &rs;
+    gp.pMultisampleState = &ms;
+    gp.pColorBlendState = &cb;
+    gp.pDynamicState = &ds;
+    gp.layout = pipelineLayout;
+    gp.renderPass = passLoad;
+    gp.subpass = 0;
+    VK_CHECK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr,
+                                       &pipeline),
+             "pipeline");
+
+    vkDestroyShaderModule(device, vert, nullptr);
+    vkDestroyShaderModule(device, frag, nullptr);
+
+    // Descriptor pool + set for the atlas + the image array.
+    VkDescriptorPoolSize ps[2]{};
+    ps[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    ps[0].descriptorCount = 1;
+    ps[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    ps[1].descriptorCount = 1;
+    VkDescriptorPoolCreateInfo dp{};
+    dp.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    dp.maxSets = 1;
+    dp.poolSizeCount = 2;
+    dp.pPoolSizes = ps;
+    VK_CHECK(vkCreateDescriptorPool(device, &dp, nullptr, &descriptorPool),
+             "descriptor pool");
+    VkDescriptorSetAllocateInfo da{};
+    da.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    da.descriptorPool = descriptorPool;
+    da.descriptorSetCount = 1;
+    da.pSetLayouts = &setLayout;
+    VK_CHECK(vkAllocateDescriptorSets(device, &da, &descriptorSet),
+             "descriptor set");
+
+    VkSamplerCreateInfo sc{};
+    sc.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    sc.magFilter = VK_FILTER_LINEAR;
+    sc.minFilter = VK_FILTER_LINEAR;
+    sc.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    sc.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sc.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    sc.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    VK_CHECK(vkCreateSampler(device, &sc, nullptr, &sampler), "sampler");
+    return true;
+}
+
+bool VulkanCanvas::Impl::createAtlas() {
+    // All pages exist from the start: 16 x 256x256 RGBA (glyphs) + 16 x 256x256
+    // RGBA (images) — growing texture arrays mid-flight is not worth it.
+    auto createArray = [&](VkFormat fmt, std::uint32_t layers, VkImage& img,
+                           VkDeviceMemory& mem, VkImageView& view) {
+        VkImageCreateInfo ii{};
+        ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        ii.imageType = VK_IMAGE_TYPE_2D;
+        ii.format = fmt;
+        ii.extent = {kImagePageSize, kImagePageSize, 1};
+        ii.mipLevels = 1;
+        ii.arrayLayers = layers;
+        ii.samples = VK_SAMPLE_COUNT_1_BIT;
+        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ii.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (vkCreateImage(device, &ii, nullptr, &img) != VK_SUCCESS) return false;
+        VkMemoryRequirements req{};
+        vkGetImageMemoryRequirements(device, img, &req);
+        VkMemoryAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex =
+            findMemoryType(gpu, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (vkAllocateMemory(device, &ai, nullptr, &mem) != VK_SUCCESS ||
+            vkBindImageMemory(device, img, mem, 0) != VK_SUCCESS) {
+            return false;
+        }
+        VkImageViewCreateInfo vi{};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = img;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+        vi.format = fmt;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, layers};
+        return vkCreateImageView(device, &vi, nullptr, &view) == VK_SUCCESS;
+    };
+
+    if (!createArray(VK_FORMAT_R8G8B8A8_UNORM, kMaxGlyphPages, atlasImage, atlasMem,
+                     atlasView)) {
+        std::fprintf(stderr, "[vulkan] glyph atlas creation failed\n");
+        return false;
+    }
+    if (!createArray(VK_FORMAT_R8G8B8A8_UNORM, kMaxImagePages, imageArray,
+                     imageArrayMem, imageArrayView)) {
+        std::fprintf(stderr, "[vulkan] image array creation failed\n");
+        return false;
+    }
+
+    VkDescriptorImageInfo di[2]{};
+    di[0].sampler = sampler;
+    di[0].imageView = atlasView;
+    di[0].imageLayout = VK_IMAGE_LAYOUT_GENERAL;   // uploaded in place
+    di[1].sampler = sampler;
+    di[1].imageView = imageArrayView;
+    di[1].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    VkWriteDescriptorSet wd[2]{};
+    wd[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    wd[0].dstSet = descriptorSet;
+    wd[0].dstBinding = 0;
+    wd[0].descriptorCount = 1;
+    wd[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    wd[0].pImageInfo = &di[0];
+    wd[1] = wd[0];
+    wd[1].dstBinding = 1;
+    wd[1].pImageInfo = &di[1];
+    vkUpdateDescriptorSets(device, 2, wd, 0, nullptr);
+    atlasPages = kMaxGlyphPages;
+    return true;
+}
+
+bool VulkanCanvas::Impl::createFrames() {
+    VkCommandPoolCreateInfo cp{};
+    cp.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+    cp.queueFamilyIndex = queueFamily;
+    cp.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    VK_CHECK(vkCreateCommandPool(device, &cp, nullptr, &commandPool),
+             "command pool");
+
+    for (int i = 0; i < kFramesInFlight; ++i) {
+        FrameResources& fr = frames[static_cast<std::size_t>(i)];
+
+        VkCommandBufferAllocateInfo ca{};
+        ca.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        ca.commandPool = commandPool;
+        ca.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        ca.commandBufferCount = 1;
+        VK_CHECK(vkAllocateCommandBuffers(device, &ca, &fr.cmd), "cmd buffers");
+
+        VkFenceCreateInfo fc{};
+        fc.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
+        fc.flags = VK_FENCE_CREATE_SIGNALED_BIT;   // free at start
+        VK_CHECK(vkCreateFence(device, &fc, nullptr, &fr.fence), "fence");
+
+        VkSemaphoreCreateInfo sc{};
+        sc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        VK_CHECK(vkCreateSemaphore(device, &sc, nullptr, &fr.acquireSem),
+                 "acquire semaphore");
+
+        VkBufferCreateInfo bc{};
+        bc.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        bc.size = kVertexBufferSize;
+        bc.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        bc.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        VK_CHECK(vkCreateBuffer(device, &bc, nullptr, &fr.vertexBuf), "vertex buf");
+
+        VkMemoryRequirements req{};
+        vkGetBufferMemoryRequirements(device, fr.vertexBuf, &req);
+        VkMemoryAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex = findMemoryType(
+            gpu, req.memoryTypeBits,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        VK_CHECK(vkAllocateMemory(device, &ai, nullptr, &fr.vertexMem),
+                 "vertex memory");
+        VK_CHECK(vkBindBufferMemory(device, fr.vertexBuf, fr.vertexMem, 0),
+                 "vertex bind");
+        VK_CHECK(vkMapMemory(device, fr.vertexMem, 0, kVertexBufferSize, 0,
+                             reinterpret_cast<void**>(&fr.vertices)),
+                 "vertex map");
+    }
+
+    // Staging buffer for the atlas uploads — one region PER page, because
+    // the recorded copies all execute together at submit time (a single-page
+    // staging buffer would leave every copy reading the last page's bytes).
+    // Glyph and image pages are both 256x256 RGBA.
+    const VkDeviceSize glyphPageBytes =
+        static_cast<VkDeviceSize>(kGlyphPageSize) * kGlyphPageSize * kGlyphBpp;
+    const VkDeviceSize imagePageBytes =
+        static_cast<VkDeviceSize>(kImagePageSize) * kImagePageSize * 4;
+    const VkDeviceSize stageSize =
+        glyphPageBytes * kMaxGlyphPages + imagePageBytes * kMaxImagePages;
+    VkBufferCreateInfo bc{};
+    bc.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bc.size = stageSize;
+    bc.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VK_CHECK(vkCreateBuffer(device, &bc, nullptr, &stagingBuf), "staging buf");
+    VkMemoryRequirements sreq{};
+    vkGetBufferMemoryRequirements(device, stagingBuf, &sreq);
+    VkMemoryAllocateInfo sai{};
+    sai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    sai.allocationSize = sreq.size;
+    sai.memoryTypeIndex = findMemoryType(
+        gpu, sreq.memoryTypeBits,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    VK_CHECK(vkAllocateMemory(device, &sai, nullptr, &stagingMem), "staging mem");
+    VK_CHECK(vkBindBufferMemory(device, stagingBuf, stagingMem, 0), "staging bind");
+    VK_CHECK(vkMapMemory(device, stagingMem, 0, stageSize, 0,
+                         reinterpret_cast<void**>(&stagingPtr)),
+             "staging map");
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Frame lifecycle
+// ---------------------------------------------------------------------------
+
+void VulkanCanvas::beginFrame() {
+    if (!impl_ || !impl_->initialized || impl_->failed) return;
+    FrameResources& fr = impl_->frames[static_cast<std::size_t>(impl_->frameIndex)];
+    // Recycle this frame's resources (its previous submit is done). The
+    // fence is NOT reset here: frames that end up submitting nothing leave
+    // it signaled so the next frame's wait returns immediately.
+    if (vkWaitForFences(impl_->device, 1, &fr.fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+        return;
+    fr.vertexCount = 0;
+    impl_->batches.clear();
+    impl_->clipStack.clear();
+    impl_->emptyClipLevels = 0;
+    if (impl_->imageArrayFull) {
+        impl_->imageArrayFull = false;
+        impl_->imageSlots.clear();
+        impl_->imageCursorX.fill(0);
+        impl_->imageCursorY.fill(0);
+    }
+    const float inv = 1.f / std::max(1.f, impl_->dpiScale);
+    impl_->currentClip = Rect{0, 0,
+                              static_cast<int>(impl_->extent.width * inv),
+                              static_cast<int>(impl_->extent.height * inv)};
+    impl_->frameActive = true;
+}
+
+void VulkanCanvas::endFrame() {
+    if (!impl_ || !impl_->initialized || !impl_->frameActive) return;
+    impl_->frameActive = false;
+    impl_->frameIndex = impl_->recordAndSubmit();
+}
+
+// Records the accumulated batches, renders the composition target, blits it
+// to the swapchain image, and presents. Returns the next frame index.
+int VulkanCanvas::Impl::recordAndSubmit() {
+    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
+    if (fr.vertexCount == 0) {
+        // Nothing drawn — still present nothing new (keep the window stable).
+        return frameIndex;
+    }
+    if (atlasNeedsUpload && atlasUsedPages > 0 && stagingPtr) {
+        // The glyph uploads happen in THIS frame's command buffer.
+        // The atlas pages are uploaded below, right before the render pass.
+        (void)0;
+    }
+
+    std::uint32_t imgIndex = 0;
+    VkResult acq = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX,
+                                         fr.acquireSem, VK_NULL_HANDLE, &imgIndex);
+    if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) {
+        if (acq == VK_ERROR_OUT_OF_DATE_KHR) return frameIndex;
+        failed = true;
+        return frameIndex;
+    }
+
+    VkCommandBufferBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (vkBeginCommandBuffer(fr.cmd, &bi) != VK_SUCCESS) return frameIndex;
+
+    // Compose image: TRANSFER_SRC -> COLOR_ATTACHMENT (render target).
+    {
+        VkImageMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        b.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        b.oldLayout = composeFresh ? VK_IMAGE_LAYOUT_UNDEFINED
+                                   : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = composeImage;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
+                             nullptr, 0, nullptr, 1, &b);
+    }
+
+    // Upload new glyph atlas + image pages (inline, before the render pass).
+    const bool anyUpload =
+        (atlasNeedsUpload && atlasUsedPages > 0) ||
+        (imagesNeedsUpload && imagePagesUsed > 0);
+    // The validator checks descriptor layouts for ANY draw using this
+    // pipeline, so the arrays must be GENERAL from the very first submit —
+    // not just the first one that uploads.
+    if (!atlasReady) {
+        VkImageMemoryBarrier bars[2]{};
+        bars[0].sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        bars[0].oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        bars[0].newLayout = VK_IMAGE_LAYOUT_GENERAL;
+        bars[0].image = atlasImage;
+        bars[0].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0,
+                                    static_cast<std::uint32_t>(kMaxGlyphPages)};
+        bars[1] = bars[0];
+        bars[1].image = imageArray;
+        bars[1].subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0,
+                                    static_cast<std::uint32_t>(kMaxImagePages)};
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                             nullptr, 2, bars);
+        atlasReady = true;
+    }
+    if (anyUpload && stagingPtr) {
+        VkDeviceSize glyphBytes =
+            static_cast<VkDeviceSize>(kGlyphPageSize) * kGlyphPageSize * kGlyphBpp;
+        VkDeviceSize imageBytes =
+            static_cast<VkDeviceSize>(kImagePageSize) * kImagePageSize * 4;
+        if (atlasNeedsUpload) {
+            for (int p = 0; p < atlasUsedPages; ++p) {
+                const auto& data = atlasPagesData[static_cast<std::size_t>(p)];
+                if (data.empty()) continue;
+                std::memcpy(stagingPtr + static_cast<std::size_t>(p) * glyphBytes,
+                            data.data(), data.size());
+                VkBufferImageCopy region{};
+                region.bufferOffset = static_cast<std::size_t>(p) * glyphBytes;
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0,
+                                           static_cast<std::uint32_t>(p), 1};
+                region.imageExtent = {kGlyphPageSize, kGlyphPageSize, 1};
+                vkCmdCopyBufferToImage(fr.cmd, stagingBuf, atlasImage,
+                                       VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+            }
+            atlasNeedsUpload = false;
+        }
+        if (imagesNeedsUpload) {
+            const VkDeviceSize glyphRegion = glyphBytes * kMaxGlyphPages;
+            for (int p = 0; p < imagePagesUsed; ++p) {
+                const auto& data = imagePagesData[static_cast<std::size_t>(p)];
+                if (data.empty()) continue;
+                std::memcpy(stagingPtr + glyphRegion +
+                                static_cast<std::size_t>(p) * imageBytes,
+                            data.data(), data.size());
+                VkBufferImageCopy region{};
+                region.bufferOffset =
+                    glyphRegion + static_cast<std::size_t>(p) * imageBytes;
+                region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0,
+                                           static_cast<std::uint32_t>(p), 1};
+                region.imageExtent = {kImagePageSize, kImagePageSize, 1};
+                vkCmdCopyBufferToImage(fr.cmd, stagingBuf, imageArray,
+                                       VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+            }
+            imagesNeedsUpload = false;
+        }
+    }
+
+    VkRenderPassBeginInfo rb{};
+    rb.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    rb.renderPass = composeFresh ? passClear : passLoad;
+    rb.framebuffer = framebuffer;
+    rb.renderArea = {{0, 0}, extent};
+    VkClearValue clear{};
+    clear.color = {{0.f, 0.f, 0.f, 1.f}};
+    rb.clearValueCount = 1;
+    rb.pClearValues = &clear;
+    vkCmdBeginRenderPass(fr.cmd, &rb, VK_SUBPASS_CONTENTS_INLINE);
+
+    VkViewport vp{};
+    vp.width = static_cast<float>(extent.width);
+    vp.height = static_cast<float>(extent.height);
+    vp.minDepth = 0.f;
+    vp.maxDepth = 1.f;
+    vkCmdSetViewport(fr.cmd, 0, 1, &vp);
+
+    PushConstants pc{};
+    pc.scale[0] = pc.scale[1] = dpiScale;
+    pc.fbSize[0] = static_cast<float>(extent.width);
+    pc.fbSize[1] = static_cast<float>(extent.height);
+    const detail::TextRenderParams& tp = dwrite.params();
+    gammaRatios(tp.gamma, pc.gammaRatios);
+    pc.contrast[0] = tp.grayscaleContrast;
+    pc.contrast[1] = tp.clearTypeContrast;
+    vkCmdPushConstants(fr.cmd, pipelineLayout,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                       sizeof(pc), &pc);
+    vkCmdBindPipeline(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdBindDescriptorSets(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
+    const VkDeviceSize zero = 0;
+    vkCmdBindVertexBuffers(fr.cmd, 0, 1, &fr.vertexBuf, &zero);
+
+    for (const Batch& b : batches) {
+        vkCmdSetScissor(fr.cmd, 0, 1, &b.scissor);
+        vkCmdDraw(fr.cmd, b.vertexCount, 1, b.firstVertex, 0);
+    }
+    vkCmdEndRenderPass(fr.cmd);
+
+    // Compose -> TRANSFER_SRC; swapchain image -> TRANSFER_DST.
+    {
+        VkImageMemoryBarrier b1{};
+        b1.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b1.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        b1.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        b1.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        b1.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        b1.image = composeImage;
+        b1.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkImageMemoryBarrier b2{};
+        b2.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b2.srcAccessMask = 0;
+        b2.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b2.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b2.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b2.image = swapImages[imgIndex];
+        b2.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkImageMemoryBarrier bars[2] = {b1, b2};
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                             nullptr, 2, bars);
+    }
+
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.srcOffsets[0] = {0, 0, 0};
+    blit.srcOffsets[1] = {static_cast<int32_t>(extent.width),
+                          static_cast<int32_t>(extent.height), 1};
+    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstOffsets[0] = {0, 0, 0};
+    blit.dstOffsets[1] = {static_cast<int32_t>(extent.width),
+                          static_cast<int32_t>(extent.height), 1};
+    vkCmdBlitImage(fr.cmd, composeImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   swapImages[imgIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                   &blit, VK_FILTER_NEAREST);
+
+    {
+        VkImageMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = 0;
+        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        b.image = swapImages[imgIndex];
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr,
+                             0, nullptr, 1, &b);
+    }
+
+    if (vkEndCommandBuffer(fr.cmd) != VK_SUCCESS) return frameIndex;
+
+    const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo si{};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.waitSemaphoreCount = 1;
+    si.pWaitSemaphores = &fr.acquireSem;
+    si.pWaitDstStageMask = &waitStage;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &fr.cmd;
+    si.signalSemaphoreCount = 1;
+    si.pSignalSemaphores = &presentSems[imgIndex];
+    vkResetFences(device, 1, &fr.fence);   // reset only when we actually submit
+    if (vkQueueSubmit(queue, 1, &si, fr.fence) != VK_SUCCESS) return frameIndex;
+
+    VkPresentInfoKHR pi{};
+    pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &presentSems[imgIndex];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &swapchain;
+    pi.pImageIndices = &imgIndex;
+    const VkResult pr = vkQueuePresentKHR(queue, &pi);
+    if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) return frameIndex;
+
+    composeFresh = false;
+    return (frameIndex + 1) % kFramesInFlight;
+}
+
+// ---------------------------------------------------------------------------
+// Drawing primitives
+// ---------------------------------------------------------------------------
+
+VkRect2D VulkanCanvas::Impl::scissorFor(const Rect& r) const {
+    const int x0 = std::max(0, static_cast<int>(r.x * dpiScale));
+    const int y0 = std::max(0, static_cast<int>(r.y * dpiScale));
+    const int x1 = std::min<int>(extent.width,
+                                 static_cast<int>(r.right() * dpiScale) + 1);
+    const int y1 = std::min<int>(extent.height,
+                                 static_cast<int>(r.bottom() * dpiScale) + 1);
+    return {{x0, y0},
+            {static_cast<std::uint32_t>(std::max(0, x1 - x0)),
+             static_cast<std::uint32_t>(std::max(0, y1 - y0))}};
+}
+
+void VulkanCanvas::Impl::addQuad(const Rect& r, float radius, float stroke,
+                                 std::uint32_t flags, float u0, float v0,
+                                 float u1, float v1, float page, Color c,
+                                 float rot, float pivotX, float pivotY) {
+    if (!addQuadF(static_cast<float>(r.x), static_cast<float>(r.y),
+                  static_cast<float>(r.w), static_cast<float>(r.h), radius,
+                  stroke, flags, u0, v0, u1, v1, page, c))
+        return;
+    if (rot != 0.f) rotateLastQuad(rot, pivotX, pivotY);
+}
+
+// Rotates the quad addQuadF just wrote (radians, pivot as a fraction of it).
+void VulkanCanvas::Impl::rotateLastQuad(float rot, float pivotX, float pivotY) {
+    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
+    Vertex* v = fr.vertices + fr.vertexCount - 6;
+    for (int i = 0; i < 6; ++i) {
+        v[i].rot = rot;
+        v[i].pivotX = pivotX;
+        v[i].pivotY = pivotY;
+    }
+}
+
+bool VulkanCanvas::Impl::addQuadF(float x, float y, float w, float h,
+                                  float radius, float stroke,
+                                  std::uint32_t flags, float u0, float v0,
+                                  float u1, float v1, float page, Color c) {
+    if (!frameActive || emptyClipLevels > 0) return false;
+    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
+    if (static_cast<std::size_t>(fr.vertexCount) + 6 >
+        kVertexBufferSize / sizeof(Vertex)) {
+        std::fprintf(stderr, "[vulkan] vertex buffer overflow — frame dropped\n");
+        return false;
+    }
+    const float cr = c.r / 255.f, cg = c.g / 255.f, cb = c.b / 255.f,
+                ca = c.a / 255.f;
+    const float fl = static_cast<float>(flags);
+    const Vertex quad[6] = {
+        {x, y, x, y, w, h, u0, v0, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+        {x + w, y, x, y, w, h, u1, v0, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+        {x + w, y + h, x, y, w, h, u1, v1, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+        {x, y, x, y, w, h, u0, v0, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+        {x + w, y + h, x, y, w, h, u1, v1, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+        {x, y + h, x, y, w, h, u0, v1, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+    };
+    std::memcpy(fr.vertices + fr.vertexCount, quad, sizeof(quad));
+    if (batches.empty()) {
+        batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
+    }
+    fr.vertexCount += 6;
+    batches.back().vertexCount += 6;
+    return true;
+}
+
+void VulkanCanvas::Impl::newBatch() {
+    if (!frameActive || batches.empty()) return;
+    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
+    batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
+}
+
+void VulkanCanvas::fillRect(const Rect& r, Color c) {
+    if (impl_) impl_->addQuad(r, 0.f, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c);
+}
+
+void VulkanCanvas::fillRoundedRect(const Rect& r, float radius, Color c) {
+    if (impl_) impl_->addQuad(r, radius, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c);
+}
+
+void VulkanCanvas::strokeRoundedRect(const Rect& r, float radius, float strokeWidth,
+                                     Color c) {
+    if (!impl_) return;
+    // The stroke is CENTERED on the edge (like D2D): expand the rect by half
+    // the width and offset the radius outward so the ring hugs the bounds.
+    const float half = strokeWidth * 0.5f;
+    const Rect outer{static_cast<int>(r.x - half), static_cast<int>(r.y - half),
+                     static_cast<int>(r.w + strokeWidth),
+                     static_cast<int>(r.h + strokeWidth)};
+    impl_->addQuad(outer, radius + half, strokeWidth, kShapeFlagStroke, 0.f, 0.f,
+                   1.f, 1.f, 0.f, c);
+}
+
+void VulkanCanvas::drawImage(const Image& img, const Rect& dest,
+                             float rotationDegrees, float pivotX, float pivotY) {
+    if (!impl_ || !impl_->frameActive || img.empty()) return;
+    const Impl::ImageSlot* slot = impl_->imageSlot(img);
+    if (!slot) return;
+    const float page = kImagePageBase + static_cast<float>(slot->page);
+    impl_->addQuad(dest, 0.f, 0.f, kShapeFlagTextured, slot->u0, slot->v0,
+                   slot->u1, slot->v1, page, Color{255, 255, 255, 255},
+                   rotationDegrees * 3.14159265f / 180.f, pivotX, pivotY);
+}
+
+void VulkanCanvas::drawPolyline(const std::vector<Point>& pts, Color c,
+                                float width) {
+    if (!impl_ || pts.size() < 2) return;
+    const float half = width * 0.5f;
+    for (std::size_t i = 1; i < pts.size(); ++i) {
+        const Point& a = pts[i - 1];
+        const Point& b = pts[i];
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1e-4f) continue;
+        // A horizontal quad of the segment's length, rotated into place. Inner
+        // ends reach half a width further so the corners between segments
+        // are filled; the two line ends stay flat, like Direct2D's.
+        const float x0 = a.x - (i > 1 ? half * dx / len : 0.f);
+        const float y0 = a.y - (i > 1 ? half * dy / len : 0.f);
+        const bool last = i + 1 == pts.size();
+        const float x1 = b.x + (last ? 0.f : half * dx / len);
+        const float y1 = b.y + (last ? 0.f : half * dy / len);
+        const float l = std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+        if (impl_->addQuadF((x0 + x1 - l) * 0.5f, (y0 + y1 - width) * 0.5f, l,
+                            width, 0.f, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c)) {
+            impl_->rotateLastQuad(std::atan2(dy, dx), 0.5f, 0.5f);
+        }
+    }
+}
+
+void VulkanCanvas::drawPoints(const std::vector<Point>& pts, Color c,
+                              float radius) {
+    if (!impl_) return;
+    for (const Point& p : pts) {
+        impl_->addQuadF(p.x - radius, p.y - radius, radius * 2.f, radius * 2.f,
+                        radius, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c);
+    }
+}
+
+void VulkanCanvas::pushClip(const Rect& r) {
+    if (!impl_ || !impl_->frameActive) return;
+    if (impl_->emptyClipLevels > 0) {
+        ++impl_->emptyClipLevels;
+        return;
+    }
+    const Rect cur = impl_->currentClip;
+    const int x0 = std::max(cur.x, r.x), y0 = std::max(cur.y, r.y);
+    const int x1 = std::min(cur.right(), r.right());
+    const int y1 = std::min(cur.bottom(), r.bottom());
+    const Rect inter{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
+    if (inter.w <= 0 || inter.h <= 0) {
+        // Empty intersection: remember the clip to restore, then suppress
+        // all drawing until the matching pop.
+        impl_->clipStack.push_back(cur);
+        impl_->currentClip = Rect{};
+        impl_->emptyClipLevels = 1;
+        impl_->newBatch();
+        return;
+    }
+    impl_->clipStack.push_back(cur);
+    impl_->currentClip = inter;
+    impl_->newBatch();
+}
+
+void VulkanCanvas::popClip() {
+    if (!impl_ || !impl_->frameActive) return;
+    if (impl_->emptyClipLevels > 0) {
+        --impl_->emptyClipLevels;
+        if (impl_->emptyClipLevels == 0) {
+            if (!impl_->clipStack.empty()) {
+                impl_->currentClip = impl_->clipStack.back();
+                impl_->clipStack.pop_back();
+            }
+            impl_->newBatch();
+        }
+        return;
+    }
+    if (!impl_->clipStack.empty()) {
+        impl_->currentClip = impl_->clipStack.back();
+        impl_->clipStack.pop_back();
+    }
+    impl_->newBatch();
+}
+
+// ---------------------------------------------------------------------------
+// Text
+// ---------------------------------------------------------------------------
+
+Size VulkanCanvas::measureText(std::string_view text, const Font& font) {
+    // Same DirectWrite layout as D2DCanvas::measureText, so layouts match
+    // exactly between the two backends.
+    if (impl_ && impl_->dwrite.ok()) return impl_->dwrite.measure(text, font);
+    return Size{static_cast<int>(text.size()) * 7,
+                static_cast<int>(font.size * 1.4f)};
+}
+
+void VulkanCanvas::drawText(std::string_view text, const Font& font, Color c,
+                            int x, int y) {
+    if (!impl_ || !impl_->frameActive || !impl_->dwrite.ok()) return;
+    auto& placed = impl_->placed;
+    placed.clear();
+    if (!impl_->dwrite.layout(text, font, static_cast<float>(x),
+                              static_cast<float>(y), placed)) {
+        return;
+    }
+    const float inv = 1.f / std::max(0.25f, impl_->dpiScale);
+    for (const auto& pg : placed) {
+        const Impl::Glyph* g = impl_->glyphFor(pg.key);
+        if (!g || g->w == 0) continue;
+        // Integer physical pixels, texels 1:1: LINEAR sampling hits texel
+        // centers exactly, so the coverage DirectWrite produced is drawn
+        // unchanged.
+        impl_->addQuadF(static_cast<float>(pg.x + g->left) * inv,
+                        static_cast<float>(pg.y + g->top) * inv,
+                        static_cast<float>(g->w) * inv, static_cast<float>(g->h) * inv,
+                        0.f, 0.f,
+                        kShapeFlagTextured | (g->clearType ? kShapeFlagClearType : 0u),
+                        g->u0, g->v0, g->u1, g->v1, static_cast<float>(g->page), c);
+    }
+}
+
+const VulkanCanvas::Impl::Glyph* VulkanCanvas::Impl::glyphFor(std::uint64_t key) {
+    auto it = glyphs.find(key);
+    if (it != glyphs.end()) return &it->second;
+    detail::GlyphBitmap bmp;
+    if (!dwrite.rasterize(key, bmp)) return nullptr;
+    Glyph g{};
+    if (bmp.width > 0 && !packGlyph(bmp, g)) {
+        return nullptr;   // atlas full: skip the glyph (not cached, retried later)
+    }
+    return &glyphs.emplace(key, g).first->second;
+}
+
+// Shelf packing with 1px padding: glyphs fill a row left to right; a glyph
+// that doesn't fit starts a new shelf below; a full page moves to the next.
+bool VulkanCanvas::Impl::packGlyph(const detail::GlyphBitmap& bmp, Glyph& g) {
+    const int bw = bmp.width, bh = bmp.height;
+    if (bw + 2 > kGlyphPageSize || bh + 2 > kGlyphPageSize) return false;
+    for (int p = 0; p < kMaxGlyphPages; ++p) {
+        const auto pi = static_cast<std::size_t>(p);
+        int x = shelfX[pi], y = shelfY[pi];
+        if (x + bw + 2 > kGlyphPageSize) {   // next shelf
+            y += shelfH[pi];
+            x = 0;
+            if (y + bh + 2 > kGlyphPageSize) continue;
+            shelfY[pi] = y;
+            shelfX[pi] = 0;
+            shelfH[pi] = 0;
+        }
+        if (y + bh + 2 > kGlyphPageSize) continue;
+        auto& page = atlasPagesData[pi];
+        if (page.empty()) {
+            page.assign(static_cast<std::size_t>(kGlyphPageSize) * kGlyphPageSize *
+                            kGlyphBpp, 0);
+            atlasUsedPages = std::max(atlasUsedPages, p + 1);
+        }
+        const int px = x + 1, py = y + 1;
+        for (int row = 0; row < bh; ++row) {
+            std::memcpy(&page[(static_cast<std::size_t>(py + row) * kGlyphPageSize +
+                               static_cast<std::size_t>(px)) * kGlyphBpp],
+                        &bmp.rgba[static_cast<std::size_t>(row) * bw * kGlyphBpp],
+                        static_cast<std::size_t>(bw) * kGlyphBpp);
+        }
+        shelfX[pi] = x + bw + 2;
+        shelfH[pi] = std::max(shelfH[pi], bh + 2);
+        atlasNeedsUpload = true;
+
+        const float size = static_cast<float>(kGlyphPageSize);
+        g.page = p;
+        g.u0 = static_cast<float>(px) / size;
+        g.v0 = static_cast<float>(py) / size;
+        g.u1 = static_cast<float>(px + bw) / size;
+        g.v1 = static_cast<float>(py + bh) / size;
+        g.left = bmp.left;
+        g.top = bmp.top;
+        g.w = bw;
+        g.h = bh;
+        g.clearType = bmp.clearType;
+        return true;
+    }
+    return false;
+}
+
+// Packs an image into the RGBA page array (lazily, on first draw) and
+// returns its slot; the page is uploaded at the next frame's submit.
+const VulkanCanvas::Impl::ImageSlot* VulkanCanvas::Impl::imageSlot(const Image& img) {
+    auto it = imageSlots.find(img.contentId());
+    if (it != imageSlots.end()) return &it->second;
+    const int iw = img.width(), ih = img.height();
+    if (iw <= 0 || ih <= 0 || iw > kImagePageSize || ih > kImagePageSize)
+        return nullptr;
+
+    int page = -1;
+    for (int p = 0; p < kMaxImagePages; ++p) {
+        if (imageCursorY[static_cast<std::size_t>(p)] + ih + 1 <= kImagePageSize &&
+            imageCursorX[static_cast<std::size_t>(p)] + iw + 1 <= kImagePageSize) {
+            page = p;
+            break;
+        }
+    }
+    if (page < 0) {
+        // Full (rare). This frame's quads already point into the array, so it
+        // can only be emptied before the next one; the image is skipped now.
+        imageArrayFull = true;
+        return nullptr;
+    }
+
+    const int px = imageCursorX[static_cast<std::size_t>(page)] + 1;
+    const int py = imageCursorY[static_cast<std::size_t>(page)] + 1;
+    if (imagePagesData[static_cast<std::size_t>(page)].empty()) {
+        imagePagesData[static_cast<std::size_t>(page)].assign(
+            static_cast<std::size_t>(kImagePageSize) * kImagePageSize * 4, 0);
+        imagePagesUsed = std::max(imagePagesUsed, page + 1);
+    }
+    const auto& rgba = img.rgba();
+    const std::size_t stride = static_cast<std::size_t>(kImagePageSize) * 4;
+    for (int y = 0; y < ih; ++y) {
+        std::memcpy(&imagePagesData[static_cast<std::size_t>(page)]
+                                   [static_cast<std::size_t>(py + y) * stride +
+                                    static_cast<std::size_t>(px) * 4],
+                    &rgba[static_cast<std::size_t>(y) * iw * 4],
+                    static_cast<std::size_t>(iw) * 4);
+    }
+    imageCursorX[static_cast<std::size_t>(page)] = px + iw + 1;
+    imageCursorY[static_cast<std::size_t>(page)] =
+        std::max(imageCursorY[static_cast<std::size_t>(page)], py + ih + 1);
+    imagesNeedsUpload = true;
+
+    ImageSlot slot;
+    slot.page = page;
+    slot.u0 = static_cast<float>(px) / kImagePageSize;
+    slot.v0 = static_cast<float>(py) / kImagePageSize;
+    slot.u1 = static_cast<float>(px + iw) / kImagePageSize;
+    slot.v1 = static_cast<float>(py + ih) / kImagePageSize;
+    return &(imageSlots[img.contentId()] = slot);
+}
+
+// Read back the composition target for tests/verification (RGBA, physical px).
+bool VulkanCanvas::readPixels(std::vector<std::uint8_t>& out, int& w, int& h) {
+    if (!impl_ || !impl_->initialized || !impl_->device) return false;
+    Impl& im = *impl_;
+    vkDeviceWaitIdle(im.device);
+
+    const VkDeviceSize size =
+        static_cast<VkDeviceSize>(im.extent.width) * im.extent.height * 4;
+    VkBuffer buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    VkBufferCreateInfo bc{};
+    bc.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bc.size = size;
+    bc.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    if (vkCreateBuffer(im.device, &bc, nullptr, &buf) != VK_SUCCESS) return false;
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(im.device, buf, &req);
+    VkMemoryAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = findMemoryType(
+        im.gpu, req.memoryTypeBits,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (vkAllocateMemory(im.device, &ai, nullptr, &mem) != VK_SUCCESS ||
+        vkBindBufferMemory(im.device, buf, mem, 0) != VK_SUCCESS) {
+        if (mem) vkFreeMemory(im.device, mem, nullptr);
+        vkDestroyBuffer(im.device, buf, nullptr);
+        return false;
+    }
+
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkCommandBufferAllocateInfo ca{};
+    ca.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    ca.commandPool = im.commandPool;
+    ca.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    ca.commandBufferCount = 1;
+    vkAllocateCommandBuffers(im.device, &ca, &cmd);
+    VkCommandBufferBeginInfo bi{};
+    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    vkBeginCommandBuffer(cmd, &bi);
+
+    VkImageMemoryBarrier b{};
+    b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    b.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b.image = im.composeImage;
+    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                         nullptr, 1, &b);
+
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {im.extent.width, im.extent.height, 1};
+    vkCmdCopyImageToBuffer(cmd, im.composeImage,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &region);
+    vkEndCommandBuffer(cmd);
+
+    VkSubmitInfo si{};
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    const bool ok = vkQueueSubmit(im.queue, 1, &si, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    vkQueueWaitIdle(im.queue) == VK_SUCCESS;
+
+    if (ok) {
+        void* data = nullptr;
+        if (vkMapMemory(im.device, mem, 0, size, 0, &data) == VK_SUCCESS) {
+            out.assign(static_cast<std::uint8_t*>(data),
+                       static_cast<std::uint8_t*>(data) + size);
+            vkUnmapMemory(im.device, mem);
+        }
+    }
+    w = static_cast<int>(im.extent.width);
+    h = static_cast<int>(im.extent.height);
+    vkFreeCommandBuffers(im.device, im.commandPool, 1, &cmd);
+    vkFreeMemory(im.device, mem, nullptr);
+    vkDestroyBuffer(im.device, buf, nullptr);
+    return ok && !out.empty();
+}
+
+// The rest of the implementation follows below (frame recording + drawing).
+} // namespace v1
+} // namespace miune
+

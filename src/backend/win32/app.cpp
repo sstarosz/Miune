@@ -1,0 +1,354 @@
+#include "miune/backend/win32/app.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <windowsx.h>
+
+#ifdef MIUNE_HAS_VULKAN
+#include "miune/backend/vulkan/vulkan_canvas.hpp"
+#endif
+#include "miune/core/utf8.hpp"
+
+namespace miune { inline namespace v1 {
+
+namespace {
+constexpr wchar_t kClassName[] = L"MiuneWindow";
+constexpr UINT_PTR kTickTimer = 1;     // fixed tick (AppConfig::timerIntervalMs)
+constexpr UINT_PTR kEffectTimer = 2;   // one-shot: the next effect is due
+
+std::wstring utf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    const int len = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                                        nullptr, 0);
+    std::wstring out(static_cast<size_t>(len), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()),
+                        out.data(), len);
+    return out;
+}
+} // namespace
+
+App::App(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
+    if (cfg_.onError) composer_.setErrorHandler(std::move(cfg_.onError));
+    // The selected GPU backend provides both rendering and text measurement.
+    // Text measurement must use the real metrics for BOTH layout and
+    // interaction (caret placement, auto-scroll); without it the composer
+    // would fall back to a 7px/char estimate and the caret would drift.
+#ifdef MIUNE_HAS_VULKAN
+    if (cfg_.backend == Backend::Vulkan) {
+        canvas_ = std::make_unique<VulkanCanvas>();
+    } else
+#endif
+    {
+        canvas_ = std::make_unique<D2DCanvas>();
+    }
+    composer_.setMeasureCanvas(canvas_.get());
+}
+
+App::~App() {
+    if (hwnd_) DestroyWindow(hwnd_);
+}
+
+int App::run() {
+    // Per-monitor DPI awareness (best effort; ignored on older systems).
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+
+    HINSTANCE hInst = GetModuleHandleW(nullptr);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = &App::wndProc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
+    wc.hbrBackground = nullptr;   // D2D paints; avoid flicker
+    wc.lpszClassName = kClassName;
+    // An earlier App in this process has already registered the class.
+    if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        std::fprintf(stderr, "RegisterClassExW failed: %lu\n", GetLastError());
+        return 1;
+    }
+
+    const UINT dpi = GetDpiForSystem();
+    const int widthPx = MulDiv(cfg_.width, static_cast<int>(dpi), 96);
+    const int heightPx = MulDiv(cfg_.height, static_cast<int>(dpi), 96);
+
+    const std::wstring title = utf8ToWide(cfg_.title);
+    hwnd_ = CreateWindowExW(0, kClassName, title.c_str(),
+                            WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+                            widthPx, heightPx, nullptr, nullptr, hInst, this);
+    if (!hwnd_) {
+        std::fprintf(stderr, "CreateWindowExW failed: %lu\n", GetLastError());
+        return 1;
+    }
+
+    if (cfg_.timerIntervalMs > 0) {
+        SetTimer(hwnd_, kTickTimer, static_cast<UINT>(cfg_.timerIntervalMs), nullptr);
+    }
+
+    ShowWindow(hwnd_, SW_SHOW);
+    UpdateWindow(hwnd_);
+
+    MSG msg{};
+    // Run until WM_QUIT itself: it carries the exit code, and leaving it in the
+    // queue would end the next App of this process at once.
+    BOOL got = 0;
+    while ((got = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    return got == 0 ? static_cast<int>(msg.wParam) : 1;
+}
+
+LRESULT CALLBACK App::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    App* self = nullptr;
+    if (msg == WM_NCCREATE) {
+        auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
+        self = static_cast<App*>(cs->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    } else {
+        self = reinterpret_cast<App*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (self) return self->handleMessage(hwnd, msg, wp, lp);
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+        case WM_NCCREATE:
+            hwnd_ = hwnd;
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        case WM_CREATE:
+            hwnd_ = hwnd;
+            canvas_->init(hwnd);
+            updateViewport();
+            return 0;
+        case WM_SIZE:
+            canvas_->resize(hwnd_);
+            updateViewport();
+            invalidateIfNeeded();
+            return 0;
+        case WM_DPICHANGED: {
+            // Moved to a monitor with another scale (or the scale was changed):
+            // take the suggested window rect, which keeps the logical size.
+            const RECT* r = reinterpret_cast<const RECT*>(lp);
+            SetWindowPos(hwnd_, nullptr, r->left, r->top, r->right - r->left,
+                         r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+            // No WM_SIZE arrives when the pixel size stays the same.
+            canvas_->resize(hwnd_);
+            updateViewport();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+        }
+        case WM_PAINT:
+            onPaint();
+            return 0;
+        case WM_ERASEBKGND:
+            return 1;   // D2D owns the pixels; skip GDI erasing (no flicker)
+        case WM_MOUSEMOVE:
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+            onMouse(msg, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            return 0;
+        case WM_MOUSEWHEEL: {
+            // lp is in screen coordinates; convert to client DIPs. Shift+wheel
+            // scrolls horizontally (common convention).
+            const float notches =
+                static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+            const bool horizontal = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd_, &pt);
+            composer_.handleMouseWheel(toDipX(pt.x), toDipY(pt.y), notches,
+                                       horizontal);
+            invalidateIfNeeded();
+            return 0;
+        }
+        case WM_MOUSEHWHEEL: {
+            // Positive means right here, but left for handleMouseWheel.
+            const float notches =
+                -static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
+            POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ScreenToClient(hwnd_, &pt);
+            composer_.handleMouseWheel(toDipX(pt.x), toDipY(pt.y), notches,
+                                       /*horizontal=*/true);
+            invalidateIfNeeded();
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            trackingMouse_ = false;
+            composer_.handleMouseLeave();
+            invalidateIfNeeded();
+            return 0;
+        case WM_TIMER:
+            composer_.runEffects(static_cast<long long>(GetTickCount64()));
+            invalidateIfNeeded();
+            scheduleEffectTimer();
+            return 0;
+        case WM_KEYDOWN: {
+            // AltGr is Ctrl+Alt on Windows; report it as ModAlt so handlers
+            // can tell a Ctrl shortcut from AltGr character input (e.g. the
+            // Polish ą = AltGr+a must NOT become Ctrl+A select-all).
+            const int mods =
+                ((GetKeyState(VK_SHIFT) & 0x8000) ? Key::ModShift : 0) |
+                ((GetKeyState(VK_CONTROL) & 0x8000) ? Key::ModCtrl : 0) |
+                ((GetKeyState(VK_MENU) & 0x8000) ? Key::ModAlt : 0);
+            composer_.handleKeyDown(static_cast<int>(wp), mods);
+            invalidateIfNeeded();
+            // Escape first drops focus (if any); only a second Escape — with
+            // nothing focused — closes the window.
+            if (wp == VK_ESCAPE && !composer_.focusedNode())
+                PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+            return 0;
+        }
+        case WM_CHAR:
+            onChar(wp);
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(hwnd_);
+            return 0;
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+        case WM_NCDESTROY:
+            hwnd_ = nullptr;   // ~App must not destroy it a second time
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        default:
+            return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+
+void App::onPaint() {
+    PAINTSTRUCT ps{};
+    BeginPaint(hwnd_, &ps);
+    // A recreated render target starts blank: the next frame MUST repaint
+    // everything, ignoring any partial dirty region.
+    const bool canvasRecreated = !canvas_->ok();
+    if (!canvas_->ok()) canvas_->init(hwnd_);
+    composer_.runEffects(static_cast<long long>(GetTickCount64()));
+    const bool canvasOk = canvas_->ok();
+    if (composer_.update() || canvasRecreated) {
+        canvas_->beginFrame();
+        Rect dirty;
+        // MIUNE_FULL_PAINT=1 forces a full redraw every frame (debugging the
+        // dirty-region path).
+        const bool fullPaint =
+            GetEnvironmentVariableA("MIUNE_FULL_PAINT", nullptr, 0) > 0;
+        if (!fullPaint && !canvasRecreated && composer_.takeDirtyRegion(dirty)) {
+            // Dirty-region invalidation: clip the redraw to the damaged area
+            // and keep the rest of the render target's previous content
+            // (only the changed widgets are re-rendered).
+            canvas_->pushClip(dirty);
+            canvas_->fillRect(dirty, Colors::background);
+            composer_.draw(*canvas_);
+            canvas_->popClip();
+        } else {
+            // Full repaint (unknown damage, resize, or a fresh canvas).
+            canvas_->fillRect(Rect{0, 0, viewportW_, viewportH_},
+                             Colors::background);
+            composer_.draw(*canvas_);
+        }
+        canvas_->endFrame();
+        // The device was lost during this frame: paint again on a new one.
+        if (canvasOk && !canvas_->ok()) InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    EndPaint(hwnd_, &ps);
+    scheduleEffectTimer();   // composition may have launched or cancelled effects
+}
+
+// Arms a one-shot timer for the moment the next effect is due, so effects run
+// without input or a fixed tick. With nothing pending no timer exists and the
+// window stays idle.
+void App::scheduleEffectTimer() {
+    if (cfg_.timerIntervalMs > 0) return;   // the fixed tick drives effects
+    const long long due = composer_.nextEffectDeadlineMs();
+    if (due < 0) {
+        KillTimer(hwnd_, kEffectTimer);
+        return;
+    }
+    const long long wait = due - static_cast<long long>(GetTickCount64());
+    SetTimer(hwnd_, kEffectTimer,
+             static_cast<UINT>(std::clamp<long long>(wait, USER_TIMER_MINIMUM,
+                                                     USER_TIMER_MAXIMUM)),
+             nullptr);
+}
+
+void App::onMouse(UINT msg, int px, int py) {
+    if (!trackingMouse_) {
+        TRACKMOUSEEVENT tme{};
+        tme.cbSize = sizeof(tme);
+        tme.dwFlags = TME_LEAVE;
+        tme.hwndTrack = hwnd_;
+        TrackMouseEvent(&tme);
+        trackingMouse_ = true;
+    }
+    const int x = toDipX(px);
+    const int y = toDipY(py);
+    switch (msg) {
+        case WM_MOUSEMOVE:
+            composer_.handleMouseMove(x, y);
+            break;
+        case WM_LBUTTONDOWN:
+            SetCapture(hwnd_);
+            composer_.handleMouseDown(x, y);
+            break;
+        case WM_LBUTTONUP:
+            ReleaseCapture();
+            composer_.handleMouseUp(x, y);
+            break;
+        default:
+            break;
+    }
+    invalidateIfNeeded();
+}
+
+void App::onChar(WPARAM wp) {
+    // WM_CHAR delivers UTF-16 code units; a supplementary character arrives
+    // as a surrogate pair (two messages). Control characters come through
+    // WM_KEYDOWN instead and are edited by handleKeyDown, so drop them here.
+    const WCHAR w = static_cast<WCHAR>(wp);
+    if (w < 0x20 || w == 0x7F) return;
+    uint32_t cp = 0;
+    if (w >= 0xD800 && w <= 0xDBFF) {
+        pendingHighSurrogate_ = w;
+        return;
+    }
+    if (w >= 0xDC00 && w <= 0xDFFF) {
+        if (!pendingHighSurrogate_) return;
+        cp = 0x10000 +
+             ((static_cast<uint32_t>(pendingHighSurrogate_) - 0xD800) << 10) +
+             (static_cast<uint32_t>(w) - 0xDC00);
+        pendingHighSurrogate_ = 0;
+    } else {
+        pendingHighSurrogate_ = 0;
+        cp = static_cast<uint32_t>(w);
+    }
+    std::string utf8;
+    utf8Append(utf8, cp);
+    composer_.handleText(utf8);
+    invalidateIfNeeded();
+}
+
+void App::updateViewport() {
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    const UINT dpi = GetDpiForWindow(hwnd_);
+    viewportW_ = MulDiv(rc.right - rc.left, 96, static_cast<int>(dpi));
+    viewportH_ = MulDiv(rc.bottom - rc.top, 96, static_cast<int>(dpi));
+    composer_.setViewport(viewportW_, viewportH_);
+}
+
+void App::invalidateIfNeeded() {
+    if (composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+int App::toDipX(int px) const {
+    const UINT dpi = GetDpiForWindow(hwnd_);
+    return MulDiv(px, 96, static_cast<int>(dpi));
+}
+
+int App::toDipY(int py) const {
+    const UINT dpi = GetDpiForWindow(hwnd_);
+    return MulDiv(py, 96, static_cast<int>(dpi));
+}
+
+} // namespace v1
+} // namespace miune

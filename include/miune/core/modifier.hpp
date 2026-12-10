@@ -1,0 +1,120 @@
+// Miune — Modifier chain: declarative layout/draw/interaction options.
+#pragma once
+
+#include <algorithm>
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/color.hpp"
+#include "miune/core/layout.hpp"
+
+namespace miune { inline namespace v1 {
+
+// Which GPU canvas renders the window (host config carried by the Modifier;
+// consumed by App, ignored by widgets).
+enum class Backend {
+    D2D,      // Direct2D + DirectWrite (default; the reference backend)
+    Vulkan,   // the Vulkan backend (Windows, needs the Vulkan SDK)
+};
+
+// Immutable-ish chain of appearance/behavior options attached to a node,
+// mirroring Compose's Modifier. Built with chained calls:
+//
+//   Modifier{}.padding(12).background(Colors::surface).cornerRadius(8)
+//            .clickable(onClick).fillMaxWidth()
+//
+// Storage members carry a trailing underscore; the fluent methods do not.
+struct Modifier {
+    struct PaddingSpec    { int left = 0, top = 0, right = 0, bottom = 0; };
+    struct SizeSpec       { int w = -1, h = -1; };          // -1 = unspecified
+    struct BackgroundSpec { Color color; };
+    struct BorderSpec     { Color color; float width = 1.f; };
+    struct ClickableSpec  { std::function<void()> onClick; };
+
+    enum class Align { Start, Center, End };
+
+    std::optional<PaddingSpec>    padding_;
+    std::optional<SizeSpec>       size_;
+    std::optional<BackgroundSpec> background_;
+    std::optional<BorderSpec>     border_;
+    std::optional<ClickableSpec>  clickable_;
+    std::optional<Align>          align_;
+    float weight_ = 0.f;             // consumed by Row/Column parents
+    int   cornerRadius_ = 0;         // used by background/border drawing
+    bool  fillMaxWidth_ = false;
+    bool  fillMaxHeight_ = false;
+    float fillFraction_ = 1.f;       // fraction of max width for fillMaxWidth(f)
+    std::string key_;                // stable identity hint for reconciliation
+    std::string title_ = "Miune"; // app/window title (App only)
+    int timerIntervalMs_ = 0;          // app periodic tick, ms (App only)
+    Backend backend_ = Backend::D2D;   // app rendering backend (App only)
+
+    // ---- fluent builders ----
+    Modifier& padding(int l, int t, int r, int b) { padding_ = PaddingSpec{l, t, r, b}; return *this; }
+    Modifier& padding(int h, int v) { return padding(h, v, h, v); }
+    Modifier& padding(int all) { return padding(all, all, all, all); }
+    Modifier& size(int w, int h) { size_ = SizeSpec{w, h}; return *this; }
+    Modifier& width(int w) { auto s = size_.value_or(SizeSpec{}); s.w = w; size_ = s; return *this; }
+    Modifier& height(int h) { auto s = size_.value_or(SizeSpec{}); s.h = h; size_ = s; return *this; }
+    Modifier& background(Color c) { background_ = BackgroundSpec{c}; return *this; }
+    Modifier& border(Color c, float w = 1.f) { border_ = BorderSpec{c, w}; return *this; }
+    Modifier& cornerRadius(int r) { cornerRadius_ = r; return *this; }
+    Modifier& clickable(std::function<void()> f) { clickable_ = ClickableSpec{std::move(f)}; return *this; }
+    Modifier& align(Align a) { align_ = a; return *this; }
+    Modifier& weight(float w) { weight_ = w; return *this; }
+    Modifier& fillMaxWidth() { fillMaxWidth_ = true; fillFraction_ = 1.f; return *this; }
+    // Compose-style partial fill: width = fraction * max width.
+    Modifier& fillMaxWidth(float fraction) {
+        fillMaxWidth_ = true;
+        fillFraction_ = fraction;
+        return *this;
+    }
+    Modifier& fillMaxHeight() { fillMaxHeight_ = true; return *this; }
+    Modifier& key(std::string k) { key_ = std::move(k); return *this; }
+
+    // App/window config — consumed by App, ignored by widgets.
+    Modifier& title(std::string t) { title_ = std::move(t); return *this; }
+    Modifier& timerIntervalMs(int ms) { timerIntervalMs_ = ms; return *this; }
+    Modifier& backend(Backend b) { backend_ = b; return *this; }
+
+    // ---- accessors ----
+    int padLeft() const { return padding_ ? padding_->left : 0; }
+    int padTop() const { return padding_ ? padding_->top : 0; }
+    int padRight() const { return padding_ ? padding_->right : 0; }
+    int padBottom() const { return padding_ ? padding_->bottom : 0; }
+};
+
+// Measures a node's *content* (inner) against the constraints shrunk by the
+// modifier's padding, then applies size/fill constraints and clamps.
+// The inner callable takes the content Constraints and returns its Size.
+template <typename F>
+inline Size measureWithModifier(const Modifier& m, const Constraints& c, F&& inner) {
+    const int pl = m.padLeft(), pt = m.padTop(), pr = m.padRight(), pb = m.padBottom();
+    auto shrink = [](int v, int pad) {
+        return v == Constraints::kUnbounded ? v : std::max(0, v - pad);
+    };
+    Constraints ic = c;
+    ic.minW = std::max(0, c.minW - pl - pr);
+    ic.maxW = shrink(c.maxW, pl + pr);
+    ic.minH = std::max(0, c.minH - pt - pb);
+    ic.maxH = shrink(c.maxH, pt + pb);
+
+    Size s = inner(ic);
+    int w = s.w + pl + pr;
+    int h = s.h + pt + pb;
+    if (m.size_) {
+        if (m.size_->w >= 0) w = m.size_->w;
+        if (m.size_->h >= 0) h = m.size_->h;
+    }
+    if (m.fillMaxWidth_ && c.hasBoundedWidth()) {
+        w = static_cast<int>(static_cast<float>(c.maxW) * m.fillFraction_);
+    }
+    if (m.fillMaxHeight_ && c.hasBoundedHeight()) h = c.maxH;
+    return c.clamp({w, h});
+}
+
+} // namespace v1
+} // namespace miune

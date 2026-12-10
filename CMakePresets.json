@@ -1,0 +1,52 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "description": "Ninja Multi-Config + MSVC x64 (run from a VS Developer prompt, or let CMake Tools / msvc-dev-cmd set it up); dependencies from vcpkg manifest mode (needs VCPKG_ROOT).",
+      "generator": "Ninja Multi-Config",
+      "architecture": { "value": "x64", "strategy": "external" },
+      "cacheVariables": { "CMAKE_CXX_COMPILER": "cl" },
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    },
+    {
+      "name": "default",
+      "displayName": "Windows Ninja Multi-Config (MSVC x64)",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build",
+      "installDir": "${sourceDir}/build/install"
+    },
+    {
+      "name": "asan",
+      "displayName": "Windows Ninja Multi-Config (MSVC x64) + AddressSanitizer",
+      "inherits": "windows-base",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": { "CMAKE_CXX_FLAGS": "/fsanitize=address /Zi /Od /EHsc" }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux (core + tests only)",
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build-linux",
+      "installDir": "${sourceDir}/build-linux/install",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MIUNE_VULKAN": "OFF" },
+      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "default", "configurePreset": "default", "configuration": "Release" },
+    { "name": "debug",   "configurePreset": "default", "configuration": "Debug" },
+    { "name": "asan",    "configurePreset": "asan",    "configuration": "Debug" },
+    { "name": "linux",   "configurePreset": "linux" }
+  ],
+  "testPresets": [
+    { "name": "default", "configurePreset": "default", "configuration": "Release", "output": { "outputOnFailure": true } },
+    { "name": "debug",   "configurePreset": "default", "configuration": "Debug",   "output": { "outputOnFailure": true } },
+    { "name": "asan",    "configurePreset": "asan",    "configuration": "Debug",   "output": { "outputOnFailure": true },
+      "environment": { "ASAN_OPTIONS": "halt_on_error=1:detect_leaks=0" } },
+    { "name": "linux",   "configurePreset": "linux",   "output": { "outputOnFailure": true } }
+  ]
+}
