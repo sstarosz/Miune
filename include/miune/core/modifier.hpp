@@ -5,11 +5,13 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/layout.hpp"
+#include "miune/core/pointer.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -33,6 +35,7 @@ struct Modifier {
     struct BackgroundSpec { Color color; };
     struct BorderSpec     { Color color; float width = 1.f; };
     struct ClickableSpec  { std::function<void()> onClick; };
+    struct PointerSpec    { std::function<bool(const PointerEvent&)> onEvent; };
 
     enum class Align { Start, Center, End };
 
@@ -41,6 +44,7 @@ struct Modifier {
     std::optional<BackgroundSpec> background_;
     std::optional<BorderSpec>     border_;
     std::optional<ClickableSpec>  clickable_;
+    std::optional<PointerSpec>    pointerInput_;
     std::optional<Align>          align_;
     float weight_ = 0.f;             // consumed by Row/Column parents
     int   cornerRadius_ = 0;         // used by background/border drawing
@@ -63,6 +67,29 @@ struct Modifier {
     Modifier& border(Color c, float w = 1.f) { border_ = BorderSpec{c, w}; return *this; }
     Modifier& cornerRadius(int r) { cornerRadius_ = r; return *this; }
     Modifier& clickable(std::function<void()> f) { clickable_ = ClickableSpec{std::move(f)}; return *this; }
+    // Raw mouse input with local coordinates: f(const PointerEvent&) is called
+    // for every event on this element (see pointer.hpp).
+    //
+    //   Modifier{}.pointerInput([offset](const PointerEvent& e) {
+    //       if (e.type == PointerEventType::Drag) offset = offset + e.dx;
+    //   })
+    //
+    // f may return bool: false from a Press or Wheel declines it, and it goes
+    // to whatever would get it without this handler (the element's own
+    // clickable, what lies beneath, the enclosing scroll container). Write a
+    // State to repaint.
+    template <typename F>
+    Modifier& pointerInput(F f) {
+        if constexpr (std::is_void_v<std::invoke_result_t<F&, const PointerEvent&>>) {
+            pointerInput_ = PointerSpec{[f = std::move(f)](const PointerEvent& e) mutable {
+                f(e);
+                return true;
+            }};
+        } else {
+            pointerInput_ = PointerSpec{std::move(f)};
+        }
+        return *this;
+    }
     Modifier& align(Align a) { align_ = a; return *this; }
     Modifier& weight(float w) { weight_ = w; return *this; }
     Modifier& fillMaxWidth() { fillMaxWidth_ = true; fillFraction_ = 1.f; return *this; }

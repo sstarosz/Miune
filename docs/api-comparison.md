@@ -73,14 +73,14 @@ static Element CounterApp() {
              currentTheme().primary),
 
         Row(Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; }))),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
 
         Row(Modifier{}.fillMaxWidth(),
             Text("Bonus"),
             Spacer(Modifier{}.weight(1)),
-            Switch(enabled, Modifier{}.clickable([enabled]() mutable { enabled = !enabled; }))),
+            Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))),
 
         If(enabled,
            Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
@@ -130,6 +130,7 @@ references in handlers or sections, they run after the function has returned.
 | `Modifier.clip(RoundedCornerShape(8.dp))` | `Modifier{}.cornerRadius(8)` |
 | `Modifier.border(1.dp, color)` | `Modifier{}.border(color, 1.f)` |
 | `Modifier.clickable { ... }` | `Modifier{}.clickable(fn)` |
+| `Modifier.pointerInput(Unit) { ... }` | `Modifier{}.pointerInput([](const PointerEvent& e) { ... })` |
 | `Modifier.weight(1f)` (Row/Column scope) | `Modifier{}.weight(1.f)` (any child) |
 | `Modifier.align(Alignment.CenterHorizontally)` (scope) | `Modifier{}.align(Modifier::Align::Center)` |
 | `Modifier.key("id")` | `Modifier{}.key("id")` |

@@ -105,6 +105,7 @@ private:
     std::unique_ptr<Canvas> canvas_;   // the selected backend
     Composer composer_;
     bool trackingMouse_ = false;
+    int heldButtons_ = 0;   // PointerButton bits; the mouse is captured while any is
     WCHAR pendingHighSurrogate_ = 0;   // first half of an in-flight UTF-16 pair
     int viewportW_ = 0;
     int viewportH_ = 0;

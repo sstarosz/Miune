@@ -25,6 +25,16 @@ std::wstring utf8ToWide(const std::string& s) {
                         out.data(), len);
     return out;
 }
+
+// The held modifier keys as Key::Mods. AltGr is Ctrl+Alt on Windows; it is
+// reported as ModAlt too, so handlers can tell a Ctrl shortcut from AltGr
+// character input (e.g. the Polish ą = AltGr+a must NOT become Ctrl+A
+// select-all).
+int heldModifiers() {
+    return ((GetKeyState(VK_SHIFT) & 0x8000) ? Key::ModShift : 0) |
+           ((GetKeyState(VK_CONTROL) & 0x8000) ? Key::ModCtrl : 0) |
+           ((GetKeyState(VK_MENU) & 0x8000) ? Key::ModAlt : 0);
+}
 } // namespace
 
 App::App(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
@@ -147,7 +157,20 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP:
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONUP:
             onMouse(msg, GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            return 0;
+        case WM_CAPTURECHANGED:
+            // Taken away (Alt+Tab, a dialog): the button's release will not be
+            // seen. Our own ReleaseCapture() comes with no button held.
+            if (heldButtons_ != 0) {
+                heldButtons_ = 0;
+                composer_.handleMouseCancel();
+                invalidateIfNeeded();
+            }
             return 0;
         case WM_MOUSEWHEEL: {
             // lp is in screen coordinates; convert to client DIPs. Shift+wheel
@@ -158,7 +181,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(hwnd_, &pt);
             composer_.handleMouseWheel(toDipX(pt.x), toDipY(pt.y), notches,
-                                       horizontal);
+                                       horizontal, heldModifiers());
             invalidateIfNeeded();
             return 0;
         }
@@ -169,7 +192,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(hwnd_, &pt);
             composer_.handleMouseWheel(toDipX(pt.x), toDipY(pt.y), notches,
-                                       /*horizontal=*/true);
+                                       /*horizontal=*/true, heldModifiers());
             invalidateIfNeeded();
             return 0;
         }
@@ -184,14 +207,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             scheduleEffectTimer();
             return 0;
         case WM_KEYDOWN: {
-            // AltGr is Ctrl+Alt on Windows; report it as ModAlt so handlers
-            // can tell a Ctrl shortcut from AltGr character input (e.g. the
-            // Polish ą = AltGr+a must NOT become Ctrl+A select-all).
-            const int mods =
-                ((GetKeyState(VK_SHIFT) & 0x8000) ? Key::ModShift : 0) |
-                ((GetKeyState(VK_CONTROL) & 0x8000) ? Key::ModCtrl : 0) |
-                ((GetKeyState(VK_MENU) & 0x8000) ? Key::ModAlt : 0);
-            composer_.handleKeyDown(static_cast<int>(wp), mods);
+            composer_.handleKeyDown(static_cast<int>(wp), heldModifiers());
             invalidateIfNeeded();
             // Escape first drops focus (if any); only a second Escape — with
             // nothing focused — closes the window.
@@ -282,20 +298,27 @@ void App::onMouse(UINT msg, int px, int py) {
     }
     const int x = toDipX(px);
     const int y = toDipY(py);
+    const int mods = heldModifiers();
+    const auto down = [&](PointerButton b) {
+        heldButtons_ |= static_cast<int>(b);
+        SetCapture(hwnd_);
+        composer_.setDoubleClickTime(GetDoubleClickTime());
+        composer_.handleMouseDown(x, y, b, mods, static_cast<DWORD>(GetMessageTime()));
+    };
+    const auto up = [&](PointerButton b) {
+        heldButtons_ &= ~static_cast<int>(b);
+        if (heldButtons_ == 0) ReleaseCapture();
+        composer_.handleMouseUp(x, y, b, mods);
+    };
     switch (msg) {
-        case WM_MOUSEMOVE:
-            composer_.handleMouseMove(x, y);
-            break;
-        case WM_LBUTTONDOWN:
-            SetCapture(hwnd_);
-            composer_.handleMouseDown(x, y);
-            break;
-        case WM_LBUTTONUP:
-            ReleaseCapture();
-            composer_.handleMouseUp(x, y);
-            break;
-        default:
-            break;
+        case WM_MOUSEMOVE:   composer_.handleMouseMove(x, y, mods); break;
+        case WM_LBUTTONDOWN: down(PointerButton::Left); break;
+        case WM_LBUTTONUP:   up(PointerButton::Left); break;
+        case WM_RBUTTONDOWN: down(PointerButton::Right); break;
+        case WM_RBUTTONUP:   up(PointerButton::Right); break;
+        case WM_MBUTTONDOWN: down(PointerButton::Middle); break;
+        case WM_MBUTTONUP:   up(PointerButton::Middle); break;
+        default: break;
     }
     invalidateIfNeeded();
 }

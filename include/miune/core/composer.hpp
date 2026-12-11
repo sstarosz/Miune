@@ -17,6 +17,7 @@
 #include <any>
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -34,6 +35,7 @@
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/pointer.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/theme.hpp"
 
@@ -246,18 +248,32 @@ public:
     bool needsRepaint() const { return repaintPending_ || needsRecompose(); }
 
     // ---- input (logical DIP coordinates) --------------------------------
-    void handleMouseMove(int x, int y);
+    // mods is a bitmask of Key::Mod* flags, passed on in PointerEvents. The
+    // host must keep reporting moves outside of the window while a button is
+    // held (mouse capture).
+    void handleMouseMove(int x, int y, int mods = 0);
     void handleMouseLeave();
-    void handleMouseDown(int x, int y);
-    void handleMouseUp(int x, int y);
-    // Scroll the scroll container under (x, y) by the wheel delta
-    // (in notches, positive = up/left). Fractions are fine: precision
+    // timeMs: when the press happened, on any steady clock. Without it, no
+    // two clicks count as a double click.
+    void handleMouseDown(int x, int y, PointerButton button = PointerButton::Left,
+                         int mods = 0, long long timeMs = -1);
+    void handleMouseUp(int x, int y, PointerButton button = PointerButton::Left,
+                       int mods = 0);
+    // The host lost the mouse while a button was held, so its release will not
+    // be reported: end any press or drag without a click.
+    void handleMouseCancel();
+    // The longest time between the presses of a double click.
+    void setDoubleClickTime(long long ms) { doubleClickMs_ = ms; }
+    // Send the wheel delta (in notches, positive = up/left) to the topmost
+    // element with pointerInput or scroll container under (x, y). Fractions
+    // are fine when scrolling: precision
     // touchpads and free-spinning wheels send a fraction of a notch per
     // event, and what is too small to move a whole DIP is carried over.
     // horizontal routes to a container's onHScroll (horizontal wheel /
     // Shift+wheel); otherwise onScroll.
     // No-op when there is none under the point.
-    void handleMouseWheel(int x, int y, float notches, bool horizontal = false);
+    void handleMouseWheel(int x, int y, float notches, bool horizontal = false,
+                          int mods = 0);
 
     // ---- keyboard / focus ------------------------------------------------
     // Route text/keyboard input to the focused node (a TextField; see Key).
@@ -371,6 +387,21 @@ private:
     Node* pressedNode_ = nullptr;
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
     Node* scrollbarNode_ = nullptr; // a scroll container being bar-dragged
+    Node* pointerNode_ = nullptr;   // has the pointer since a Press on it
+    int pointerButtons_ = 0;        // buttons it saw pressed (PointerButton bits)
+    PointerButton pointerDragButton_ = PointerButton::None;
+    int pointerX_ = 0;              // where its last Press or Drag was
+    int pointerY_ = 0;
+    static constexpr int kDragSlop = 4;   // DIPs a press moves to become a drag
+    bool pointerDragging_ = false;
+    Node* clickNode_ = nullptr;     // the last press, for counting clicks
+    PointerButton clickButton_ = PointerButton::None;
+    int clickX_ = 0;
+    int clickY_ = 0;
+    long long clickTimeMs_ = -1;
+    int clickCount_ = 0;            // 0 when it did not end in a click
+    long long doubleClickMs_ = 500;
+    Node* pointerHover_ = nullptr;  // got a Move and no Leave yet
     bool mouseInside_ = false;
     bool mouseDown_ = false;   // left button currently held
     int lastMouseX_ = -1;
@@ -406,8 +437,8 @@ private:
     void collectGroupDamage(Group& g);
     void collectRecomposeDamage();
     void layout();
-    void collectHitRegions(Node& n);
-    void collectHitRegionsGroup(Group& g);
+    void collectHitRegions(Node& n, const Rect& clip);
+    void collectHitRegionsGroup(Group& g, const Rect& clip);
     void layoutTopLevelGroup(Group& g, const Constraints& c);
     void findFirstNode(Group& g, Node*& out);
     int countNodesRoot(Group& g);
@@ -421,7 +452,10 @@ private:
     void focusNode(Node* n, int x, int y);
     void collectFocusable(Node& n, std::vector<Node*>& out);
     void collectFocusableGroup(Group& g, std::vector<Node*>& out);
-    void findScrollableGroup(Group& g, int x, int y, Node*& best);
+    bool sendPointer(Node& n, PointerEvent e, int x, int y, int mods);
+    void setPointerHover(Node* n, int x, int y, int mods);
+    void countClick(Node* n, PointerButton button, int x, int y, long long timeMs);
+    void collectWheelTargets(Group& g, int x, int y, std::vector<Node*>& out);
     void findScrollbarGroup(Group& g, int x, int y, Node*& best);
     int countNodes(Node& n);
     int countNodesGroup(Group& g);
@@ -1022,6 +1056,12 @@ inline void Composer::clearInteraction(Node* n) {
     if (pressedNode_ == n) pressedNode_ = nullptr;
     if (hoverNode_ == n) hoverNode_ = nullptr;
     if (focusedNode_ == n) focusedNode_ = nullptr;
+    if (pointerHover_ == n) pointerHover_ = nullptr;
+    if (clickNode_ == n) clickNode_ = nullptr;
+    if (pointerNode_ == n) {
+        pointerNode_ = nullptr;
+        pointerButtons_ = 0;
+    }
     if (scrollbarNode_ == n) {
         scrollbarNode_->scrollbarDragEnd();
         scrollbarNode_ = nullptr;
@@ -1226,7 +1266,7 @@ inline void Composer::layout() {
         layoutTopLevelGroup(*root_, c);
         findFirstNode(*root_, rootNode_);
         hitRegions_.clear();
-        collectHitRegionsGroup(*root_);
+        collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_});
         stats_.nodeCount = countNodesRoot(*root_);
         stats_.groupCount = static_cast<int>(groups_.size());
     }
@@ -1273,17 +1313,26 @@ inline int Composer::countNodesRoot(Group& g) {
     return total;
 }
 
-inline void Composer::collectHitRegions(Node& n) {
-    if (n.mod.clickable_ || n.isFocusable()) hitRegions_.emplace_back(&n, n.bounds);
-    if (n.contentGroup) collectHitRegionsGroup(*n.contentGroup);
+// clip: the part of the window the node can be seen in. Content scrolled out
+// of its viewport must not take the clicks of what is drawn there instead.
+inline void Composer::collectHitRegions(Node& n, const Rect& clip) {
+    if (n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable()) {
+        const Rect visible = n.bounds.intersected(clip);
+        if (visible.w > 0 && visible.h > 0) hitRegions_.emplace_back(&n, visible);
+    }
+    if (n.contentGroup) {
+        collectHitRegionsGroup(*n.contentGroup,
+                               n.isScrollContainer() ? n.innerBounds().intersected(clip)
+                                                     : clip);
+    }
 }
 
-inline void Composer::collectHitRegionsGroup(Group& g) {
+inline void Composer::collectHitRegionsGroup(Group& g, const Rect& clip) {
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node) {
-            collectHitRegions(*e.node);
+            collectHitRegions(*e.node, clip);
         } else if (e.kind == SlotEntry::Kind::Group && e.group) {
-            collectHitRegionsGroup(*e.group);
+            collectHitRegionsGroup(*e.group, clip);
         }
     }
 }
@@ -1363,10 +1412,69 @@ inline void Composer::refreshHoverIfNeeded() {
     }
 }
 
-inline void Composer::handleMouseMove(int x, int y) {
+// Calls the node's pointerInput handler. Returns false when it declined the
+// event (or there is no handler).
+inline bool Composer::sendPointer(Node& n, PointerEvent e, int x, int y, int mods) {
+    if (!n.mod.pointerInput_ || !n.mod.pointerInput_->onEvent) return false;
+    const Rect area = n.innerBounds();
+    e.x = static_cast<float>(x - area.x);
+    e.y = static_cast<float>(y - area.y);
+    e.size = {area.w, area.h};
+    e.mods = mods;
+    try {
+        return n.mod.pointerInput_->onEvent(e);
+    } catch (...) {
+        reportError("pointer handler threw: " +
+                    describeException(std::current_exception()));
+        return true;
+    }
+}
+
+// Moves the hover of pointerInput elements to n (nullptr: to none).
+inline void Composer::setPointerHover(Node* n, int x, int y, int mods) {
+    if (pointerHover_ == n) return;
+    Node* old = pointerHover_;
+    pointerHover_ = n;
+    if (old) sendPointer(*old, {.type = PointerEventType::Leave}, x, y, mods);
+}
+
+// Counts a press that follows a click at the same place soon enough up.
+inline void Composer::countClick(Node* n, PointerButton button, int x, int y,
+                                 long long timeMs) {
+    const long long elapsed = timeMs - clickTimeMs_;
+    const bool again = clickNode_ == n && clickButton_ == button && timeMs >= 0 &&
+                       clickTimeMs_ >= 0 && elapsed >= 0 && elapsed <= doubleClickMs_ &&
+                       std::abs(x - clickX_) < kDragSlop &&
+                       std::abs(y - clickY_) < kDragSlop;
+    clickCount_ = again ? clickCount_ + 1 : 1;
+    clickNode_ = n;
+    clickButton_ = button;
+    clickX_ = x;
+    clickY_ = y;
+    clickTimeMs_ = timeMs;
+}
+
+inline void Composer::handleMouseMove(int x, int y, int mods) {
     lastMouseX_ = x;
     lastMouseY_ = y;
     mouseInside_ = true;
+    // The element pressed last gets the moves until the button is released.
+    if (pointerNode_) {
+        if (x == pointerX_ && y == pointerY_) return;
+        if (!pointerDragging_) {
+            if (std::abs(x - pointerX_) < kDragSlop && std::abs(y - pointerY_) < kDragSlop)
+                return;   // still a click
+            pointerDragging_ = true;
+            clickCount_ = 0;
+        }
+        PointerEvent e{.type = PointerEventType::Drag, .button = pointerDragButton_};
+        e.dx = static_cast<float>(x - pointerX_);
+        e.dy = static_cast<float>(y - pointerY_);
+        pointerX_ = x;
+        pointerY_ = y;
+        sendPointer(*pointerNode_, e, x, y, mods);
+        return;
+    }
     // A scrollbar drag owns the pointer (capture is held from the press).
     if (mouseDown_ && scrollbarNode_) {
         if (scrollbarNode_->scrollbarDrag(x, y)) {
@@ -1397,6 +1505,11 @@ inline void Composer::handleMouseMove(int x, int y) {
         markDamage(focusedNode_->bounds);
         repaintPending_ = true;
     }
+    if (!mouseDown_) {   // a press elsewhere keeps the pointer to itself
+        setPointerHover(n && n->mod.pointerInput_ ? n : nullptr, x, y, mods);
+        if (pointerHover_)
+            sendPointer(*pointerHover_, {.type = PointerEventType::Move}, x, y, mods);
+    }
 }
 
 inline void Composer::handleMouseLeave() {
@@ -1407,13 +1520,25 @@ inline void Composer::handleMouseLeave() {
         hoverNode_ = nullptr;
         repaintPending_ = true;
     }
+    if (!pointerNode_) setPointerHover(nullptr, lastMouseX_, lastMouseY_, 0);
 }
 
-inline void Composer::handleMouseDown(int x, int y) {
-    mouseDown_ = true;
+inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mods,
+                                      long long timeMs) {
+    const bool left = button == PointerButton::Left;
+    const PointerEvent press{.type = PointerEventType::Press, .button = button};
+    if (left) mouseDown_ = true;
+    if (pointerNode_) {   // one more button on the element that has the pointer
+        pointerButtons_ |= static_cast<int>(button);
+        pointerDragging_ = true;
+        clickCount_ = 0;
+        sendPointer(*pointerNode_, press, x, y, mods);
+        return;
+    }
+    if (!left && (pressedNode_ || scrollbarNode_)) return;   // busy with the left one
     // Scrollbars are drawn INSIDE the container and overlap its content, so
     // a press on one must grab the scrollbar before any content node.
-    if (root_) {
+    if (left && root_) {
         Node* bar = nullptr;
         findScrollbarGroup(*root_, x, y, bar);
         if (bar) {
@@ -1424,8 +1549,27 @@ inline void Composer::handleMouseDown(int x, int y) {
             return;
         }
     }
-    Node* n = hitTest(x, y);
-    if (n && (n->isFocusable() || n->mod.clickable_)) {
+    // The topmost widget, unless a pointerInput above it takes the press.
+    Node* n = nullptr;
+    for (auto it = hitRegions_.rbegin(); it != hitRegions_.rend() && !n; ++it) {
+        if (!it->second.contains(x, y)) continue;
+        Node* hit = it->first;
+        if (sendPointer(*hit, press, x, y, mods)) {
+            if (focusedNode_) clearFocus();
+            pointerNode_ = hit;
+            setPointerHover(hit, x, y, mods);
+            pointerButtons_ = static_cast<int>(button);
+            pointerDragButton_ = button;
+            pointerX_ = x;
+            pointerY_ = y;
+            pointerDragging_ = false;
+            countClick(hit, button, x, y, timeMs);
+            return;
+        }
+        if (hit->isFocusable() || hit->mod.clickable_) n = hit;
+    }
+    if (!left) return;   // widgets only use the left button
+    if (n) {
         // A click on a focusable/clickable widget moves focus (text widgets
         // also place their caret).
         focusNode(n, x, y);
@@ -1435,16 +1579,39 @@ inline void Composer::handleMouseDown(int x, int y) {
         return;
     }
     if (focusedNode_) clearFocus();   // clicking anywhere else drops focus
-    if (n) {
-        pressedNode_ = n;
-        n->pressed = true;
-        markDamage(n->bounds);
-        repaintPending_ = true;
-    }
 }
 
-inline void Composer::handleMouseUp(int x, int y) {
-    mouseDown_ = false;
+inline void Composer::handleMouseUp(int x, int y, PointerButton button, int mods) {
+    const bool left = button == PointerButton::Left;
+    if (left) mouseDown_ = false;
+    if (pointerNode_) {
+        const int bit = static_cast<int>(button);
+        if (!(pointerButtons_ & bit)) return;
+        Node* n = pointerNode_;
+        pointerButtons_ &= ~bit;
+        if (pointerButtons_ == 0) {
+            pointerNode_ = nullptr;
+        } else if (pointerDragButton_ == button) {
+            // Others are still held: the drag goes on with one of them.
+            for (PointerButton b : {PointerButton::Left, PointerButton::Right,
+                                    PointerButton::Middle}) {
+                if (pointerButtons_ & static_cast<int>(b)) {
+                    pointerDragButton_ = b;
+                    break;
+                }
+            }
+        }
+        sendPointer(*n, {.type = PointerEventType::Release, .button = button}, x, y,
+                    mods);
+        if (!pointerDragging_) {
+            sendPointer(*n, {.type = PointerEventType::Click, .button = button,
+                             .clicks = clickCount_}, x, y, mods);
+        }
+        // Released past the edges: no further move may come to tell it.
+        if (!pointerNode_ && hitTest(x, y) != n) setPointerHover(nullptr, x, y, mods);
+        return;
+    }
+    if (!left) return;
     if (scrollbarNode_) {
         scrollbarNode_->scrollbarDragEnd();
         markDamage(scrollbarNode_->bounds);
@@ -1469,17 +1636,44 @@ inline void Composer::handleMouseUp(int x, int y) {
     }
 }
 
-inline void Composer::findScrollableGroup(Group& g, int x, int y, Node*& best) {
+inline void Composer::handleMouseCancel() {
+    mouseDown_ = false;
+    if (pointerNode_) {
+        Node* n = pointerNode_;
+        pointerNode_ = nullptr;
+        pointerButtons_ = 0;
+        clickCount_ = 0;
+        sendPointer(*n, {.type = PointerEventType::Cancel}, pointerX_, pointerY_, 0);
+        setPointerHover(nullptr, pointerX_, pointerY_, 0);
+    }
+    if (scrollbarNode_) {
+        scrollbarNode_->scrollbarDragEnd();
+        markDamage(scrollbarNode_->bounds);
+        scrollbarNode_ = nullptr;
+        repaintPending_ = true;
+    }
+    if (pressedNode_) {
+        pressedNode_->pressed = false;
+        markDamage(pressedNode_->bounds);
+        pressedNode_ = nullptr;
+        repaintPending_ = true;
+    }
+}
+
+// Everything under (x, y) that uses the wheel, in draw order.
+inline void Composer::collectWheelTargets(Group& g, int x, int y,
+                                          std::vector<Node*>& out) {
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node) {
-            if (e.node->isScrollContainer() && e.node->bounds.contains(x, y)) {
-                best = e.node.get();   // deepest wins (visited after outer)
-            }
-            if (e.node->contentGroup) {
-                findScrollableGroup(*e.node->contentGroup, x, y, best);
-            }
+            Node& n = *e.node;
+            const bool scrolls = n.isScrollContainer();
+            if ((scrolls || n.mod.pointerInput_) && n.bounds.contains(x, y))
+                out.push_back(&n);
+            // Nothing scrolled out of its viewport can be under the pointer.
+            if (n.contentGroup && (!scrolls || n.innerBounds().contains(x, y)))
+                collectWheelTargets(*n.contentGroup, x, y, out);
         } else if (e.kind == SlotEntry::Kind::Group && e.group) {
-            findScrollableGroup(*e.group, x, y, best);
+            collectWheelTargets(*e.group, x, y, out);
         }
     }
 }
@@ -1504,10 +1698,21 @@ inline void Composer::findScrollbarGroup(Group& g, int x, int y, Node*& best) {
 }
 
 inline void Composer::handleMouseWheel(int x, int y, float notches,
-                                       bool horizontal) {
+                                       bool horizontal, int mods) {
     if (!root_ || notches == 0.f) return;
+    const PointerEvent wheel{.type = PointerEventType::Wheel, .wheel = notches,
+                             .horizontal = horizontal};
+    if (pointerNode_) {   // e.g. zooming while panning, also past the edges
+        sendPointer(*pointerNode_, wheel, x, y, mods);
+        return;
+    }
+    std::vector<Node*> targets;
+    collectWheelTargets(*root_, x, y, targets);
     Node* target = nullptr;
-    findScrollableGroup(*root_, x, y, target);
+    for (auto it = targets.rbegin(); it != targets.rend() && !target; ++it) {
+        if (sendPointer(**it, wheel, x, y, mods)) return;
+        if ((*it)->isScrollContainer()) target = *it;
+    }
     if (!target) return;
     if (horizontal != wheelHorizontal_ || notches * wheelRemainder_ < 0.f) {
         wheelRemainder_ = 0.f;   // new axis or direction: nothing to carry over

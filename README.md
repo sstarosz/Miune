@@ -25,7 +25,7 @@ so an idle window costs **zero** GPU work.
       return Column(
           Modifier{}.padding(16),
           Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
-          Button("+1", Modifier{}.clickable([count]() mutable { count = count + 1; })));
+          Button("+1", Modifier{}.clickable([count] { count = count + 1; })));
   }
   ```
 - **Observable state** — `mutableStateOf(v)` / `rememberState(v)` return a
@@ -43,7 +43,7 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
+  `clickable`, `pointerInput`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
@@ -133,9 +133,9 @@ static Element ClickCounter() {   // a section = its own recomposition boundary
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; }))),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
         If(count > 3, Text("More than three!")));   // conditional content
 }
 
@@ -180,7 +180,7 @@ Rules of the road:
   leaves composition. The window wakes up by itself when an effect is due;
   set `.timerIntervalMs(ms)` only if you want a fixed tick instead:
   ```cpp
-  LaunchedEffect(0, [progress]() mutable -> Effect {   // key 0: start once
+  LaunchedEffect(0, [progress]() -> Effect {   // key 0: start once
       while (true) { co_await delay(50); progress = progress + 0.01f; }
   });
   ```
@@ -195,7 +195,8 @@ Rules of the road:
   translation units. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
   factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
-  value (State handles are cheap copies that share the same storage).
+  value (State handles are cheap copies that share the same storage). No
+  `mutable` needed: a captured `State` can be written.
 - `elementRoot` reuses the exact `emit`/`scopedContent`/`composable` machinery,
   so targeted recomposition, `remember`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
@@ -230,8 +231,8 @@ defaults. The demo shows a live dark-mode switch.
 ## Error handling
 
 User code that throws — inside a `LaunchedEffect` body, a composable body, or
-a `clickable(...)` handler — is caught by the engine instead of crashing the
-app. The error is reported through `AppConfig::onError` (or
+a `clickable(...)` or `pointerInput(...)` handler — is caught by the engine instead
+of crashing the app. The error is reported through `AppConfig::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
 throwing composable leaves the last committed tree on screen and is retried on
 the next frame; a throwing effect is cancelled and never resumed; a throwing
@@ -311,7 +312,7 @@ LazyColumn(
     [selected](int i) -> Element {            // the item factory
         return Box(
             Modifier{}.fillMaxWidth().height(32)
-                      .clickable([selected, i]() mutable { selected = i; }),
+                      .clickable([selected, i] { selected = i; }),
             Text("Item " + std::to_string(i + 1)));
     })
 ```
@@ -367,6 +368,39 @@ static Element LevelMeter(State<float> level) {
 - A throwing `onDraw` is reported through `onError` and skipped.
 
 Demo: `miune_drawing_demo` (`examples/drawing`).
+
+## Pointer input
+
+`Modifier::pointerInput(f)` gives an element the mouse itself: positions, all
+buttons, drags and the wheel. It works on any element; on a `DrawArea` the
+positions are in the coordinates `onDraw` draws in.
+
+```cpp
+static Element Canvas2D(State<float> panX, State<float> zoom) {
+    return DrawArea(
+        Modifier{}.fillMaxWidth().height(300).pointerInput(
+            [panX, zoom](const PointerEvent& e) {
+                if (e.type == PointerEventType::Drag) panX = panX + e.dx;
+                if (e.type == PointerEventType::Wheel) zoom = zoom * std::pow(1.1f, e.wheel);
+            }),
+        [panX, zoom](DrawScope& d) { /* ... */ });
+}
+```
+
+- **Events:** `Press`, `Release`, `Click`, `Drag` (moved with a button held), `Move`
+  (moved without one), `Leave`, `Wheel`, and `Cancel` when the window loses the
+  mouse during a press. Each has the position `x`, `y`, the element's `size`
+  and the held modifier keys `mods` (`Key::ModShift`, `ModCtrl`, `ModAlt`).
+- **Click or drag:** a press ends in either a `Click` or `Drag`s, never both, so
+  one button can select and pan. It becomes a drag after moving 4 DIPs.
+  `clicks` is 2 for a double click (which comes after a `Click` with 1).
+- **Capture:** after a `Press` the element gets all events until every button
+  is released, also outside of its bounds.
+- **What is on top wins:** a button over the element keeps its own clicks.
+- **Declining:** a handler that returns `false` from a `Press` or `Wheel` passes
+  it on to what is beneath, or to the enclosing scroll container. A handler
+  that returns nothing takes every event.
+- Handlers repaint by writing a `State`.
 
 ## Classic API (legacy)
 
