@@ -47,7 +47,7 @@ so an idle window costs **zero** GPU work.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
-  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider`.
+  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `DrawArea`.
 - **Input** — hit-testing from the layout tree, hover/press visual states,
   click callbacks, mouse-capture semantics, mouse-wheel scrolling, **Tab
   focus traversal** (Tab / Shift+Tab cycles focus through text widgets and
@@ -105,6 +105,7 @@ include/miune/      public headers (miune.hpp umbrella, core/, backend/)
 src/backend/        win32/ (Direct2D host) and vulkan/ (Vulkan canvas)
 tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
 examples/demo/      the interactive demo
+examples/drawing/   custom drawing with DrawArea
 tools/              Python dev scripts (window probe, shader embedding)
 cmake/              package config, warnings, version header template
 docs/               consuming.md, api-comparison.md
@@ -336,6 +337,37 @@ ring around the thumb), and the owning section is subscribed to the value so
 drag changes recompose exactly that section. The demo's Volume card shows a
 live percentage label driven by the same state.
 
+## Custom drawing
+
+`DrawArea(Modifier, onDraw)` is an element the app draws itself: a chart, a
+plot, a custom control.
+
+```cpp
+static Element LevelMeter(State<float> level) {
+    return DrawArea(
+        Modifier{}.fillMaxWidth().height(120),
+        [level](DrawScope& d) {
+            const int h = static_cast<int>(level * d.height());
+            d.fillRect({0, d.height() - h, d.width(), h}, currentTheme().primary);
+        });
+}
+```
+
+- **Coordinates** are local: `(0, 0)` is the top-left corner of the element
+  (inside its padding) and `d.width()` x `d.height()` its size in DIPs.
+  Drawing is clipped to the element.
+- **Primitives** are those of `Canvas`: `fillRect`, `fillRoundedRect`,
+  `strokeRoundedRect`, `drawText`, `drawImage`, `drawPolyline`, `drawPoints`,
+  plus `measureText` and `pushClip` / `popClip`.
+- **State** read in `onDraw` counts as read by the section that built the
+  element, so a write repaints it. `currentTheme()` works too. Capture by
+  value, and do not write state or call `remember` in `onDraw`.
+- **Size:** a `DrawArea` has none of its own; set it with `size`, `height`,
+  `fillMaxWidth`, `weight` and so on.
+- A throwing `onDraw` is reported through `onError` and skipped.
+
+Demo: `miune_drawing_demo` (`examples/drawing`).
+
 ## Classic API (legacy)
 
 The same engine can also be driven through an explicit `ComposeScope&`. This
@@ -383,6 +415,7 @@ enclosing frame has returned.
 | `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |
 | keyed reconciliation       | `Modifier{}.key("id")` (positional by default)  |
 | `LaunchedEffect`           | `LaunchedEffect(key, fn)` coroutine blocks       |
+| `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
 | `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |
 
@@ -416,7 +449,7 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 - Clipboard and undo in text fields
 - Multi-line IME composition
 - Drag-and-drop, tooltips
-- `Canvas` composable (custom drawing), image widget, gradients
+- Image widget, gradients
 - Multiple windows / multi-composition state routing
 - D3D11/DXGI swap-chain backend for even lower-level control
 

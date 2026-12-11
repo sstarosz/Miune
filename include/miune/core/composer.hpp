@@ -276,6 +276,13 @@ public:
     void markGroupDirty(int groupId);
     void markRecomposePending() { recomposePending_ = true; }
 
+    // Run fn outside of composition, with the states it reads recorded as if
+    // the group's own body had read them: a later write recomposes the group.
+    // currentTheme() resolves to the group's theme. Used by DrawArea, whose
+    // onDraw runs while painting. Passes on what fn throws.
+    template <typename F>
+    void trackReads(int groupId, F&& fn);
+
     // Id of the group whose composable body is currently executing.
     int activeGroupId() const {
         return groupStack_.empty() ? -1 : groupStack_.back()->id;
@@ -673,6 +680,31 @@ inline T& Composer::remember(F&& factory) {
         g.remembered.push_back(std::any(factory()));
     }
     return std::any_cast<T&>(g.remembered[idx]);
+}
+
+template <typename F>
+inline void Composer::trackReads(int groupId, F&& fn) {
+    if (groupId < 0 || groupId >= static_cast<int>(groups_.size()) ||
+        !groups_[static_cast<size_t>(groupId)]->active) {
+        fn();   // not built by a composable: nothing to recompose
+        return;
+    }
+    Group& g = *groups_[static_cast<size_t>(groupId)];
+    struct Restore {
+        Composer& self;
+        Composer* composer = detail::tlsCurrentComposer;
+        State<Theme>* theme = detail::tlsThemeState;
+        ~Restore() {
+            self.groupStack_.pop_back();
+            detail::tlsCurrentComposer = composer;
+            detail::tlsThemeState = theme;
+        }
+    };
+    groupStack_.push_back(&g);
+    Restore restore{*this};
+    detail::tlsCurrentComposer = this;
+    detail::tlsThemeState = g.hasTheme ? &g.themeState : nullptr;
+    fn();
 }
 
 // Executes a group body: clears stale deps, runs the fn, reconciles entries.

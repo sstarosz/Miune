@@ -576,6 +576,42 @@ static void test_scrollrow_golden() {
     std::printf("ok: scroll row goldens (top/scrolled) + clip\n");
 }
 
+// ---------------------------------------------------------------------------
+// DrawArea: what onDraw draws lands at the element, and drawing beyond the
+// element's edges does not reach the pixels around it.
+// ---------------------------------------------------------------------------
+static void test_draw_area_golden() {
+    RasterCanvas cv;
+    cv.resize(200, 120);
+    Composer comp(elementRoot([]() -> Element {
+        return Column(
+            Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background)
+                      .padding(20),
+            DrawArea(Modifier{}.fillMaxWidth().height(80).background(Colors::surface)
+                               .border(Colors::border),
+                     [](DrawScope& d) {
+                         const float w = static_cast<float>(d.width());
+                         const float h = static_cast<float>(d.height());
+                         d.fillRect({-30, d.height() - 20, 60, 100}, Colors::success);
+                         d.drawPolyline({{0.f, h}, {w / 2.f, h / 4.f}, {w, h / 2.f}},
+                                        Colors::primary, 2.f);
+                         d.drawPoints({{w / 2.f, h / 4.f}, {w, h / 2.f}},
+                                      Colors::danger, 5.f);
+                     }));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(200, 120);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("draw_area", cv));
+    CHECK(EXPECT_PIXEL(cv, 100, 40, Colors::danger));      // the point in the middle
+    CHECK(EXPECT_PIXEL(cv, 45, 90, Colors::success));      // inside, bottom left
+    CHECK(EXPECT_PIXEL(cv, 10, 90, Colors::background));   // left of the element
+    CHECK(EXPECT_PIXEL(cv, 45, 110, Colors::background));  // below it
+    CHECK(EXPECT_PIXEL(cv, 182, 60, Colors::background));  // right of it
+    std::printf("ok: draw area golden + clip\n");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
@@ -592,6 +628,7 @@ int main(int argc, char** argv) {
     test_scroll_golden();
     test_slider_golden();
     test_scrollrow_golden();
+    test_draw_area_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
