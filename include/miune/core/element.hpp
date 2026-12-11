@@ -114,6 +114,24 @@ inline Element Spacer(Modifier m = {}) {
     return Element(std::make_unique<SpacerNode>(std::move(m)));
 }
 
+// An area the app draws itself: charts, plots, custom controls. onDraw gets a
+// DrawScope whose (0, 0) is the element's top-left corner (inside the padding)
+// and which is clipped to the element.
+//
+//   DrawArea(Modifier{}.fillMaxWidth().height(120), [level](DrawScope& d) {
+//       const int h = static_cast<int>(level * d.height());
+//       d.fillRect({0, d.height() - h, d.width(), h}, currentTheme().primary);
+//   })
+//
+// It has no size of its own, so give it one through the Modifier. onDraw runs
+// on every repaint, after the composable has returned: capture by value.
+// States and currentTheme() read in it belong to the composable that built the
+// element, so a write recomposes that section and draws again. Do not write
+// state or call remember() in onDraw.
+inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
+    return Element(std::make_unique<DrawAreaNode>(std::move(m), std::move(onDraw)));
+}
+
 inline Element Switch(bool on, Modifier m = {},
                       Color onColor = currentTheme().primary,
                       Color offColor = currentTheme().trackOff,

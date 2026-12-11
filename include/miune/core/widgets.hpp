@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <exception>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -20,6 +22,7 @@
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
+#include "miune/core/draw_scope.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
@@ -392,6 +395,58 @@ struct SpacerNode : Node {
     }
 
     void draw(Canvas&) override {}
+};
+
+// ---------------------------------------------------------------------------
+// DrawAreaNode — content drawn by the app (see DrawArea in element.hpp).
+// ---------------------------------------------------------------------------
+struct DrawAreaNode : Node {
+    std::function<void(DrawScope&)> onDraw;
+    int ownerGroupId;              // the composable that built this node
+    Composer* composer = nullptr;  // set by measure(), which precedes draw()
+
+    DrawAreaNode(Modifier m, std::function<void(DrawScope&)> onDraw_)
+        : Node(NodeKind::DrawArea, std::move(m)),
+          onDraw(std::move(onDraw_)),
+          ownerGroupId(currentComposerGroupId()) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const DrawAreaNode&>(src);
+        onDraw = o.onDraw;
+        ownerGroupId = o.ownerGroupId;
+    }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        composer = &comp;
+        Size r = measureWithModifier(mod, c, [&](const Constraints&) {
+            return Size{0, 0};   // no size of its own
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    void draw(Canvas& cv) override {
+        const Rect area{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
+                        bounds.w - mod.padLeft() - mod.padRight(),
+                        bounds.h - mod.padTop() - mod.padBottom()};
+        if (!onDraw || !composer || area.w <= 0 || area.h <= 0) return;
+        try {
+            composer->trackReads(ownerGroupId, [&] {
+                DrawScope scope(cv, area);
+                onDraw(scope);
+            });
+        } catch (...) {
+            // Same boundary as click handlers: skip this drawing, keep the
+            // rest of the frame.
+            composer->reportError("onDraw threw: " +
+                                  describeException(std::current_exception()));
+        }
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -2014,6 +2069,11 @@ inline void Button(ComposeScope& s, std::string_view label, const Modifier& m = 
 
 inline void Spacer(ComposeScope& s, const Modifier& m = {}) {
     s.emit<SpacerNode>(m);
+}
+
+inline void DrawArea(ComposeScope& s, const Modifier& m,
+                     std::function<void(DrawScope&)> onDraw) {
+    s.emit<DrawAreaNode>(m, std::move(onDraw));
 }
 
 inline void Switch(ComposeScope& s, bool on, const Modifier& m = {}) {

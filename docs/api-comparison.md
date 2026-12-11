@@ -152,7 +152,7 @@ references in handlers or sections, they run after the function has returned.
 | `Surface(color, shape) { ... }` | `Box(Modifier{}.background(c).cornerRadius(r), children...)` |
 | `Arrangement.spacedBy(12.dp)` | `Spacer(Modifier{}.size(0, 12))` inside the column (v1) |
 | `LazyColumn { items(...) { } }` | `LazyColumn(m, itemCount, itemHeight, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
-| `Canvas { drawRect(...) }` | — (roadmap) |
+| `Canvas(modifier) { drawRect(...) }` | `DrawArea(Modifier, [](DrawScope& d) { d.fillRect(...); })` |
 | `Card {}` / `Icon()` / `Image()` | — (roadmap) |
 
 ---
@@ -193,5 +193,5 @@ Both implement the same two-pass model:
 - `derivedStateOf`, `snapshotFlow`, `Animatable` / `animate*AsState`-style animation APIs
 - `CompositionLocal`, `rememberSaveable`, ViewModel-style state
 - Intrinsic measurement, `BoxWithConstraints`, `ConstraintLayout`
-- Custom-drawing `Canvas` composable, image widget, gradients
+- Image widget, gradients
 - D3D11/DXGI swap-chain backend

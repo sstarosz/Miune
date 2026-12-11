@@ -5,6 +5,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 While the version is 0.x, a minor release may break the API.
 
+## [Unreleased]
+
+### Added
+
+- **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
+  itself through a `DrawScope` with local coordinates, clipped to the element.
+  States and the theme read in `onDraw` repaint it when they change.
+- `miune_drawing_demo`, an example plot drawn with `DrawArea`.
+
 ## [0.1.0] - 2026-12-10
 
 First public release.
