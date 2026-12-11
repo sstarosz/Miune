@@ -23,6 +23,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <random>
 #include <string>
 
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
@@ -795,6 +796,113 @@ int main() {
             CHECK(mismatch < 10);
         }
         CHECK(nearColor(at(buf, w, 240, 130), 255, 255, 255));
+    }
+
+    // ---- strokes, against the software rasterizer ----
+    {
+        const std::vector<Point> zigzag = {{0, 30}, {22, 0}, {36, 30}, {44, 2}, {52, 30}, {70, 22}};
+        auto opaqueAlpha = [&] {   // lines borrow the alpha channel while drawing
+            for (std::size_t i = 3; i < buf.size(); i += 4)
+                if (buf[i] != 255) return false;
+            return true;
+        };
+        auto compare = [&](const char* what, auto&& scene, int limit) {
+            miune::visualtest::RasterCanvas ref;
+            ref.resize(W, H);
+            ref.beginFrame();
+            ref.fillRect(Rect{0, 0, W, H}, white);
+            scene(static_cast<Canvas&>(ref));
+            frame([&] { scene(static_cast<Canvas&>(cv)); });
+            int mismatch = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint32_t rp = ref.pixelAt(x, y);
+                    if (!nearColor(at(buf, w, x, y), (rp >> 16) & 0xFF, (rp >> 8) & 0xFF,
+                                   rp & 0xFF, 140))
+                        ++mismatch;
+                }
+            std::printf("  %s: %d px differ from the raster reference\n", what, mismatch);
+            CHECK(mismatch <= limit);
+            CHECK(opaqueAlpha());
+        };
+        for (StrokeJoin join : {StrokeJoin::Miter, StrokeJoin::Round, StrokeJoin::Bevel})
+            compare("stroke joins and caps", [&](Canvas& c) {
+                float x = 12.f;
+                for (StrokeCap cap : {StrokeCap::Butt, StrokeCap::Round, StrokeCap::Square}) {
+                    c.pushTransform(Affine2D::translate(x, 15.f));
+                    c.drawPolyline(zigzag, blue, {.width = 9, .join = join, .cap = cap});
+                    c.popTransform();
+                    c.pushTransform(Affine2D::translate(x, 70.f));
+                    c.strokePolygon({{5, 0}, {60, 8}, {40, 40}}, red,
+                                    {.width = 6, .dash = {13, 8}, .join = join, .cap = cap});
+                    c.popTransform();
+                    c.pushTransform(Affine2D::translate(x, 125.f) * Affine2D::scale(1.f, 0.5f) *
+                                    Affine2D::rotate(20.f));
+                    c.drawPolyline(zigzag, black, {.width = 8, .join = join, .cap = cap});
+                    c.popTransform();
+                    x += 95.f;
+                }
+            }, 12);
+        compare("dashes, circles and arcs", [&](Canvas& c) {
+            c.drawPolyline({{10, 10}, {200, 20}}, blue, {.width = 5, .dash = {14, 6}});
+            c.drawPolyline({{10, 30}, {200, 40}}, blue,
+                           {.width = 6, .dash = {0, 10}, .cap = StrokeCap::Round});
+            c.drawPolyline({{10, 50}, {200, 60}}, blue,   // the ends meet
+                           {.width = 6, .dash = {6, 4}, .cap = StrokeCap::Round});
+            c.drawPolyline({{10, 80}}, red, {.width = 12, .cap = StrokeCap::Square});
+            c.drawPolyline({{40, 80}, {40, 80}}, red, {.width = 12, .cap = StrokeCap::Round});
+            c.strokeCircle({90, 120}, 30, black, {.width = 4, .dash = {12, 7}});
+            c.strokeArc({180, 120}, 30, 45, -200, black, {.width = 7, .cap = StrokeCap::Round});
+            // Zoomed in: a long dashed line of which a little is seen.
+            c.pushTransform(Affine2D::scale(50.f) * Affine2D::translate(-1000.f, -1000.f));
+            c.drawPolyline({{0, 1000}, {1001, 1001}, {1004, 1004}, {9000, 1004}}, red,
+                           {.width = 0.1f, .dash = {0.4f, 0.2f}});
+            c.popTransform();
+        }, 12);
+        std::mt19937 rng{3};
+        int differ = 0;
+        for (int round = 0; round < 60; ++round) {   // random lines of any kind
+            std::vector<Point> pts;
+            for (int i = 0; i < 3 + round % 5; ++i)
+                pts.push_back({static_cast<float>(rng() % 300), static_cast<float>(rng() % 180)});
+            StrokeStyle s{.width = 2.f + static_cast<float>(rng() % 14),
+                          .join = static_cast<StrokeJoin>(rng() % 3),
+                          .cap = static_cast<StrokeCap>(rng() % 3)};
+            if (round % 2) s.dash = {10.f + static_cast<float>(rng() % 20), 12.f};
+            auto scene = [&](Canvas& c) {
+                if (round % 3 == 0) c.strokePolygon(pts, Color{0, 0, 0, 128}, s);
+                else c.drawPolyline(pts, Color{0, 0, 0, 128}, s);
+            };
+            miune::visualtest::RasterCanvas ref;
+            ref.resize(W, H);
+            ref.beginFrame();
+            ref.fillRect(Rect{0, 0, W, H}, white);
+            scene(ref);
+            frame([&] { scene(cv); });
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const int v = at(buf, w, x, y).r, r = (ref.pixelAt(x, y) >> 16) & 0xFF;
+                    // Half covered at an edge is fine, darker than once is not.
+                    if (v < 125 || std::abs(v - r) > 75) ++differ;
+                }
+            CHECK(opaqueAlpha());
+        }
+        std::printf("  random translucent strokes: %d px differ in 60 scenes\n", differ);
+        CHECK(differ < 120);
+
+        // Far more corners than the first vertex buffer has room for.
+        std::vector<Point> dense;
+        for (int i = 0; i < 40000; ++i)
+            dense.push_back({static_cast<float>(i) * 0.0075f, i % 2 ? 20.f : 60.f});
+        for (int i = 0; i < 3; ++i) {
+            frame([&] {
+                cv.drawPolyline(dense, blue, 1.f);
+                cv.fillRect(Rect{100, 100, 20, 20}, red);   // and what comes after it
+            });
+            CHECK(nearColor(at(buf, w, 290, 40), 30, 30, 200));
+            CHECK(nearColor(at(buf, w, 110, 110), 200, 30, 30));
+            CHECK(opaqueAlpha());
+        }
     }
 
     // ---- edges are smooth, inner edges are invisible ----

@@ -12,6 +12,7 @@
 #include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/mesh.hpp"
+#include "miune/core/stroke.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -144,12 +145,53 @@ public:
                            float pivotY = 0.5f) {
         drawImage(img, dest.rounded(), rotationDegrees, pivotX, pivotY);
     }
-    // A connected polyline (list of at least two points) with square caps.
+    // A connected polyline (list of at least two points): a solid line with
+    // mitered corners, flat at both ends.
     virtual void drawPolyline(const std::vector<Point>& pts, Color c,
                               float width) {
         (void)pts;
         (void)c;
         (void)width;
+    }
+    // The same with dashes, other corners or other ends. Where a line crosses
+    // itself, a translucent color shows only once. A canvas that only
+    // implements the call above gets one for each dash.
+    virtual void drawPolyline(const std::vector<Point>& pts, Color c,
+                              const StrokeStyle& style) {
+        drawRuns(pts, false, c, style);
+    }
+    // The line around a ring of points; the last one connects to the first.
+    virtual void strokePolygon(const std::vector<Point>& pts, Color c,
+                               const StrokeStyle& style) {
+        drawRuns(pts, true, c, style);
+    }
+    // The line around a circle. Dashes start at the right and go clockwise.
+    virtual void strokeCircle(Point center, float radius, Color c, const StrokeStyle& style) {
+        if (!(radius > 0.f)) return;
+        if (style.dash.empty()) {
+            strokeRoundedRect(RectF{center.x - radius, center.y - radius, 2.f * radius,
+                                    2.f * radius},
+                              radius, style.width, c);
+        } else {
+            strokeArc(center, radius, 0.f, 360.f, c, style);
+        }
+    }
+    // A part of it, in degrees: 0 is at the right, 90 at the bottom. It goes
+    // clockwise, or the other way when the sweep is negative.
+    virtual void strokeArc(Point center, float radius, float startDegrees, float sweepDegrees,
+                           Color c, const StrokeStyle& style) {
+        const float scale = transform().scaleFactor();
+        if (!(radius > 0.f) || !(scale > 0.f) || !std::isfinite(scale) ||
+            !std::isfinite(radius) || !std::isfinite(startDegrees) ||
+            !std::isfinite(sweepDegrees) || sweepDegrees == 0.f)
+            return;
+        StrokeStyle smooth = style;
+        smooth.join = StrokeJoin::Miter;   // its corners are too flat to see
+        // Half a DIP is a pixel even at 200 %.
+        const auto pts = detail::arcPoints(center, radius, startDegrees, sweepDegrees,
+                                           0.5f / scale);
+        if (std::abs(sweepDegrees) >= 360.f) strokePolygon(pts, c, smooth);
+        else drawPolyline(pts, c, smooth);
     }
     // Filled circles at the given points.
     virtual void drawPoints(const std::vector<Point>& pts, Color c,
@@ -185,6 +227,18 @@ protected:
 private:
     Affine2D transform_;
     std::vector<Affine2D> outerTransforms_;   // to go back to, oldest first
+
+    void drawRuns(const std::vector<Point>& pts, bool ring, Color c, const StrokeStyle& style) {
+        constexpr float kAll = 1e30f;
+        detail::strokeRuns(pts, ring, style, 0.f, RectF{-kAll, -kAll, 2.f * kAll, 2.f * kAll},
+                           [&](const std::vector<Point>& run, bool closed) {
+                               if (run.size() < 2) return;
+                               if (!closed) return drawPolyline(run, c, style.width);
+                               std::vector<Point> around = run;
+                               around.push_back(run.front());
+                               drawPolyline(around, c, style.width);
+                           });
+    }
 };
 
 } // namespace v1

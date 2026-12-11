@@ -5,6 +5,12 @@
 //   bit 1 (2)  stroke: rounded-rect RING (fill is the solid rounded rect)
 //   bit 2 (4)  ClearType glyph: the atlas holds per-channel (R,G,B) coverage
 //   bit 3 (8)  solid: just the color (polygons and meshes)
+//   bit 4 (16) mask: a piece of a line, which a later draw gives its color
+//
+// A line is made of overlapping pieces, and should show its color only once.
+// Its pieces write 1 - opacity * coverage to the target's alpha, where the
+// blending keeps the smallest; everything here is opaque, so that was 1. Then
+// a quad over all of them blends by that alpha, and sets it to 1 again.
 //
 // The target is multisampled, which antialiases the edges of polygons and
 // rotated images. Shapes compute their own, finer coverage below.
@@ -145,5 +151,6 @@ void main() {
 
     vec4 col = vec4(vColor.rgb * vColor.a, vColor.a) * alpha;
     if (col.a <= 0.0) discard;
+    if ((flags & 16) != 0) col = vec4(1.0 - col.a);
     emit(col, vec3(col.a));
 }

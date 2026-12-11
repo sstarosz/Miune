@@ -211,22 +211,60 @@ void D2DCanvas::drawImage(const Image& img, const RectF& dest,
     rt_->SetTransform(old);
 }
 
-void D2DCanvas::drawPolyline(const std::vector<Point>& pts, Color c, float width) {
-    if (!rt_ || pts.size() < 2) return;
-    auto br = brush(c);
-    if (!br) return;
-    Microsoft::WRL::ComPtr<ID2D1PathGeometry> geo;
-    if (FAILED(d2d_->CreatePathGeometry(geo.GetAddressOf()))) return;
-    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(geo->Open(sink.GetAddressOf()))) return;
-    sink->BeginFigure(D2D1::Point2F(pts[0].x, pts[0].y),
-                      D2D1_FIGURE_BEGIN_HOLLOW);
-    for (std::size_t i = 1; i < pts.size(); ++i) {
-        sink->AddLine(D2D1::Point2F(pts[i].x, pts[i].y));
+ID2D1StrokeStyle* D2DCanvas::strokeStyle(StrokeJoin join, StrokeCap cap) {
+    auto& style = strokeStyles_[static_cast<std::size_t>(join)][static_cast<std::size_t>(cap)];
+    if (!style) {
+        const D2D1_CAP_STYLE end = cap == StrokeCap::Round    ? D2D1_CAP_STYLE_ROUND
+                                   : cap == StrokeCap::Square ? D2D1_CAP_STYLE_SQUARE
+                                                              : D2D1_CAP_STYLE_FLAT;
+        const D2D1_LINE_JOIN corner = join == StrokeJoin::Round   ? D2D1_LINE_JOIN_ROUND
+                                      : join == StrokeJoin::Bevel ? D2D1_LINE_JOIN_BEVEL
+                                                                  : D2D1_LINE_JOIN_MITER_OR_BEVEL;
+        d2d_->CreateStrokeStyle(D2D1::StrokeStyleProperties(end, end, end, corner, kMiterLimit),
+                                nullptr, 0, style.GetAddressOf());
     }
-    sink->EndFigure(D2D1_FIGURE_END_OPEN);
-    sink->Close();
-    rt_->DrawGeometry(geo.Get(), br.Get(), width);
+    return style.Get();
+}
+
+void D2DCanvas::stroke(const std::vector<Point>& pts, bool ring, Color c,
+                       const StrokeStyle& style) {
+    const float scale = transform().scaleFactor();
+    if (!rt_ || !(style.width > 0.f) || !(scale > 0.f) || !std::isfinite(scale)) return;
+    auto br = brush(c);
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> geo;
+    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+    if (!br || FAILED(d2d_->CreatePathGeometry(geo.GetAddressOf())) ||
+        FAILED(geo->Open(sink.GetAddressOf())))
+        return;
+    float dpi = 96.f, dpiY = 96.f;
+    rt_->GetDpi(&dpi, &dpiY);
+    const float pixel = 96.f / dpi / scale;
+    const D2D1_SIZE_F size = rt_->GetSize();
+    const RectF seen = transform().inverse().bounds({0, 0, size.width, size.height});
+    const float reach = style.width * kMiterLimit;
+    bool any = false;
+    // One path for all dashes: where they overlap, the color shows once.
+    detail::strokeRuns(
+        pts, ring, style, pixel,
+        {seen.x - reach, seen.y - reach, seen.w + 2.f * reach, seen.h + 2.f * reach},
+        [&](const std::vector<Point>& run, bool closed) {
+            const auto* p = reinterpret_cast<const D2D1_POINT_2F*>(run.data());
+            if (run.size() == 1) {
+                const float half = style.width / 2.f;
+                if (style.cap == StrokeCap::Round)
+                    rt_->FillEllipse(D2D1::Ellipse(p[0], half, half), br.Get());
+                if (style.cap == StrokeCap::Square)
+                    rt_->FillRectangle({p->x - half, p->y - half, p->x + half, p->y + half},
+                                       br.Get());
+                return;
+            }
+            sink->BeginFigure(p[0], D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddLines(p + 1, static_cast<UINT32>(run.size() - 1));
+            sink->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+            any = true;
+        });
+    if (SUCCEEDED(sink->Close()) && any)
+        rt_->DrawGeometry(geo.Get(), br.Get(), style.width, strokeStyle(style.join, style.cap));
 }
 
 void D2DCanvas::drawPoints(const std::vector<Point>& pts, Color c, float radius) {
