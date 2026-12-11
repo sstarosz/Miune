@@ -286,6 +286,11 @@ void degenerateTransforms() {
         cv.drawText("text", Font{}, Colors::text, 0, 0);
         cv.drawImage(img, Rect{0, 0, 10, 10}, 30.f);
         cv.drawPolyline({{0.f, 0.f}, {10.f, 10.f}}, Colors::text, 1.f);
+        cv.drawPolyline({{0, 0}, {10, 10}, {20, 0}}, Colors::text,
+                        {.width = 2, .dash = {3, 2}, .cap = StrokeCap::Round});
+        cv.drawPolyline({{5, 5}}, Colors::text, {.cap = StrokeCap::Square});
+        cv.strokePolygon({{nan, 0}, {10, inf}}, Colors::text, {});
+        cv.strokeArc({5, 5}, 4, 0, 90, Colors::text, {});
         cv.fillPolygon({{0, 0}, {10, 0}, {0, 10}}, Colors::text);
         cv.drawMesh(mesh, Colors::text);
         cv.popClip();

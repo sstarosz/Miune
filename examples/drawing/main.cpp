@@ -67,14 +67,28 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
     for (float y = std::ceil(seen.y / cell) * cell; y < seen.bottom(); y += cell)
         d.fillRect({seen.x, y - px / 2.f, seen.w, px}, t.border);
 
-    std::vector<Point> curve;
-    for (float x = seen.x; x <= seen.right() + 2.f * px; x += 2.f * px)
-        curve.push_back(Curve(x, d.size(), amplitude));
-    d.drawPolyline(curve, t.primary, 2.f * px);
-
-    // The arrow points along the curve and keeps its size on the screen.
+    // The curve is solid up to the arrow, and dashed where it is yet to fly.
     const float x = position * static_cast<float>(d.width());
     const Point at = Curve(x, d.size(), amplitude);
+    const auto curve = [&](float from, float to) {
+        std::vector<Point> line;
+        for (float cx = from; cx < to; cx += 2.f * px) line.push_back(Curve(cx, d.size(), amplitude));
+        line.push_back(Curve(to, d.size(), amplitude));
+        return line;
+    };
+    const float left = std::min(seen.x, x), right = std::max(seen.right(), x);
+    d.drawPolyline(curve(left, x), t.primary, 2.f * px);
+    d.drawPolyline(curve(x, right), t.primary,
+                   {.width = 2.f * px, .dash = {8.f * px, 5.f * px}});
+
+    // Around the arrow, how far it has come; the rest of the way is dotted.
+    const float done = 360.f * position;
+    d.strokeArc(at, 26.f * px, -90.f, done, t.danger,
+                {.width = 3.f * px, .cap = StrokeCap::Round});
+    d.strokeArc(at, 26.f * px, -90.f + done, 360.f - done, t.danger,
+                {.width = 2.f * px, .dash = {0.f, 6.f * px}, .cap = StrokeCap::Round});
+
+    // The arrow points along the curve and keeps its size on the screen.
     const Point next = Curve(x + 0.5f, d.size(), amplitude);
     const float heading = std::atan2(next.y - at.y, next.x - at.x) * 180.f / 3.14159265f;
     d.pushTransform(Affine2D::translate(at.x, at.y) * Affine2D::rotate(heading) *
@@ -86,7 +100,7 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
 
     const Point label = view.apply(at);
     d.drawText("x = " + std::to_string(static_cast<int>(position * 100.f)) + "%",
-               t.caption, t.textSecondary, label.x + 18.f, label.y - 8.f);
+               t.caption, t.textSecondary, label.x + 34.f, label.y - 8.f);
     d.drawText(std::to_string(static_cast<int>(std::round(100.f / px))) + "%", t.caption,
                t.textSecondary, 8, 6);
 }

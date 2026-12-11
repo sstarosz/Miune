@@ -191,6 +191,15 @@ public:
         }
     }
 
+    // Whether a pixel is covered is decided by its center, and for all dashes
+    // at once, so a translucent color shows once.
+    void drawPolyline(const std::vector<Point>& pts, Color c, const StrokeStyle& s) override {
+        stroke(pts, false, c, s);
+    }
+    void strokePolygon(const std::vector<Point>& pts, Color c, const StrokeStyle& s) override {
+        stroke(pts, true, c, s);
+    }
+
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override {
         ops.push_back("points[" + std::to_string(pts.size()) + "] r" +
                       std::to_string((int)radius) + " #" + hex(c));
@@ -259,6 +268,71 @@ private:
         }
     }
 
+    void stroke(const std::vector<Point>& pts, bool ring, Color c, const StrokeStyle& s) {
+        ops.push_back("stroke[" + std::to_string(pts.size()) + "] w" + num(s.width) + " #" + hex(c));
+        struct Run {
+            std::vector<Point> pts;
+            bool closed;
+        };
+        std::vector<Run> runs;
+        const RectF all{0, 0, width, height};
+        if (transform().determinant() == 0.f) return;
+        RectF seen = transform().inverse().bounds(all);
+        const float room = 4.f * s.width;
+        seen = {seen.x - room, seen.y - room, seen.w + 2.f * room, seen.h + 2.f * room};
+        detail::strokeRuns(pts, ring, s, 1.f / transform().scaleFactor(), seen,
+                           [&](const std::vector<Point>& r, bool closed) {
+                               runs.push_back({r, closed});
+                           });
+        paint(transform().inverse().bounds(all), transform(), [&](Point p) -> const Color* {
+            for (const Run& r : runs)
+                if (onStroke(p, r.pts, r.closed, s)) return &c;
+            return nullptr;
+        });
+    }
+
+    static bool onStroke(Point p, const std::vector<Point>& r, bool closed, const StrokeStyle& s) {
+        const float half = s.width / 2.f;
+        const std::size_t n = r.size(), segments = closed ? n : n - 1;
+        const auto reached = [&](Point o) { return std::hypot(p.x - o.x, p.y - o.y) <= half; };
+        if (n == 1)
+            return s.cap == StrokeCap::Round    ? reached(r[0])
+                   : s.cap == StrokeCap::Square ? std::abs(p.x - r[0].x) <= half &&
+                                                      std::abs(p.y - r[0].y) <= half
+                                                : false;
+        if (!closed && s.cap == StrokeCap::Round && (reached(r.front()) || reached(r.back()))) return true;
+        const auto direction = [&](std::size_t i) {
+            const Point a = r[i], b = r[(i + 1) % n];
+            const float length = std::hypot(b.x - a.x, b.y - a.y);
+            return Point{(b.x - a.x) / length, (b.y - a.y) / length};
+        };
+        for (std::size_t i = 0; i < segments; ++i) {
+            const Point a = r[i], b = r[(i + 1) % n], u = direction(i);
+            const float x = (p.x - a.x) * u.x + (p.y - a.y) * u.y;
+            const float y = (p.y - a.y) * u.x - (p.x - a.x) * u.y;
+            const float end = s.cap == StrokeCap::Square && !closed ? half : 0.f;
+            const float from = i == 0 ? -end : 0.f, to = i + 1 == segments ? end : 0.f;
+            if (std::abs(y) <= half && x >= from && x <= std::hypot(b.x - a.x, b.y - a.y) + to)
+                return true;
+            if (i == 0 && !closed) continue;
+            // The corner at a.
+            if (s.join == StrokeJoin::Round && reached(a)) return true;
+            const Point w = direction((i + segments - 1) % segments);
+            const float side = w.x * u.y - w.y * u.x > 0.f ? -1.f : 1.f;
+            const Point n1{-w.y * side, w.x * side}, n2{-u.y * side, u.x * side};
+            const float cosHalf = std::sqrt(std::max(0.f, (1.f + w.x * u.x + w.y * u.y) / 2.f));
+            if (cosHalf < 1e-3f) continue;
+            const float tip = half / cosHalf;
+            const Point up{(n1.x + n2.x) / (2.f * cosHalf), (n1.y + n2.y) / (2.f * cosHalf)};
+            std::vector<Point> piece = {a, {a.x + n1.x * half, a.y + n1.y * half}};
+            if (s.join == StrokeJoin::Miter && 1.f / cosHalf <= kMiterLimit)
+                piece.push_back({a.x + up.x * tip, a.y + up.y * tip});
+            piece.push_back({a.x + n2.x * half, a.y + n2.y * half});
+            if (winding(p, piece) != 0) return true;
+        }
+        return false;
+    }
+
     // How many times the ring goes around p.
     static int winding(Point p, const std::vector<Point>& ring) {
         int n = 0;
@@ -284,8 +358,11 @@ private:
     static bool insideRounded(Point p, const RectF& r, float rad) {
         if (!r.contains(p)) return false;
         if (rad <= 0.f) return true;
-        const float dx = p.x - std::clamp(p.x, r.x + rad, r.right() - rad);
-        const float dy = p.y - std::clamp(p.y, r.y + rad, r.bottom() - rad);
+        // The inside of a ring may be too small for the radius of the outside.
+        rad = std::min({rad, r.w / 2.f, r.h / 2.f});
+        // Not std::clamp: rounding may put the two limits in the wrong order.
+        const float dx = p.x - std::max(r.x + rad, std::min(p.x, r.right() - rad));
+        const float dy = p.y - std::max(r.y + rad, std::min(p.y, r.bottom() - rad));
         return dx * dx + dy * dy <= rad * rad;
     }
 

@@ -95,6 +95,7 @@ struct RecordingCanvas : Canvas {
     void drawPolyline(const std::vector<Point>& pts, Color, float) override {
         ops.push_back("line" + str(pts));
     }
+    using Canvas::drawPolyline;
     void drawPoints(const std::vector<Point>& pts, Color, float) override {
         ops.push_back("points" + str(pts));
     }
@@ -267,6 +268,28 @@ static void test_polygon_and_mesh() {
                            "transform 1 0 0 1 0 0", "transform 2 0 0 2 10 20",
                            "mesh 0,0 4,0 0,4", "transform 1 0 0 1 0 0", "unclip"}));
     std::printf("ok: DrawScope polygons and meshes\n");
+}
+
+static void test_strokes() {
+    Scene s(elementRoot([]() -> Element {
+        return Column(
+            Modifier{}.padding(10, 20),
+            DrawArea(Modifier{}.size(100, 50), [](DrawScope& d) {
+                d.drawPolyline({{0, 0}, {10, 0}}, Colors::text, {.width = 2, .dash = {4, 4}});
+                d.strokePolygon({{0, 0}, {5, 0}, {0, 5}}, Colors::text);
+                d.strokeCircle({20, 20}, 10, Colors::text, {.width = 3});
+                d.pushTransform(Affine2D::translate(1.f, 2.f));
+                d.drawPolyline({{0, 0}, {10, 0}}, Colors::text, {.dash = {20, 4}});
+                d.popTransform();
+                d.strokeArc({0, 0}, 0.1f, 0, 1, Colors::text);
+            }));
+    }));
+    CHECK(s.frame());
+    CHECK((s.cv.ops == Ops{"clip 10,20 100x50", "line 10,20 14,20", "line 18,20 20,20",
+                           "line 10,20 15,20 10,25 10,20", "stroke 20,30 20x20",
+                           "transform 1 0 0 1 11 22", "line 0,0 10,0",
+                           "transform 1 0 0 1 0 0", "line 10,20 10,20", "unclip"}));
+    std::printf("ok: DrawScope strokes\n");
 }
 
 // Transforms left pushed, also by a throw, do not reach the next element.
@@ -445,6 +468,7 @@ int main() {
     test_transform();
     test_open_transforms();
     test_polygon_and_mesh();
+    test_strokes();
     test_state_read_in_on_draw();
     test_values_captured_by_composable();
     test_theme_in_on_draw();

@@ -26,6 +26,10 @@ While the version is 0.x, a minor release may break the API.
   `drawMesh(mesh, color)` on `Canvas` and `DrawScope`. A `Mesh` is built once,
   from rings with holes and islands or from triangles, and the GPU keeps it
   between frames.
+- **Strokes:** `drawPolyline` takes a `StrokeStyle` with width, dashes, joins and
+  caps. `strokePolygon`, `strokeCircle` and `strokeArc` draw closed lines,
+  circles and arcs with it. A custom `Canvas` that only has the plain
+  `drawPolyline` keeps working and draws them solid, or one dash at a time.
 - **Data from other threads:** `SharedState<T>` can be written on any thread and
   wakes the window, which shows the newest value once per frame. `App::post(fn)`
   runs a function on the UI thread. A custom host calls `Composer::runPosted()`
@@ -46,6 +50,8 @@ While the version is 0.x, a minor release may break the API.
 - The Vulkan canvas antialiases the edges of shapes like Direct2D, and draws
   strokes exactly centered on the edge. Rotated images have smooth edges too.
 - The Vulkan canvas renders with 4x multisampling, which takes more GPU memory.
+- `drawPolyline` cuts off a corner whose point would be longer than 4 line
+  widths, where Direct2D drew a spike. Corners are pointed on Vulkan too.
 
 ### Fixed
 
@@ -55,6 +61,8 @@ While the version is 0.x, a minor release may break the API.
   pressed.
 - At a fractional display scale, a widget that shrank could leave a thin line
   behind.
+- Vulkan: a translucent polyline was darker at its corners, and a frame with
+  very many shapes was not drawn at all.
 - Vulkan: text disappeared for good once the glyph atlas was full, and when it
   was larger than about 200 pixels. Enlarged images faded out at their edges,
   and a clip let one more row and column of pixels through.

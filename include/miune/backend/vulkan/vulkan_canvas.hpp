@@ -81,12 +81,22 @@ public:
     }
     void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
-    void drawPolyline(const std::vector<Point>& pts, Color c, float width) override;
+    void drawPolyline(const std::vector<Point>& pts, Color c, float width) override {
+        stroke(pts, false, c, {.width = width});
+    }
+    void drawPolyline(const std::vector<Point>& pts, Color c, const StrokeStyle& s) override {
+        stroke(pts, false, c, s);
+    }
+    void strokePolygon(const std::vector<Point>& pts, Color c, const StrokeStyle& s) override {
+        stroke(pts, true, c, s);
+    }
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override;
     void fillPolygon(const std::vector<Point>& pts, Color c) override;
     void drawMesh(const Mesh& mesh, Color c) override;
 
 private:
+    void stroke(const std::vector<Point>& pts, bool ring, Color c, const StrokeStyle& style);
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
