@@ -12,7 +12,24 @@ While the version is 0.x, a minor release may break the API.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.
-- `miune_drawing_demo`, an example plot drawn with `DrawArea`.
+- **Pointer input:** `Modifier::onPointer(handler)` with press, release,
+  drag, move, leave, wheel and cancel events for the left, right and middle
+  button, in the element's coordinates and with the held modifier keys.
+- `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be
+  dragged and zoomed.
+
+### Changed
+
+- `Composer::handleMouseDown` / `handleMouseUp` take the button, and all mouse
+  handlers the modifier keys, as optional arguments. The new
+  `Composer::handleMouseCancel` ends a press whose release will not arrive.
+
+### Fixed
+
+- Content scrolled out of a `ScrollColumn`, `ScrollRow` or `LazyColumn` took the
+  clicks of the widgets above or below the viewport.
+- A button held while the window lost the mouse (Alt+Tab, a dialog) stayed
+  pressed.
 
 ## [0.1.0] - 2026-12-10
 

@@ -25,6 +25,13 @@ struct Rect {
     int right() const { return x + w; }
     int bottom() const { return y + h; }
 
+    // The common part of both; empty (w or h 0) when they do not overlap.
+    Rect intersected(const Rect& o) const {
+        const int x0 = std::max(x, o.x), y0 = std::max(y, o.y);
+        return {x0, y0, std::max(0, std::min(right(), o.right()) - x0),
+                std::max(0, std::min(bottom(), o.bottom()) - y0)};
+    }
+
     // Smallest rect covering both (empty rects are identity).
     Rect merged(const Rect& o) const {
         if (w <= 0 || h <= 0) return o;

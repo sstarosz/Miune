@@ -1,9 +1,12 @@
 // Miune — custom drawing with DrawArea.
 //
-// A plot that fills the window: grid, curve and a moving dot are drawn by
-// DrawPlot through a DrawScope. The slider and the animation only write
-// states; reading them in onDraw is what makes the plot repaint.
+// DrawPlot draws a grid, a curve and a dot moving along it through a DrawScope.
+// The dot can be dragged, the wheel changes the amplitude, a right click starts
+// the animation again: onPointer gets positions in the coordinates DrawPlot
+// draws in. Input, slider and animation only write states; reading them in
+// onDraw is what makes the plot repaint.
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -19,7 +22,8 @@ static float Wave(float x) {
     return std::sin(x * 12.f) * std::cos(x * 3.f);
 }
 
-static void DrawPlot(DrawScope& d, float amplitude, float position) {
+// hover: where the mouse is over the plot (0..1), negative when it is not.
+static void DrawPlot(DrawScope& d, float amplitude, float position, float hover) {
     const Theme t = currentTheme();
     const float w = static_cast<float>(d.width());
     const float h = static_cast<float>(d.height());
@@ -32,6 +36,8 @@ static void DrawPlot(DrawScope& d, float amplitude, float position) {
         d.fillRect({d.width() * i / kCells, 0, 1, d.height()}, t.border);
         d.fillRect({0, d.height() * i / kCells, d.width(), 1}, t.border);
     }
+
+    if (hover >= 0.f) d.fillRect({static_cast<int>(hover * w), 0, 1, d.height()}, t.danger);
 
     std::vector<Point> curve;
     for (int x = 0; x <= d.width(); x += 2) curve.push_back(at(static_cast<float>(x) / w));
@@ -46,16 +52,53 @@ static void DrawPlot(DrawScope& d, float amplitude, float position) {
 
 static Element Plot(State<float> amplitude) {
     auto position = rememberState(0.f);
-    LaunchedEffect(0, [position]() mutable -> Effect {
+    auto hover = rememberState(-1.f);
+    auto playing = rememberState(true);
+    LaunchedEffect(playing, [position, playing]() mutable -> Effect {
+        if (!playing) co_return;
+        long long last = co_await withFrameMillis();
         while (true) {
-            const long long ms = co_await withFrameMillis();
-            position = static_cast<float>(ms % 8000) / 8000.f;
+            const long long now = co_await withFrameMillis();
+            const float p = position + static_cast<float>(now - last) / 8000.f;
+            position = p > 1.f ? 0.f : p;
+            last = now;
         }
     });
+
+    auto onPointer = [amplitude, position, hover, playing](const PointerEvent& e) mutable {
+        const float x = std::clamp(e.x / static_cast<float>(e.size.w), 0.f, 1.f);
+        const bool left = e.button == PointerButton::Left;
+        switch (e.type) {
+            case PointerEventType::Press:
+                if (e.button == PointerButton::Right) playing = true;
+                [[fallthrough]];
+            case PointerEventType::Drag:
+                if (left) {
+                    playing = false;
+                    position = x;
+                    hover = -1.f;
+                }
+                break;
+            case PointerEventType::Move:
+                hover = x;
+                break;
+            case PointerEventType::Leave:
+                hover = -1.f;
+                break;
+            case PointerEventType::Wheel:
+                amplitude = std::clamp(amplitude + e.wheel * 0.05f, 0.f, 1.f);
+                break;
+            default:
+                break;
+        }
+    };
     return DrawArea(
         Modifier{}.fillMaxWidth().height(380)
-                  .background(currentTheme().surface).border(currentTheme().border),
-        [amplitude, position](DrawScope& d) { DrawPlot(d, amplitude, position); });
+                  .background(currentTheme().surface).border(currentTheme().border)
+                  .onPointer(onPointer),
+        [amplitude, position, hover](DrawScope& d) {
+            DrawPlot(d, amplitude, position, hover);
+        });
 }
 
 static Element Screen(State<bool> dark) {
@@ -71,7 +114,8 @@ static Element Screen(State<bool> dark) {
         Spacer(Modifier{}.size(0, 16)),
         Composable(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
-        Text("Amplitude", currentTheme().label),
+        Text("Amplitude — drag the dot, turn the wheel, right click to play",
+             currentTheme().label),
         Spacer(Modifier{}.size(0, 8)),
         Slider(amplitude, Modifier{}.fillMaxWidth()));
 }

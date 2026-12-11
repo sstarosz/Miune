@@ -1,6 +1,6 @@
 // Miune: tests for the Win32 host loop. Opens a real window and drives it with
-// posted messages only: no timer is configured and no mouse input is sent,
-// because either one would hide a missing repaint request.
+// posted messages only: no timer is configured, and the first windows get no
+// mouse input, because either one would hide a missing repaint request.
 
 #include <atomic>
 #include <chrono>
@@ -91,7 +91,8 @@ void drive(HWND hwnd) {
 
     PostMessageW(hwnd, WM_KEYDOWN, VK_TAB, 0);
     PostMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
-    report(waitFor([] { return g_shown == 1; }), "a key press repaints the window");
+    // (At least: the window has the focus, so a key held by the user counts too.)
+    report(waitFor([] { return g_shown >= 1; }), "a key press repaints the window");
 
     PostMessageW(hwnd, WM_KEYDOWN, VK_RETURN, 0);
     report(waitFor([] { return g_delays >= 5; }), "delay() runs without a fixed timer");
@@ -119,10 +120,73 @@ int runApp(bool full) {
     return code;
 }
 
+// Mouse messages reach onPointer: every button, drags, and a lost capture.
+std::atomic<int> g_presses{0}, g_rightDrags{0}, g_releases{0}, g_cancels{0};
+std::atomic<int> g_drawn{-1};   // the drag distance last painted
+
+Element PointerScreen() {
+    auto drag = rememberState(0);
+    auto from = rememberState(0);
+    return DrawArea(
+        Modifier{}.fillMaxWidth().fillMaxHeight().onPointer(
+            [drag, from](const PointerEvent& e) mutable {
+                const int x = static_cast<int>(e.x);
+                if (e.type == PointerEventType::Press) {
+                    from = x;
+                    ++g_presses;
+                }
+                if (e.type == PointerEventType::Drag && e.button == PointerButton::Right)
+                    ++g_rightDrags;
+                // Measured at the release: the real mouse may add moves.
+                if (e.type == PointerEventType::Release) {
+                    drag = x - from;
+                    ++g_releases;
+                }
+                if (e.type == PointerEventType::Cancel) ++g_cancels;
+            }),
+        [drag](DrawScope&) { g_drawn = drag; });
+}
+
+void pointerTests() {
+    App app(Modifier{}.title("Miune pointer test").size(320, 260), PointerScreen);
+    std::thread driver([&app] {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (waitFor([] { return g_drawn == 0; })) {
+            const HWND hwnd = app.hwnd();
+            const int dpi = static_cast<int>(GetDpiForWindow(hwnd));
+            const auto post = [&](UINT msg, int x, int y) {
+                PostMessageW(hwnd, msg, 0,
+                             MAKELPARAM(MulDiv(x, dpi, 96), MulDiv(y, dpi, 96)));
+            };
+            post(WM_RBUTTONDOWN, 50, 50);
+            post(WM_MOUSEMOVE, 90, 50);
+            post(WM_RBUTTONUP, 90, 50);
+            report(waitFor([] { return g_releases == 1 && g_drawn == 40; }) &&
+                       g_presses == 1 && g_rightDrags >= 1,
+                   "a right-button drag arrives in DIPs and repaints");
+            post(WM_LBUTTONDOWN, 50, 50);
+            report(waitFor([] { return g_presses == 2; }), "a left press arrives");
+            SendMessageW(hwnd, WM_CANCELMODE, 0, 0);   // what a dialog does
+            report(waitFor([] { return g_cancels == 1; }),
+                   "losing the mouse capture cancels the press");
+            post(WM_MBUTTONDOWN, 50, 50);
+            post(WM_MBUTTONUP, 50, 50);
+            report(waitFor([] { return g_releases == 2; }) && g_cancels == 1,
+                   "releasing the last button is not a cancel");
+        } else {
+            report(false, "the pointer window paints its first frame");
+        }
+        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+    });
+    app.run();
+    driver.join();
+}
+
 int main() {
     report(runApp(true) == 0, "closing the window exits with code 0");
     const int before = g_failed;
     const int code = runApp(false);   // reports if it never paints
     report(code == 0 && g_failed == before, "a second App runs in the same process");
+    pointerTests();
     return g_failed == 0 ? 0 : 1;
 }

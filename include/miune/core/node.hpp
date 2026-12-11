@@ -160,6 +160,13 @@ public:
     // The drag ended (button released, or the node was destroyed mid-drag).
     virtual void scrollbarDragEnd() {}
 
+    // The bounds inside the padding.
+    Rect innerBounds() const {
+        return {bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
+                bounds.w - mod.padLeft() - mod.padRight(),
+                bounds.h - mod.padTop() - mod.padBottom()};
+    }
+
     NodeKind kind = NodeKind::Box;
     Modifier mod;
     std::string key;

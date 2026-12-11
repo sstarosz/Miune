@@ -431,9 +431,7 @@ struct DrawAreaNode : Node {
     }
 
     void draw(Canvas& cv) override {
-        const Rect area{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
-                        bounds.w - mod.padLeft() - mod.padRight(),
-                        bounds.h - mod.padTop() - mod.padBottom()};
+        const Rect area = innerBounds();
         if (!onDraw || !composer || area.w <= 0 || area.h <= 0) return;
         try {
             composer->trackReads(ownerGroupId, [&] {

@@ -43,7 +43,7 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
+  `clickable`, `onPointer`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
@@ -230,8 +230,8 @@ defaults. The demo shows a live dark-mode switch.
 ## Error handling
 
 User code that throws — inside a `LaunchedEffect` body, a composable body, or
-a `clickable(...)` handler — is caught by the engine instead of crashing the
-app. The error is reported through `AppConfig::onError` (or
+a `clickable(...)` or `onPointer(...)` handler — is caught by the engine instead
+of crashing the app. The error is reported through `AppConfig::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
 throwing composable leaves the last committed tree on screen and is retried on
 the next frame; a throwing effect is cancelled and never resumed; a throwing
@@ -367,6 +367,36 @@ static Element LevelMeter(State<float> level) {
 - A throwing `onDraw` is reported through `onError` and skipped.
 
 Demo: `miune_drawing_demo` (`examples/drawing`).
+
+## Pointer input
+
+`Modifier::onPointer(f)` gives an element the mouse itself: positions, all
+buttons, drags and the wheel. It works on any element; on a `DrawArea` the
+positions are in the coordinates `onDraw` draws in.
+
+```cpp
+static Element Canvas2D(State<float> panX, State<float> zoom) {
+    return DrawArea(
+        Modifier{}.fillMaxWidth().height(300).onPointer(
+            [panX, zoom](const PointerEvent& e) mutable {
+                if (e.type == PointerEventType::Drag) panX = panX + e.dx;
+                if (e.type == PointerEventType::Wheel) zoom = zoom * std::pow(1.1f, e.wheel);
+            }),
+        [panX, zoom](DrawScope& d) { /* ... */ });
+}
+```
+
+- **Events:** `Press`, `Release`, `Drag` (moved with a button held), `Move`
+  (moved without one), `Leave`, `Wheel`, and `Cancel` when the window loses the
+  mouse during a press. Each has the position `x`, `y`, the element's `size`
+  and the held modifier keys `mods` (`Key::ModShift`, `ModCtrl`, `ModAlt`).
+- **Capture:** after a `Press` the element gets all events until every button
+  is released, also outside of its bounds.
+- **What is on top wins:** a button over the element keeps its own clicks.
+- **Declining:** a handler that returns `false` from a `Press` or `Wheel` passes
+  it on to what is beneath, or to the enclosing scroll container. A handler
+  that returns nothing takes every event.
+- Handlers repaint by writing a `State`.
 
 ## Classic API (legacy)
 
