@@ -1,0 +1,309 @@
+// Miune — headless tests for LinePlot: axis ranges, ticks, the rolling window,
+// gaps, and what it draws.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "miune/core/canvas.hpp"
+#include "miune/core/composer.hpp"
+#include "miune/core/element.hpp"
+#include "miune/core/plot.hpp"
+#include "miune/core/state.hpp"
+
+using namespace miune;
+
+namespace {
+
+struct Runner {
+    int passed = 0;
+    int failed = 0;
+    void check(bool ok, const char* expr, const char* file, int line) {
+        if (ok) {
+            ++passed;
+        } else {
+            ++failed;
+            std::printf("  FAIL %s:%d  %s\n", file, line, expr);
+        }
+    }
+};
+static Runner g_runner;
+#define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
+
+const double kNaN = std::numeric_limits<double>::quiet_NaN();
+const double kInf = std::numeric_limits<double>::infinity();
+
+bool near(double a, double b) { return std::abs(a - b) < 0.01; }
+
+struct RecordingCanvas : Canvas {
+    struct Line { std::vector<Point> pts; Color color; float width; };
+    struct Label { std::string text; int x, y; };
+    std::vector<Line> lines;
+    std::vector<Label> texts;
+    std::vector<Point> points;
+    bool sane = true;   // only finite coordinates, of a reasonable size
+
+    void see(const std::vector<Point>& pts) {
+        for (const Point& p : pts)
+            sane = sane && std::abs(p.x) < 2e4f && std::abs(p.y) < 2e4f;
+    }
+    void beginFrame() override {}
+    void endFrame() override {}
+    Size measureText(std::string_view text, const Font&) override {
+        return Size{static_cast<int>(text.size()) * 7, 14};
+    }
+    void pushClip(const Rect&) override {}
+    void popClip() override {}
+    void fillRect(const Rect& r, Color) override {
+        see({{static_cast<float>(r.x), static_cast<float>(r.y)},
+             {static_cast<float>(r.w), static_cast<float>(r.h)}});
+    }
+    void fillRoundedRect(const Rect&, float, Color) override {}
+    void strokeRoundedRect(const Rect&, float, float, Color) override {}
+    void drawText(std::string_view t, const Font&, Color, int x, int y) override {
+        texts.push_back({std::string(t), x, y});
+    }
+    void drawPolyline(const std::vector<Point>& pts, Color c, float w) override {
+        see(pts);
+        lines.push_back({pts, c, w});
+    }
+    void drawPoints(const std::vector<Point>& pts, Color, float) override {
+        see(pts);
+        points.insert(points.end(), pts.begin(), pts.end());
+    }
+
+    // The labels of the axes, as " a b c": those in a row below the plot, or
+    // above each other beside it.
+    std::string axis(bool x) const {
+        std::string s;
+        int bottom = 0;
+        for (const Label& l : texts) bottom = std::max(bottom, l.y);
+        for (const Label& l : texts)
+            if ((l.y == bottom) == x) s += " " + l.text;
+        return s;
+    }
+};
+
+// Draws one plot of w x h.
+RecordingCanvas draw(std::vector<PlotSeries> series, PlotOptions options = {}, int w = 400,
+                     int h = 200) {
+    RecordingCanvas cv;
+    std::string error;
+    Composer comp(elementRoot([&]() -> Element {
+        return LinePlot(series, Modifier{}.size(w, h), options);
+    }));
+    comp.setErrorHandler([&error](const std::string& e) { error = e; });
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(w, h);
+    comp.update();
+    comp.draw(cv);
+    CHECK(error.empty());
+    CHECK(cv.sane);
+    return cv;
+}
+
+PlotSeries ramp(double from, double to, double step = 1.0) {
+    PlotSeries s;
+    for (double x = from; x <= to; x += step) s.points.push_back({x, x});
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+
+void test_steps_and_labels() {
+    using namespace detail;
+    CHECK(near(niceStep(1.0), 1) && near(niceStep(1.1), 2) && near(niceStep(3), 5));
+    CHECK(near(niceStep(51), 100) && std::abs(niceStep(0.0011) - 0.002) < 1e-9);
+    auto labels = [](PlotRange r, double step) {
+        std::string s;
+        for (const PlotTick& t : plotTicks(r, step)) s += " " + t.label;
+        return s;
+    };
+    CHECK(labels({0, 10}, 5) == " 0 5 10");
+    CHECK(labels({-0.31, 0.2}, 0.1) == " -0.3 -0.2 -0.1 0.0 0.1 0.2");   // no -0.0
+    CHECK(labels({0, 0.05}, 0.02) == " 0.00 0.02 0.04");
+    CHECK(labels({1'700'000'001, 1'700'000'011}, 5) == " 1700000005 1700000010");
+    std::printf("ok: steps and labels\n");
+}
+
+void test_autoscale() {
+    const RecordingCanvas cv = draw({ramp(3, 96)});
+    CHECK(cv.axis(false) == " 0 20 40 60 80 100");   // out to whole steps
+    CHECK(cv.axis(true).starts_with(" 20 40 60 80"));   // x only to the data
+    CHECK(cv.lines.size() == 1);
+    const std::vector<Point>& line = cv.lines[0].pts;
+    CHECK(line.front().x < 40.f && line.back().x > 380.f);
+    CHECK(line.front().y > line.back().y);   // up is up
+    std::printf("ok: the axes follow the data\n");
+}
+
+void test_fixed_ends() {
+    PlotSeries s{.points = {{0, 0}, {1, 1e9}, {2, -1e99}, {3, 5}}};
+    CHECK(draw({s}, {.minY = -35, .maxY = 35}).axis(false) == " -30 -20 -10 0 10 20 30");
+    CHECK(draw({ramp(3, 96)}, {.minY = -20}).axis(false).starts_with(" -20 0 20"));
+    draw({s}, {.minY = 10, .maxY = -10});   // makes no sense: anything but a crash
+    draw({s}, {.minY = kNaN, .maxY = kInf});
+    CHECK(draw({ramp(0, 5)}, {.minY = 100}).axis(false).starts_with(" 100"));
+    std::printf("ok: fixed ends of the y axis\n");
+}
+
+void test_window() {
+    // Not full yet: fills up from the left.
+    RecordingCanvas cv = draw({ramp(0, 10)}, {.window = 20});
+    CHECK(near(detail::plotRangeX({ramp(0, 10)}, 20).hi, 20));
+    CHECK(cv.lines.size() == 1 && cv.lines[0].pts.back().x < 250.f);
+    // Full: the newest 20. Only what is in view sets the y axis, and the line
+    // comes in from the left edge, between two points.
+    const std::vector<PlotSeries> series{ramp(0.5, 100.5)};
+    const detail::PlotRange r = detail::plotRangeX(series, 20.25);
+    CHECK(near(r.lo, 80.25) && near(r.hi, 100.5));
+    const auto pieces = detail::plotPieces(series[0].points, r.lo);
+    CHECK(pieces.size() == 1 && near(pieces[0][0].x, 80.25) && near(pieces[0][0].y, 80.25));
+    CHECK(near(pieces[0][1].x, 80.5));
+    cv = draw(series, {.window = 20.25});
+    CHECK(cv.axis(false).starts_with(" 80 "));
+    // Time goes on while a series has no value.
+    CHECK(near(detail::plotRangeX({{.points = {{0, 1}, {50, kNaN}}}}, 20).hi, 50));
+    // A clock that counts seconds since 1970 is still exact.
+    PlotSeries clock;
+    for (int i = 0; i < 100; ++i) clock.points.push_back({1.7e9 + i * 0.01, i % 2 * 1.0});
+    cv = draw({clock}, {.window = 0.5});
+    CHECK(cv.lines.size() == 1 && cv.lines[0].pts.size() >= 50);
+    std::printf("ok: rolling window\n");
+}
+
+void test_keep_last() {
+    PlotSeries s = ramp(0, 100);
+    s.keepLast(10);
+    CHECK(s.points.size() == 12 && s.points.front().x == 89);   // one older point
+    s.keepLast(10);
+    CHECK(s.points.size() == 12);
+    s.points.push_back({kNaN, kNaN});
+    s.keepLast(5);
+    CHECK(s.points.size() == 8 && s.points.front().x == 94);
+    s.keepLast(1000);
+    CHECK(s.points.size() == 8);
+    PlotSeries none;
+    none.keepLast(1);
+    none.points = {{kNaN, 0}};
+    none.keepLast(1);
+    CHECK(none.points.size() == 1);
+    std::printf("ok: keepLast\n");
+}
+
+void test_gaps() {
+    PlotSeries s{.points = {{0, 1}, {1, 2}, {2, kNaN}, {3, 3}, {4, kInf}, {5, 1}, {6, 2}}};
+    const RecordingCanvas cv = draw({s});
+    CHECK(cv.lines.size() == 2);
+    CHECK(cv.points.size() == 1);   // (3, 3) has no neighbors
+    std::printf("ok: gaps\n");
+}
+
+void test_odd_data() {
+    draw({});
+    draw({PlotSeries{}});
+    draw({PlotSeries{}}, {.window = 10});
+    CHECK(draw({{.points = {{5, 7}}}}).points.size() == 1);
+    CHECK(draw({{.points = {{0, 5}, {1, 5}}}}).lines.size() == 1);   // flat
+    draw({{.points = {{0, 0}, {1, 0}}}});
+    draw({{.points = {{0, 1e9}, {1, 1e9 + 1e-7}}}});
+    draw({{.points = {{-1e99, -1e99}, {1e99, 1e99}, {kInf, 0}, {0, -kInf}}}});
+    draw({{.points = {{0, 1e-99}, {1e-99, 3e-320}}}});
+    draw({{.points = {{5, 1}, {1, 2}, {9, 3}, {2, 4}}}}, {.window = 4});   // not by x
+    draw({ramp(0, 10)}, {.window = -1});
+    draw({ramp(0, 10)}, {.window = kNaN});
+    for (int w : {1, 10, 30, 60})
+        for (int h : {1, 10, 40, 60}) draw({{.label = "label", .points = {{0, 0}, {1, 1}}}}, {}, w, h);
+    std::printf("ok: odd data and small sizes\n");
+}
+
+// Many points cost no more than the plot is wide, but no peak gets lost.
+void test_many_points() {
+    PlotSeries s;
+    for (int i = 0; i < 200000; ++i) s.points.push_back({i * 1.0, std::sin(i * 0.01)});
+    s.points[123456].y = 50;
+    const RecordingCanvas cv = draw({s});
+    CHECK(cv.lines.size() == 1);
+    const std::vector<Point>& line = cv.lines[0].pts;
+    CHECK(line.size() > 400 && line.size() <= 4 * 2 * 400);
+    const float peak = std::min_element(line.begin(), line.end(), [](Point a, Point b) {
+        return a.y < b.y;
+    })->y;
+    CHECK(peak < 12.f);   // at the top, where 50 is
+    CHECK(std::is_sorted(line.begin(), line.end(), [](Point a, Point b) { return a.x < b.x; }));
+    std::printf("ok: many points\n");
+}
+
+void test_labels_fit() {
+    for (int w : {120, 200, 333, 800})
+        for (double to : {7.0, 1234.0, 5e6}) {
+            const RecordingCanvas cv = draw({{.points = {{0, 0}, {to, 1}}}}, {}, w, 150);
+            int bottom = 0, end = -1;
+            for (const auto& l : cv.texts) bottom = std::max(bottom, l.y);
+            for (const auto& l : cv.texts) {
+                const int right = l.x + static_cast<int>(l.text.size()) * 7;
+                CHECK(l.x >= 0 && right <= w && l.y >= 0 && l.y + 14 <= 150);
+                if (l.y != bottom) continue;
+                CHECK(l.x > end);   // does not touch the one before
+                end = right;
+            }
+        }
+    std::printf("ok: labels neither overlap nor stick out\n");
+}
+
+void test_legend_and_colors() {
+    std::vector<PlotSeries> series(8, ramp(0, 5));
+    series[0].label = "Heading";
+    series[2].color = Colors::black;
+    series[2].width = 5.f;
+    const RecordingCanvas cv = draw(series);
+    CHECK(!cv.texts.empty() && cv.texts[0].text == "Heading");
+    CHECK(cv.lines.size() == 8);
+    CHECK(cv.lines[0].color == Theme::Light().primary);
+    CHECK(cv.lines[2].color == Colors::black && cv.lines[2].width == 5.f);
+    for (int i = 0; i < 6; ++i) CHECK(cv.lines[i].color != cv.lines[i + 1].color);
+    CHECK(cv.lines[7].color == Theme::Light().textSecondary);
+    CHECK(detail::plotColor(series[1], 1, Theme::Dark()) != cv.lines[1].color);
+    std::printf("ok: legend and colors\n");
+}
+
+void test_follows_state() {
+    State<PlotSeries> data = mutableStateOf(ramp(0, 10));
+    RecordingCanvas cv;
+    Composer comp([data](ComposeScope& s) {   // the classic API, for once
+        LinePlot(s, {data.get()}, Modifier{}.size(300, 150));
+    });
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(300, 150);
+    CHECK(comp.update());
+    comp.draw(cv);
+    CHECK(cv.axis(false).ends_with(" 10"));
+    cv.texts.clear();
+    data = ramp(0, 100);
+    CHECK(comp.update());
+    comp.draw(cv);
+    CHECK(cv.axis(false).ends_with(" 100"));
+    CHECK(!comp.update());
+    std::printf("ok: a State repaints the plot\n");
+}
+
+} // namespace
+
+int main() {
+    test_steps_and_labels();
+    test_autoscale();
+    test_fixed_ends();
+    test_window();
+    test_keep_last();
+    test_gaps();
+    test_odd_data();
+    test_many_points();
+    test_labels_fit();
+    test_legend_and_colors();
+    test_follows_state();
+    std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
+    return g_runner.failed == 0 ? 0 : 1;
+}

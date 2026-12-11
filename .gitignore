@@ -29,3 +29,6 @@ after.png
 *.log
 
 vcpkg_installed/
+
+#Temporary files
+scratch/

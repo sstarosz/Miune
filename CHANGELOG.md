@@ -34,6 +34,11 @@ While the version is 0.x, a minor release may break the API.
   wakes the window, which shows the newest value once per frame. `App::post(fn)`
   runs a function on the UI thread. A custom host calls `Composer::runPosted()`
   when the `Composer::setPostWake()` callback asks for it.
+- **Line plots:** `LinePlot(series, Modifier, options)` draws one or more lines
+  with labeled axes, a grid and a legend. The y axis follows the visible data or
+  has fixed ends, and `PlotOptions::window` shows only the newest part of the
+  data and rolls along. `PlotSeries::keepLast(span)` drops points that are too
+  old to be seen.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.

@@ -1,0 +1,370 @@
+// Miune — LinePlot: values over time (or over any other x) as lines, with axes.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <functional>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "miune/core/color.hpp"
+#include "miune/core/draw_scope.hpp"
+#include "miune/core/element.hpp"
+#include "miune/core/geometry.hpp"
+#include "miune/core/modifier.hpp"
+#include "miune/core/stroke.hpp"
+#include "miune/core/theme.hpp"
+#include "miune/core/widgets.hpp"
+
+namespace miune { inline namespace v1 {
+
+// Doubles, so that a time in seconds stays exact however long the app runs.
+struct PlotPoint {
+    double x = 0.0;
+    double y = 0.0;
+};
+
+// One line of a LinePlot.
+struct PlotSeries {
+    std::string label;               // in the legend; none when empty
+    // By ascending x. A point that is not finite (NaN) interrupts the line.
+    std::vector<PlotPoint> points;
+    std::optional<Color> color;      // default: by position, from the theme
+    float width = 2.f;
+
+    // Forgets the points more than `span` older (in x) than the newest one, so
+    // that a series which is appended to forever does not grow forever. One
+    // older point stays: the line comes from there.
+    void keepLast(double span) {
+        auto newest = points.rbegin();
+        while (newest != points.rend() && !std::isfinite(newest->x)) ++newest;
+        if (newest == points.rend()) return;
+        const double from = newest->x - span;
+        const auto first = std::find_if(points.begin(), points.end(),
+                                        [from](const PlotPoint& p) { return p.x >= from; });
+        if (first != points.begin() && first != points.end())
+            points.erase(points.begin(), first - 1);
+    }
+};
+
+struct PlotOptions {
+    // Show only the newest part of the data, this long in x: the plot fills up
+    // from the left and then rolls. 0 shows everything.
+    double window = 0.0;
+    // Fixed ends of the y axis. Without them it follows the visible data, in
+    // whole steps of the axis.
+    std::optional<double> minY;
+    std::optional<double> maxY;
+};
+
+namespace detail {
+
+struct PlotRange {
+    double lo = 0.0, hi = 1.0;
+    double span() const { return hi - lo; }
+};
+
+// Leaves out NaN and infinity, and what would overflow on the way to pixels.
+inline bool plottable(double v) { return std::abs(v) < 1e100; }
+inline bool plottable(const PlotPoint& p) { return plottable(p.x) && plottable(p.y); }
+
+// Makes room around a range without a (meaningful) length; a fixed end stays.
+inline PlotRange widened(PlotRange r, bool fixedLo = false, bool fixedHi = false) {
+    const double size = std::max(std::abs(r.lo), std::abs(r.hi));
+    if (r.span() > std::max(1e-9 * size, 1e-90)) return r;
+    const double pad = size > 1e-80 ? size * 0.1 : 1.0;
+    if (fixedLo) return {r.lo, r.lo + pad};
+    if (fixedHi) return {r.hi - pad, r.hi};
+    const double mid = r.lo + r.span() / 2.0;
+    return {mid - pad, mid + pad};
+}
+
+// The smallest of 1, 2, 5, 10, 20, 50, ... (and 0.5, 0.2, ...) from `least` on.
+inline double niceStep(double least) {
+    const double base = std::pow(10.0, std::floor(std::log10(least)));
+    for (double m : {1.0, 2.0, 5.0})
+        if (m * base >= least * (1.0 - 1e-9)) return m * base;
+    return 10.0 * base;
+}
+
+// The x axis: all the data, or the window at its end. A point without a y
+// counts, so that the time goes on while a sensor has nothing to report.
+inline PlotRange plotRangeX(const std::vector<PlotSeries>& series, double window) {
+    PlotRange r;
+    bool any = false;
+    for (const PlotSeries& s : series)
+        for (const PlotPoint& p : s.points) {
+            if (!plottable(p.x)) continue;
+            r = any ? PlotRange{std::min(r.lo, p.x), std::max(r.hi, p.x)} : PlotRange{p.x, p.x};
+            any = true;
+        }
+    if (window > 0.0 && plottable(window)) {
+        if (!any || r.span() < window) r.hi = r.lo + window;
+        else r.lo = r.hi - window;
+    }
+    return r.hi > r.lo ? r : widened(r);
+}
+
+// The unbroken pieces of a line from x = lo on. A piece that begins before it
+// starts exactly there.
+inline std::vector<std::vector<PlotPoint>> plotPieces(const std::vector<PlotPoint>& points,
+                                                      double lo) {
+    std::vector<std::vector<PlotPoint>> pieces;
+    const PlotPoint* before = nullptr;   // the last point, when left of lo
+    bool open = false;
+    for (const PlotPoint& p : points) {
+        if (!plottable(p) || p.x < lo) {
+            before = plottable(p) ? &p : nullptr;
+            open = false;
+            continue;
+        }
+        if (!open) {
+            pieces.emplace_back();
+            if (before && p.x > lo) {
+                const double t = (lo - before->x) / (p.x - before->x);
+                pieces.back().push_back({lo, before->y + t * (p.y - before->y)});
+            }
+            before = nullptr;
+            open = true;
+        }
+        pieces.back().push_back(p);
+    }
+    return pieces;
+}
+
+// Reduces points that share half a DIP in x to the first, lowest, highest and
+// last of them. It looks the same, and a line costs no more than the plot is
+// wide, however many points it has.
+inline std::vector<Point> thinnedOut(const std::vector<Point>& pts) {
+    std::vector<Point> out;
+    for (std::size_t i = 0, end; i < pts.size(); i = end) {
+        const float column = std::floor(pts[i].x * 2.f);
+        std::size_t low = i, high = i;
+        for (end = i + 1; end < pts.size() && std::floor(pts[end].x * 2.f) == column; ++end) {
+            if (pts[end].y < pts[low].y) low = end;
+            if (pts[end].y > pts[high].y) high = end;
+        }
+        std::size_t last = pts.size();   // none yet
+        for (std::size_t k : {i, std::min(low, high), std::max(low, high), end - 1}) {
+            if (k != last) out.push_back(pts[k]);
+            last = k;
+        }
+    }
+    return out;
+}
+
+struct PlotTick {
+    double value = 0.0;
+    std::string label;
+};
+
+// The multiples of `step` in the range, with as many decimals as the step has.
+inline std::vector<PlotTick> plotTicks(const PlotRange& r, double step) {
+    std::vector<PlotTick> ticks;
+    const int decimals =
+        std::max(0, -static_cast<int>(std::floor(std::log10(step) + 1e-9)));
+    const bool plain = decimals <= 9 && std::max(std::abs(r.lo), std::abs(r.hi)) < 1e15;
+    const double first = std::ceil(r.lo / step - 1e-9);
+    const double last = std::floor(r.hi / step + 1e-9);
+    for (int i = 0; i < 200 && first + i <= last; ++i) {
+        const double n = first + i;
+        const double v = n == 0.0 ? 0.0 : n * step;   // no "-0"
+        char text[40];
+        std::snprintf(text, sizeof text, plain ? "%.*f" : "%.*g", plain ? decimals : 6, v);
+        ticks.push_back({v, text});
+    }
+    return ticks;
+}
+
+// The widest label, if all digits were zeros: the plot must not twitch when
+// the digits change.
+inline int widestLabel(DrawScope& d, const std::vector<PlotTick>& ticks, const Font& font) {
+    int w = 0;
+    for (const PlotTick& t : ticks) {
+        std::string s = t.label;
+        for (char& c : s)
+            if (c >= '0' && c <= '9') c = '0';
+        w = std::max(w, d.measureText(s, font).w);
+    }
+    return w;
+}
+
+// Colors that stay apart from their neighbors, also for the color-blind, on a
+// light and on a dark surface. They are not repeated: what comes after them is
+// gray, and needs a color of its own.
+inline Color plotColor(const PlotSeries& s, std::size_t index, const Theme& t) {
+    static constexpr Color kLight[] = {
+        Color::fromHex(0xFFF47230), Color::fromHex(0xFF00B894), Color::fromHex(0xFFF2A600),
+        Color::fromHex(0xFFEE7FAC), Color::fromHex(0xFF008A17)};
+    static constexpr Color kDark[] = {
+        Color::fromHex(0xFFE76624), Color::fromHex(0xFF00A888), Color::fromHex(0xFFD28E05),
+        Color::fromHex(0xFFE24D8B), Color::fromHex(0xFF0AAC23)};
+    if (s.color) return *s.color;
+    if (index == 0) return t.primary;
+    if (index > std::size(kLight)) return t.textSecondary;
+    const bool dark = t.surface.r * 3 + t.surface.g * 6 + t.surface.b < 1280;
+    return (dark ? kDark : kLight)[index - 1];
+}
+
+// Draws the legend from the top left corner on; returns its height.
+inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, const Theme& t,
+                          int lineHeight) {
+    constexpr int kMark = 14, kGap = 6, kBetween = 16;
+    int x = 0, y = 0;
+    bool any = false;
+    for (std::size_t i = 0; i < series.size(); ++i) {
+        if (series[i].label.empty()) continue;
+        const int w = kMark + kGap + d.measureText(series[i].label, t.caption).w;
+        if (x > 0 && x + w > d.width()) {
+            x = 0;
+            y += lineHeight;
+        }
+        d.fillRect({x, static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f - 1.5f,
+                    kMark, 3}, plotColor(series[i], i, t));
+        d.drawText(series[i].label, t.caption, t.textSecondary, x + kMark + kGap, y);
+        x += w + kBetween;
+        any = true;
+    }
+    return any ? y + lineHeight + 6 : 0;
+}
+
+inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
+                         const PlotOptions& options) {
+    const Theme t = currentTheme();
+    const Font& font = t.caption;
+    const int lineHeight = d.measureText("0", font).h;
+    constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
+
+    // Half a line of space for the topmost label, which is centered on its tick.
+    const int top = drawPlotLegend(d, series, t, lineHeight) + lineHeight / 2 + 1;
+    const int height = d.height() - top - kGapY - lineHeight;
+    if (height < lineHeight) return;
+
+    const PlotRange rx = plotRangeX(series, options.window);
+    std::vector<std::vector<std::vector<PlotPoint>>> lines;
+    for (const PlotSeries& s : series) lines.push_back(plotPieces(s.points, rx.lo));
+
+    // ---- y axis: the visible values, out to whole steps where not fixed
+    PlotRange ry;
+    bool any = false;
+    for (const auto& pieces : lines)
+        for (const auto& piece : pieces)
+            for (const PlotPoint& p : piece) {
+                ry = any ? PlotRange{std::min(ry.lo, p.y), std::max(ry.hi, p.y)}
+                         : PlotRange{p.y, p.y};
+                any = true;
+            }
+    const bool fixedLo = options.minY && plottable(*options.minY);
+    const bool fixedHi = options.maxY && plottable(*options.maxY);
+    if (fixedLo) ry.lo = *options.minY;
+    if (fixedHi) ry.hi = *options.maxY;
+    ry = widened(ry, fixedLo, fixedHi);
+    const double stepY = niceStep(ry.span() / std::max(1, height * 4 / (lineHeight * 7)));
+    if (!fixedLo) ry.lo = std::floor(ry.lo / stepY + 1e-9) * stepY;
+    if (!fixedHi) ry.hi = std::ceil(ry.hi / stepY - 1e-9) * stepY;
+    const std::vector<PlotTick> ticksY = plotTicks(ry, stepY);
+    const int left = widestLabel(d, ticksY, font) + kGapX;
+
+    // ---- x axis: as many labels as there is room for
+    double stepX = niceStep(rx.span() / std::max(1, (d.width() - left) / 40));
+    std::vector<PlotTick> ticksX;
+    int width = 0;
+    while (true) {
+        ticksX = plotTicks(rx, stepX);
+        const int label = widestLabel(d, ticksX, font);
+        width = d.width() - left - label / 2 - 1;   // the last one may stick out
+        if (width <= 0) return;
+        if (ticksX.size() < 2 || stepX / rx.span() * width >= label + 16) break;
+        stepX = niceStep(stepX * 1.5);
+    }
+
+    const auto toX = [&](double x) {
+        return static_cast<float>(left + (x - rx.lo) / rx.span() * width);
+    };
+    // Values far outside of a fixed range stay within what a GPU can draw.
+    const auto toY = [&](double y) {
+        return static_cast<float>(
+            std::clamp(top + (ry.hi - y) / ry.span() * height, -1e4, 1e4));
+    };
+
+    // ---- grid and labels; the zero line stands out a little
+    for (const PlotTick& tick : ticksY) {
+        const float y = toY(tick.value);
+        d.fillRect({left, std::round(y - 0.5f), width, 1},
+                   tick.value == 0.0 ? t.trackOff : t.border);
+        const Size s = d.measureText(tick.label, font);
+        d.drawText(tick.label, font, t.textSecondary, left - kGapX - s.w,
+                   std::round(y - static_cast<float>(s.h) / 2.f));
+    }
+    for (const PlotTick& tick : ticksX) {
+        const float x = toX(tick.value);
+        d.fillRect({std::round(x - 0.5f), top, 1, height}, t.border);
+        const Size s = d.measureText(tick.label, font);
+        d.drawText(tick.label, font, t.textSecondary,
+                   std::round(x - static_cast<float>(s.w) / 2.f), top + height + kGapY);
+    }
+    d.fillRect({left, top + height - 1, width, 1}, t.trackOff);
+
+    // ---- the lines; a little room for the width of one along the edge
+    d.pushClip({left, top - 2, width + 2, height + 4});
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const Color color = plotColor(series[i], i, t);
+        std::vector<Point> alone;   // no neighbor to draw a line to
+        for (const auto& piece : lines[i]) {
+            std::vector<Point> pts;
+            pts.reserve(piece.size());
+            for (const PlotPoint& p : piece) pts.push_back({toX(p.x), toY(p.y)});
+            if (pts.size() == 1) alone.push_back(pts[0]);
+            else d.drawPolyline(thinnedOut(pts), color,
+                                // Pointed corners would look like higher peaks.
+                                {.width = series[i].width, .join = StrokeJoin::Round});
+        }
+        if (!alone.empty()) d.drawPoints(alone, color, std::max(2.f, series[i].width));
+    }
+    d.popClip();
+}
+
+inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> series,
+                                                       PlotOptions options) {
+    // Shared, as the engine copies the function.
+    return [series = std::make_shared<const std::vector<PlotSeries>>(std::move(series)),
+            options](DrawScope& d) { drawLinePlot(d, *series, options); };
+}
+
+} // namespace detail
+
+// Lines over a common x axis, with labeled axes, a grid, and a legend for the
+// series that have a label. Read the data from a State or SharedState in the
+// composable, and the plot follows it:
+//
+//   static Element Speed(SharedState<PlotSeries> speed) {
+//       return LinePlot({speed.get()}, Modifier{}.fillMaxWidth().height(160),
+//                       {.window = 60});   // the last minute
+//   }
+//   // on any thread:
+//   speed.update([&](PlotSeries& s) {
+//       s.points.push_back({seconds, knots});
+//       s.keepLast(60);
+//   });
+//
+// Like a DrawArea it has no size of its own. All series share one y axis: give
+// values of different units a plot each.
+inline Element LinePlot(std::vector<PlotSeries> series, Modifier m = {},
+                        PlotOptions options = {}) {
+    return DrawArea(std::move(m), detail::linePlotDrawing(std::move(series), options));
+}
+
+// Classic API.
+inline void LinePlot(ComposeScope& s, std::vector<PlotSeries> series, const Modifier& m = {},
+                     PlotOptions options = {}) {
+    DrawArea(s, m, detail::linePlotDrawing(std::move(series), options));
+}
+
+} // namespace v1
+} // namespace miune

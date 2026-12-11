@@ -162,6 +162,7 @@ references in handlers or sections, they run after the function has returned.
 | `drawCircle(color, r, center, style = Stroke(2f))` | `d.strokeCircle(center, r, color, {.width = 2})` |
 | `drawArc(color, start, sweep, useCenter = false, style = Stroke(2f))` | `d.strokeArc(center, r, start, sweep, color, {.width = 2})` (circles only, same angles) |
 | `Stroke(width, join, cap, pathEffect = dashPathEffect(floatArrayOf(8f, 4f), phase))` | `StrokeStyle{.width = w, .dash = {8, 4}, .join = .., .cap = .., .dashOffset = phase}` |
+| — (third-party chart libraries) | `LinePlot({series}, m, {.window = 60})` — axes, legend, autoscale, rolling window |
 | `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
 | `Card {}` / `Icon()` / `Image()` | — (roadmap) |
 
