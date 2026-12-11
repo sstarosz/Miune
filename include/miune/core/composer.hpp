@@ -9,7 +9,7 @@
 //    then re-measures and re-places the tree.
 //
 // Threading: single-threaded UI loop. State writes defer recomposition to the
-// next update() call.
+// next update() call. Only post() may be called on another thread.
 
 #pragma once
 
@@ -36,6 +36,7 @@
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/pointer.hpp"
+#include "miune/core/post_queue.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/theme.hpp"
 
@@ -331,6 +332,21 @@ public:
     // effect is waiting, so an idle host needs no timer.
     long long nextEffectDeadlineMs() const;
 
+    // ---- work from other threads ------------------------------------------
+    // Have runPosted() call fn on the UI thread, in the order posted. Any
+    // thread may call this, as long as the Composer exists.
+    void post(std::function<void()> fn) { postQueue_->post(std::move(fn)); }
+    // For the host: runs what was posted, and tells whether there was any. What
+    // a function throws goes to the error handler.
+    bool runPosted();
+    // For the host: called when something was posted, on the posting thread. It
+    // is not called again until a runPosted() has found nothing, so keep
+    // calling that, at the host's own pace: a busy thread then cannot flood
+    // the host with wake-ups. fn must not call back into the Composer.
+    void setPostWake(std::function<void()> fn) { postQueue_->setWake(std::move(fn)); }
+    // For SharedState, which may outlive the Composer.
+    const std::shared_ptr<detail::PostQueue>& postQueue() const { return postQueue_; }
+
     // ---- ComposeScope internals ------------------------------------------
     Group& currentGroup() { return *groupStack_.back(); }
     ComposeScope& scope();
@@ -412,6 +428,8 @@ private:
     std::vector<std::pair<Node*, Rect>> hitRegions_;
 
     ErrorHandler errorHandler_;
+
+    std::shared_ptr<detail::PostQueue> postQueue_ = std::make_shared<detail::PostQueue>();
 
     Stats stats_;
 
@@ -946,6 +964,20 @@ inline Composer::~Composer() {
         for (const StateBase* st : g->deps) st->forgetReader(this, g->id);
         g->deps.clear();
     }
+    // Last: from here on other threads may destroy what a SharedState showed.
+    postQueue_->close();
+}
+
+inline bool Composer::runPosted() {
+    const auto posted = postQueue_->take();
+    for (const auto& fn : posted) {
+        try {
+            if (fn) fn();
+        } catch (...) {
+            reportError("posted function threw: " + describeException(std::current_exception()));
+        }
+    }
+    return !posted.empty();
 }
 
 inline int Composer::addEffect(std::function<void()> resume, std::function<void()> cancel) {

@@ -56,6 +56,8 @@ so an idle window costs **zero** GPU work.
   keyboard editing (typing, backspace/delete, arrows, home/end, UTF-8 aware,
   selection, auto-scrolling caret, click-to-place), and word-wrapping text
   areas that scroll vertically.
+- **Threads** — `SharedState<T>` can be written on any thread and wakes the
+  window; `App::post(fn)` runs a function on the UI thread.
 - **Performance** — Direct2D/DirectWrite (GPU), cached brushes & text formats,
   repaint only when dirty, DPI-aware (logical DIPs).
 - **Headless tests** — assertions covering state, recomposition,
@@ -106,6 +108,7 @@ src/backend/        win32/ (Direct2D host) and vulkan/ (Vulkan canvas)
 tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
 examples/demo/      the interactive demo
 examples/drawing/   custom drawing with DrawArea
+examples/live/      live data from a worker thread
 tools/              Python dev scripts (window probe, shader embedding)
 cmake/              package config, warnings, version header template
 docs/               consuming.md, api-comparison.md
@@ -190,7 +193,8 @@ Rules of the road:
   nothing left to share — `main()` is just config + root. If code outside
   the composition must write UI state, declare that state in `main()` and pass
   it in with `Composable(fn, args...)` — `State` copies share the same
-  storage, so reads and writes propagate both ways. A keyed
+  storage, so reads and writes propagate both ways. On another thread, use a
+  [`SharedState`](#data-from-other-threads). A keyed
   store (`state(key<...>("name"))`) is also available for state shared across
   translation units. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
@@ -472,6 +476,46 @@ static Element Marker(State<Point> at, State<float> radius) {
   that returns nothing takes every event.
 - Handlers repaint by writing a `State`.
 
+## Data from other threads
+
+A `State` belongs to the UI thread. A `SharedState` may be written and read on
+any thread, and a write wakes the window:
+
+```cpp
+static Element Speed(SharedState<float> knots) {
+    return Text("Speed: " + std::to_string(knots.get()));
+}
+
+int main() {
+    const SharedState<float> knots(0.f);
+    std::atomic<bool> stop{false};
+    std::thread sensor([&] { while (!stop) knots = readSensor(); });
+    const int code = App(Modifier{}.title("Speed"), elementRoot(Speed, knots)).run();
+    stop = true;
+    sensor.join();
+    return code;
+}
+```
+
+- **Only the newest value** is shown, once per frame. A thread may write as
+  often as it likes without work piling up, and a value that nothing
+  on the screen reads does not wake it.
+- **One value per frame:** a composable and its `onDraw` see the same one. Event
+  handlers, effects and other threads get the newest.
+- **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
+  write in between, which `total = total + 1` would.
+- **Background jobs:** `rememberSharedState(v)` makes one inside a composable. A
+  thread started by a button reports back through its copy, which may outlive
+  the window.
+- **Large values** are copied when read and written; share them with a
+  `SharedState<std::shared_ptr<const T>>`.
+
+`app.post(fn)` runs a function on the UI thread instead, for a one-time event or
+to write a `State`. Every function runs, in the order posted. The `App` has to
+exist while a thread posts to it.
+
+Demo: `miune_live_demo` (`examples/live`).
+
 ## Classic API (legacy)
 
 The same engine can also be driven through an explicit `ComposeScope&`. This
@@ -513,6 +557,7 @@ enclosing frame has returned.
 | `@Composable fun`          | function returning `Element`                    |
 | `mutableStateOf`           | `mutableStateOf`, `rememberState`               |
 | `remember`                 | `remember<T>(factory)`                          |
+| `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
 | slot table / groups        | `Group` per composable call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |

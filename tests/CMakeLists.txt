@@ -26,6 +26,10 @@ foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh draw
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
 
+# Also worth running with -fsanitize=thread.
+find_package(Threads REQUIRED)
+miune_add_test(shared_state_tests unit/shared_state_tests.cpp LIBS Threads::Threads)
+
 # Several translation units in one program: guards against non-inline
 # definitions in the headers (a link error).
 miune_add_test(multi_tu_tests unit/multi_tu_tests.cpp)

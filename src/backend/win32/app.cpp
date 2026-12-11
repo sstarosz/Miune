@@ -1,6 +1,7 @@
 #include "miune/backend/win32/app.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <windowsx.h>
 
@@ -15,6 +16,8 @@ namespace {
 constexpr wchar_t kClassName[] = L"MiuneWindow";
 constexpr UINT_PTR kTickTimer = 1;     // fixed tick (AppConfig::timerIntervalMs)
 constexpr UINT_PTR kEffectTimer = 2;   // one-shot: the next effect is due
+constexpr UINT_PTR kPostTimer = 3;     // looks for more posted functions
+constexpr UINT kPostedMessage = WM_APP + 1;   // the first one was posted
 
 std::wstring utf8ToWide(const std::string& s) {
     if (s.empty()) return {};
@@ -131,6 +134,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             hwnd_ = hwnd;
             canvas_->init(hwnd);
             updateViewport();
+            composer_.setPostWake([hwnd] { PostMessageW(hwnd, kPostedMessage, 0, 0); });
             return 0;
         case WM_SIZE:
             canvas_->resize(hwnd_);
@@ -201,7 +205,21 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             composer_.handleMouseLeave();
             invalidateIfNeeded();
             return 0;
+        // Windows delivers posted messages before input and WM_PAINT. One for
+        // each posted function would let a busy thread freeze the window, so
+        // after the first, a timer (which comes last) looks for more until
+        // there are none, and so does every paint.
+        case kPostedMessage:
+            SetTimer(hwnd_, kPostTimer, USER_TIMER_MINIMUM, nullptr);
+            composer_.runPosted();
+            invalidateIfNeeded();
+            return 0;
         case WM_TIMER:
+            if (wp == kPostTimer) {
+                if (!composer_.runPosted()) KillTimer(hwnd, kPostTimer);
+                invalidateIfNeeded();
+                return 0;
+            }
             composer_.runEffects(static_cast<long long>(GetTickCount64()));
             invalidateIfNeeded();
             scheduleEffectTimer();
@@ -225,6 +243,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:
+            composer_.setPostWake(nullptr);
             hwnd_ = nullptr;   // ~App must not destroy it a second time
             return DefWindowProcW(hwnd, msg, wp, lp);
         default:
@@ -233,6 +252,8 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 void App::onPaint() {
+    composer_.runPosted();
+    if (!hwnd_) return;   // a posted function closed it
     PAINTSTRUCT ps{};
     BeginPaint(hwnd_, &ps);
     // A recreated render target starts blank: the next frame MUST repaint
@@ -252,8 +273,17 @@ void App::onPaint() {
             // Dirty-region invalidation: clip the redraw to the damaged area
             // and keep the rest of the render target's previous content
             // (only the changed widgets are re-rendered).
-            canvas_->pushClip(dirty);
-            canvas_->fillRect(dirty, Colors::background);
+            // Grown to whole pixels: a widget that ends within one has drawn on
+            // all of it.
+            const float scale = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.f;
+            const float x = std::floor(static_cast<float>(dirty.x) * scale);
+            const float y = std::floor(static_cast<float>(dirty.y) * scale);
+            const RectF damage{
+                x / scale, y / scale,
+                (std::ceil(static_cast<float>(dirty.right()) * scale) - x) / scale,
+                (std::ceil(static_cast<float>(dirty.bottom()) * scale) - y) / scale};
+            canvas_->pushClip(damage);
+            canvas_->fillRect(damage, Colors::background);
             composer_.draw(*canvas_);
             canvas_->popClip();
         } else {
@@ -360,7 +390,7 @@ void App::updateViewport() {
 }
 
 void App::invalidateIfNeeded() {
-    if (composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
+    if (hwnd_ && composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 int App::toDipX(int px) const {

@@ -26,6 +26,11 @@ While the version is 0.x, a minor release may break the API.
   `drawMesh(mesh, color)` on `Canvas` and `DrawScope`. A `Mesh` is built once,
   from rings with holes and islands or from triangles, and the GPU keeps it
   between frames.
+- **Data from other threads:** `SharedState<T>` can be written on any thread and
+  wakes the window, which shows the newest value once per frame. `App::post(fn)`
+  runs a function on the UI thread. A custom host calls `Composer::runPosted()`
+  when the `Composer::setPostWake()` callback asks for it.
+- `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.
 
@@ -48,6 +53,8 @@ While the version is 0.x, a minor release may break the API.
   clicks of the widgets above or below the viewport.
 - A button held while the window lost the mouse (Alt+Tab, a dialog) stayed
   pressed.
+- At a fractional display scale, a widget that shrank could leave a thin line
+  behind.
 - Vulkan: text disappeared for good once the glyph atlas was full, and when it
   was larger than about 200 pixels. Enlarged images faded out at their edges,
   and a clip let one more row and column of pixels through.
