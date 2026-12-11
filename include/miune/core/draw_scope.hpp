@@ -9,6 +9,7 @@
 #include "miune/core/color.hpp"
 #include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
+#include "miune/core/mesh.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -95,6 +96,15 @@ public:
     }
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) {
         cv_.drawPoints(toCanvas(pts), c, radius);
+    }
+    void fillPolygon(const std::vector<Point>& pts, Color c) {
+        cv_.fillPolygon(toCanvas(pts), c);
+    }
+    void drawMesh(const Mesh& mesh, Color c) {
+        if (openTransforms_ > 0) return cv_.drawMesh(mesh, c);
+        cv_.pushTransform(Affine2D::translate(origin_.x, origin_.y));
+        cv_.drawMesh(mesh, c);
+        cv_.popTransform();
     }
 
 private:

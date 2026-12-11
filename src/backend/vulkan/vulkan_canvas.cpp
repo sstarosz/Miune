@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -14,6 +15,7 @@
 #include <vulkan/vulkan.h>
 
 #include "shaders/miune2d.vert.spv.h"
+#include "shaders/miune_mesh.vert.spv.h"
 #include "shaders/miune2d.frag.spv.h"
 #include "shaders/miune2d.frag.dual.spv.h"
 
@@ -35,6 +37,7 @@ namespace {
 constexpr std::uint32_t kShapeFlagTextured = 1u;
 constexpr std::uint32_t kShapeFlagStroke = 2u;
 constexpr std::uint32_t kShapeFlagClearType = 4u;   // glyph with R,G,B coverage
+constexpr std::uint32_t kShapeFlagSolid = 8u;
 
 // Glyph atlas pages hold 4 bytes per pixel: R,G,B coverage (equal for
 // grayscale glyphs) + max coverage in A.
@@ -48,6 +51,14 @@ struct PushConstants {
     float contrast[2];   // grayscale, ClearType
     float pad[2];
 };
+// Follows them, for one mesh draw.
+struct MeshConstants {
+    float matrix[4];
+    float move[2];
+    float pad[2];
+    float color[4];
+};
+static_assert(sizeof(PushConstants) == 48 && sizeof(MeshConstants) == 48);
 
 // DirectWrite's gamma-correction ratios for a display gamma (the same table
 // Direct2D uses; via Microsoft Terminal, MIT license).
@@ -77,6 +88,9 @@ constexpr int kImagePageSize = 256;
 constexpr float kImagePageBase = 256.f; // page ids >= this = the image array
 constexpr std::size_t kVertexBufferSize = 4u * 1024 * 1024;   // ~65k vertices
 constexpr int kFramesInFlight = 2;
+constexpr VkSampleCountFlagBits kSamples = VK_SAMPLE_COUNT_4_BIT;   // every GPU has 4
+constexpr VkDeviceSize kMeshBlockSize = 4u * 1024 * 1024;   // ~200k triangles
+constexpr std::size_t kMaxStreamedIndices = 3000;   // of fillPolygon
 // Glyphs are rasterized up to this em size (they must fit a page) and drawn
 // enlarged beyond it.
 constexpr float kMaxGlyphEm = 160.f;
@@ -86,11 +100,11 @@ constexpr float kMaxGlyphEm = 160.f;
 struct alignas(4) Vertex {
     float posX, posY;        // corner position on the canvas, DIP
     float localX, localY;    // the same corner relative to the rect's origin
-    float rectW, rectH;      // rect size
+    float rectW, rectH;      // rect size (textured quads: u0, v0)
     float u, v;              // atlas UV (textured quads)
     float r, g, b, a;        // color
-    float radius;            // corner radius
-    float stroke;            // stroke width
+    float radius;            // corner radius (textured quads: u1)
+    float stroke;            // stroke width (textured quads: v1)
     float flags;             // kShapeFlag*
     float page;              // atlas page (textured quads)
 };
@@ -107,10 +121,40 @@ struct Quad {
     float page = 0.f;
 };
 
+// One draw call: quads and polygons from the frame's vertex buffer, or a mesh.
 struct Batch {
     std::uint32_t firstVertex = 0;
-    std::uint32_t vertexCount = 0;
+    std::uint32_t vertexCount = 0;   // of a mesh: its indices
     VkRect2D scissor{};
+    VkBuffer meshBuf = VK_NULL_HANDLE;   // set for a mesh
+    VkDeviceSize meshVertices = 0;       // offsets into meshBuf
+    VkDeviceSize meshIndices = 0;
+    MeshConstants mesh{};
+};
+
+// A part of GPU memory that meshes are placed in one after another. It is
+// emptied as a whole once none of them is alive.
+struct MeshBlock {
+    VkBuffer buf = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    VkDeviceSize size = 0, used = 0;
+    int live = 0;
+};
+struct GpuMesh {
+    std::weak_ptr<const void> lifetime;   // of the app's Mesh
+    MeshBlock* block = nullptr;
+    VkDeviceSize vertices = 0, indices = 0;   // offsets into the block
+    std::uint32_t indexCount = 0;
+    std::uint64_t lastUsed = 0;   // submit
+};
+// Mesh data on its way to the GPU.
+struct Upload {
+    VkBuffer staging = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    VkDeviceSize size = 0;
+    VkBuffer dst = VK_NULL_HANDLE;
+    VkDeviceSize offset = 0;
+    std::uint64_t submit = 0;   // that copies it
 };
 
 // A unit of draw state for the current frame.
@@ -194,6 +238,11 @@ struct VulkanCanvas::Impl {
     VkDeviceMemory composeMem = VK_NULL_HANDLE;
     VkImageView composeView = VK_NULL_HANDLE;
     bool composeFresh = true;   // first frame must CLEAR
+    // What is drawn into: composeImage with several samples per pixel. Each
+    // frame ends by resolving it; its samples are kept for partial repaints.
+    VkImage sampleImage = VK_NULL_HANDLE;
+    VkDeviceMemory sampleMem = VK_NULL_HANDLE;
+    VkImageView sampleView = VK_NULL_HANDLE;
 
     // render passes: CLEAR (first frame) and LOAD (dirty-region repaints)
     VkRenderPass passClear = VK_NULL_HANDLE;
@@ -203,6 +252,7 @@ struct VulkanCanvas::Impl {
     // pipeline
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     VkPipeline pipeline = VK_NULL_HANDLE;
+    VkPipeline meshPipeline = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
@@ -275,6 +325,12 @@ struct VulkanCanvas::Impl {
     std::uint64_t submits = kFramesInFlight;   // of finished frames
     std::vector<detail::PlacedGlyph> placed;   // scratch for drawText
 
+    // meshes, kept on the GPU while the app keeps them
+    std::unordered_map<std::uint64_t, GpuMesh> meshes;   // by Mesh::id
+    std::vector<std::unique_ptr<MeshBlock>> meshBlocks;
+    std::vector<Upload> uploads;       // to copy with the next submit
+    std::vector<Upload> oldUploads;    // copied; freed once the GPU is done
+
     // ---- lifecycle ----
     bool createInstance();
     bool pickDevice();
@@ -291,6 +347,14 @@ struct VulkanCanvas::Impl {
     VkRect2D scissorFor(const RectF& r) const;
     void addQuad(const Quad& q, Color c);
     void newBatch();
+    Vertex* addVertices(std::uint32_t count);
+    bool createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                      VkMemoryPropertyFlags props, VkBuffer& buf, VkDeviceMemory& mem);
+    GpuMesh* gpuMesh(const Mesh& mesh);
+    MeshBlock* meshBlock(VkDeviceSize size);
+    void freeUnusedMeshes();
+    void freeUpload(const Upload& u);
+    void destroySampleImage();
     const ImageSlot* imageSlot(const Image& img);
 
     // ---- text ----
@@ -359,6 +423,24 @@ void VulkanCanvas::resize(HWND hwnd) {
         vkDestroySwapchainKHR(impl_->device, impl_->swapchain, nullptr);
         impl_->swapchain = VK_NULL_HANDLE;
     }
+    if (impl_->surface) {
+        vkDestroySurfaceKHR(impl_->instance, impl_->surface, nullptr);
+        impl_->surface = VK_NULL_HANDLE;
+    }
+    if (impl_->commandPool) {
+        vkDestroyCommandPool(impl_->device, impl_->commandPool, nullptr);
+        impl_->commandPool = VK_NULL_HANDLE;
+    }
+    if (impl_->stagingBuf) {
+        vkDestroyBuffer(impl_->device, impl_->stagingBuf, nullptr);
+        impl_->stagingBuf = VK_NULL_HANDLE;
+    }
+    if (impl_->stagingMem) {
+        vkFreeMemory(impl_->device, impl_->stagingMem, nullptr);
+        impl_->stagingMem = VK_NULL_HANDLE;
+        impl_->stagingPtr = nullptr;
+    }
+    impl_->destroySampleImage();
     if (impl_->composeView) {
         vkDestroyImageView(impl_->device, impl_->composeView, nullptr);
         impl_->composeView = VK_NULL_HANDLE;
@@ -408,6 +490,14 @@ void VulkanCanvas::Impl::destroyAll() {
     if (passClear) vkDestroyRenderPass(device, passClear, nullptr);
     if (passLoad) vkDestroyRenderPass(device, passLoad, nullptr);
     if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+    if (meshPipeline) vkDestroyPipeline(device, meshPipeline, nullptr);
+    for (const auto& block : meshBlocks) {
+        vkDestroyBuffer(device, block->buf, nullptr);
+        vkFreeMemory(device, block->mem, nullptr);
+    }
+    for (const Upload& u : uploads) freeUpload(u);
+    for (const Upload& u : oldUploads) freeUpload(u);
+    destroySampleImage();
     if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
     if (setLayout) vkDestroyDescriptorSetLayout(device, setLayout, nullptr);
     if (descriptorPool) vkDestroyDescriptorPool(device, descriptorPool, nullptr);
@@ -685,8 +775,29 @@ bool VulkanCanvas::Impl::createComposeTarget() {
     vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     VK_CHECK(vkCreateImageView(device, &vi, nullptr, &composeView),
              "compose view");
+
+    ii.samples = kSamples;
+    ii.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    VK_CHECK(vkCreateImage(device, &ii, nullptr, &sampleImage), "sample image");
+    vkGetImageMemoryRequirements(device, sampleImage, &req);
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex =
+        findMemoryType(gpu, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VK_CHECK(vkAllocateMemory(device, &ai, nullptr, &sampleMem), "sample memory");
+    VK_CHECK(vkBindImageMemory(device, sampleImage, sampleMem, 0), "sample bind");
+    vi.image = sampleImage;
+    VK_CHECK(vkCreateImageView(device, &vi, nullptr, &sampleView), "sample view");
     composeFresh = true;
     return true;
+}
+
+void VulkanCanvas::Impl::destroySampleImage() {
+    if (sampleView) vkDestroyImageView(device, sampleView, nullptr);
+    if (sampleImage) vkDestroyImage(device, sampleImage, nullptr);
+    if (sampleMem) vkFreeMemory(device, sampleMem, nullptr);
+    sampleView = VK_NULL_HANDLE;
+    sampleImage = VK_NULL_HANDLE;
+    sampleMem = VK_NULL_HANDLE;
 }
 
 bool VulkanCanvas::Impl::createRenderPasses() {
@@ -696,26 +807,32 @@ bool VulkanCanvas::Impl::createRenderPasses() {
     passClear = VK_NULL_HANDLE;
     passLoad = VK_NULL_HANDLE;
 
-    VkAttachmentDescription att{};
+    VkAttachmentDescription atts[2]{};
+    VkAttachmentDescription& att = atts[0];   // the samples
     att.format = swapFormat;
-    att.samples = VK_SAMPLE_COUNT_1_BIT;
+    att.samples = kSamples;
     att.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     att.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
     att.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
     att.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     att.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     att.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    atts[1] = att;   // the pixels they are resolved to
+    atts[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    atts[1].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 
     VkAttachmentReference ref{0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference resolve{1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
     VkSubpassDescription sub{};
     sub.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
     sub.colorAttachmentCount = 1;
     sub.pColorAttachments = &ref;
+    sub.pResolveAttachments = &resolve;
 
     VkRenderPassCreateInfo rp{};
     rp.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-    rp.attachmentCount = 1;
-    rp.pAttachments = &att;
+    rp.attachmentCount = 2;
+    rp.pAttachments = atts;
     rp.subpassCount = 1;
     rp.pSubpasses = &sub;
 
@@ -730,8 +847,9 @@ bool VulkanCanvas::Impl::createRenderPasses() {
     VkFramebufferCreateInfo fb{};
     fb.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     fb.renderPass = passClear;
-    fb.attachmentCount = 1;
-    fb.pAttachments = &composeView;
+    const VkImageView views[] = {sampleView, composeView};
+    fb.attachmentCount = 2;
+    fb.pAttachments = views;
     fb.width = extent.width;
     fb.height = extent.height;
     fb.layers = 1;
@@ -799,7 +917,7 @@ bool VulkanCanvas::Impl::createPipeline() {
 
     VkPipelineMultisampleStateCreateInfo ms{};
     ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    ms.rasterizationSamples = kSamples;
 
     VkPipelineColorBlendAttachmentState ba{};
     ba.blendEnable = VK_TRUE;
@@ -830,7 +948,7 @@ bool VulkanCanvas::Impl::createPipeline() {
 
     const VkPushConstantRange pc = {
         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-        sizeof(PushConstants)};
+        sizeof(PushConstants) + sizeof(MeshConstants)};
 
     VkDescriptorSetLayoutBinding atlasBindings[2]{};
     atlasBindings[0].binding = 0;   // glyph atlas (RGBA coverage array)
@@ -875,6 +993,23 @@ bool VulkanCanvas::Impl::createPipeline() {
                                        &pipeline),
              "pipeline");
 
+    // Meshes: the same, with bare positions as vertices.
+    sm.codeSize = vkdetail::miuneMeshVertSpvSize;
+    sm.pCode = vkdetail::miuneMeshVertSpv;
+    VkShaderModule meshVert = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateShaderModule(device, &sm, nullptr, &meshVert), "mesh vert module");
+    stages[0].module = meshVert;
+    const VkVertexInputBindingDescription meshBind = {0, sizeof(Point),
+                                                      VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputAttributeDescription meshAttr = {0, 0, VK_FORMAT_R32G32_SFLOAT, 0};
+    vi.pVertexBindingDescriptions = &meshBind;
+    vi.vertexAttributeDescriptionCount = 1;
+    vi.pVertexAttributeDescriptions = &meshAttr;
+    VK_CHECK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr,
+                                       &meshPipeline),
+             "mesh pipeline");
+
+    vkDestroyShaderModule(device, meshVert, nullptr);
     vkDestroyShaderModule(device, vert, nullptr);
     vkDestroyShaderModule(device, frag, nullptr);
 
@@ -1080,6 +1215,7 @@ void VulkanCanvas::beginFrame() {
     impl_->batches.clear();
     impl_->clipStack.clear();
     impl_->emptyClipLevels = 0;
+    impl_->freeUnusedMeshes();
     if (impl_->imageArrayFull) {
         impl_->imageArrayFull = false;
         impl_->imageSlots.clear();
@@ -1104,7 +1240,7 @@ void VulkanCanvas::endFrame() {
 // to the swapchain image, and presents. Returns the next frame index.
 int VulkanCanvas::Impl::recordAndSubmit() {
     FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
-    if (fr.vertexCount == 0) {
+    if (batches.empty()) {
         // Nothing drawn — still present nothing new (keep the window stable).
         return frameIndex;
     }
@@ -1146,6 +1282,40 @@ int VulkanCanvas::Impl::recordAndSubmit() {
                              nullptr, 0, nullptr, 1, &b);
     }
 
+    // The samples: wait for the previous frame's drawing.
+    {
+        VkImageMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        b.dstAccessMask =
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        b.oldLayout = composeFresh ? VK_IMAGE_LAYOUT_UNDEFINED
+                                   : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        b.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        b.image = sampleImage;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0,
+                             nullptr, 0, nullptr, 1, &b);
+    }
+
+    // New meshes.
+    if (!uploads.empty()) {
+        for (const Upload& u : uploads) {
+            const VkBufferCopy region{0, u.offset, u.size};
+            vkCmdCopyBuffer(fr.cmd, u.staging, u.dst, 1, &region);
+        }
+        VkMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &b, 0, nullptr, 0,
+                             nullptr);
+    }
+
     // Upload new glyph atlas + image pages (inline, before the render pass).
     const bool anyUpload =
         (atlasNeedsUpload && atlasUsedPages > 0) ||
@@ -1170,7 +1340,19 @@ int VulkanCanvas::Impl::recordAndSubmit() {
                              nullptr, 2, bars);
         atlasReady = true;
     }
+    auto uploadBarrier = [&](VkPipelineStageFlags from, VkAccessFlags written,
+                             VkPipelineStageFlags to, VkAccessFlags access) {
+        VkMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+        b.srcAccessMask = written;
+        b.dstAccessMask = access;
+        vkCmdPipelineBarrier(fr.cmd, from, to, 0, 1, &b, 0, nullptr, 0, nullptr);
+    };
     if (anyUpload && stagingPtr) {
+        // After the previous frame's copies and drawing, before this one's.
+        uploadBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_ACCESS_TRANSFER_WRITE_BIT);
         VkDeviceSize glyphBytes =
             static_cast<VkDeviceSize>(kGlyphPageSize) * kGlyphPageSize * kGlyphBpp;
         VkDeviceSize imageBytes =
@@ -1210,6 +1392,8 @@ int VulkanCanvas::Impl::recordAndSubmit() {
             }
             imagesNeedsUpload = false;
         }
+        uploadBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     VkRenderPassBeginInfo rb{};
@@ -1241,15 +1425,29 @@ int VulkanCanvas::Impl::recordAndSubmit() {
     vkCmdPushConstants(fr.cmd, pipelineLayout,
                        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof(pc), &pc);
-    vkCmdBindPipeline(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
     vkCmdBindDescriptorSets(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
     const VkDeviceSize zero = 0;
-    vkCmdBindVertexBuffers(fr.cmd, 0, 1, &fr.vertexBuf, &zero);
-
+    VkPipeline bound = VK_NULL_HANDLE;
     for (const Batch& b : batches) {
+        if (b.vertexCount == 0) continue;
+        const VkPipeline needed = b.meshBuf ? meshPipeline : pipeline;
+        if (bound != needed) {
+            vkCmdBindPipeline(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, needed);
+            if (!b.meshBuf) vkCmdBindVertexBuffers(fr.cmd, 0, 1, &fr.vertexBuf, &zero);
+            bound = needed;
+        }
         vkCmdSetScissor(fr.cmd, 0, 1, &b.scissor);
-        vkCmdDraw(fr.cmd, b.vertexCount, 1, b.firstVertex, 0);
+        if (!b.meshBuf) {
+            vkCmdDraw(fr.cmd, b.vertexCount, 1, b.firstVertex, 0);
+            continue;
+        }
+        vkCmdBindVertexBuffers(fr.cmd, 0, 1, &b.meshBuf, &b.meshVertices);
+        vkCmdBindIndexBuffer(fr.cmd, b.meshBuf, b.meshIndices, VK_INDEX_TYPE_UINT32);
+        vkCmdPushConstants(fr.cmd, pipelineLayout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           sizeof(PushConstants), sizeof(MeshConstants), &b.mesh);
+        vkCmdDrawIndexed(fr.cmd, b.vertexCount, 1, 0, 0, 0);
     }
     vkCmdEndRenderPass(fr.cmd);
 
@@ -1318,6 +1516,11 @@ int VulkanCanvas::Impl::recordAndSubmit() {
     si.pSignalSemaphores = &presentSems[imgIndex];
     vkResetFences(device, 1, &fr.fence);   // reset only when we actually submit
     if (vkQueueSubmit(queue, 1, &si, fr.fence) != VK_SUCCESS) return frameIndex;
+    for (Upload& u : uploads) {
+        u.submit = submits;
+        oldUploads.push_back(u);
+    }
+    uploads.clear();
 
     VkPresentInfoKHR pi{};
     pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1360,19 +1563,15 @@ void VulkanCanvas::Impl::addQuad(const Quad& q, Color c) {
     const Affine2D& m = q.toCanvas;
     const float det = std::abs(m.determinant());
     if (!(det > 0.f) || !std::isfinite(det)) return;   // flattened: nothing to see
-    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
-    if (static_cast<std::size_t>(fr.vertexCount) + 6 >
-        kVertexBufferSize / sizeof(Vertex)) {
-        std::fprintf(stderr, "[vulkan] vertex buffer overflow — frame dropped\n");
-        return;
-    }
-    // Shapes are antialiased by the shader: the quad reaches half a pixel
-    // further on each side, so the outer half of the soft edge is drawn too.
+    // Shapes are antialiased by the shader, at the center of each pixel. The
+    // quad reaches a pixel further on each side: that way it covers all of every
+    // pixel with a part of the soft edge, and multisampling takes nothing away.
+    const bool textured = (q.flags & kShapeFlagTextured) != 0;
     float padX = 0.f, padY = 0.f;
-    if ((q.flags & kShapeFlagTextured) == 0) {
-        const float half = 0.5f / dpiScale / det;
-        padX = half * std::sqrt(m.c * m.c + m.d * m.d);
-        padY = half * std::sqrt(m.a * m.a + m.b * m.b);
+    if (!textured) {
+        const float pixel = 1.f / dpiScale / det;
+        padX = pixel * std::sqrt(m.c * m.c + m.d * m.d);
+        padY = pixel * std::sqrt(m.a * m.a + m.b * m.b);
     }
     const float cr = c.r / 255.f, cg = c.g / 255.f, cb = c.b / 255.f,
                 ca = c.a / 255.f;
@@ -1381,19 +1580,35 @@ void VulkanCanvas::Impl::addQuad(const Quad& q, Color c) {
         const float lx = right ? q.rect.w + padX : -padX;
         const float ly = bottom ? q.rect.h + padY : -padY;
         const Point p = m.apply({q.rect.x + lx, q.rect.y + ly});
-        return Vertex{p.x, p.y, lx, ly, q.rect.w, q.rect.h,
+        return Vertex{p.x, p.y, lx, ly,
+                      textured ? q.u0 : q.rect.w, textured ? q.v0 : q.rect.h,
                       right ? q.u1 : q.u0, bottom ? q.v1 : q.v0,
-                      cr, cg, cb, ca, q.radius, q.stroke, fl, q.page};
+                      cr, cg, cb, ca,
+                      textured ? q.u1 : q.radius, textured ? q.v1 : q.stroke,
+                      fl, q.page};
     };
     const Vertex tl = corner(false, false), tr = corner(true, false);
     const Vertex bl = corner(false, true), br = corner(true, true);
     const Vertex quad[6] = {tl, tr, br, tl, br, bl};
-    std::memcpy(fr.vertices + fr.vertexCount, quad, sizeof(quad));
+    if (Vertex* v = addVertices(6)) std::memcpy(v, quad, sizeof(quad));
+}
+
+// Room for `count` more vertices in this frame's buffer, as part of the current
+// batch; null when it is full.
+Vertex* VulkanCanvas::Impl::addVertices(std::uint32_t count) {
+    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
+    if (static_cast<std::size_t>(fr.vertexCount) + count >
+        kVertexBufferSize / sizeof(Vertex)) {
+        std::fprintf(stderr, "[vulkan] vertex buffer overflow — frame dropped\n");
+        return nullptr;
+    }
     if (batches.empty()) {
         batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
     }
-    fr.vertexCount += 6;
-    batches.back().vertexCount += 6;
+    Vertex* v = fr.vertices + fr.vertexCount;
+    fr.vertexCount += count;
+    batches.back().vertexCount += count;
+    return v;
 }
 
 void VulkanCanvas::Impl::newBatch() {
@@ -1483,6 +1698,160 @@ void VulkanCanvas::drawPoints(const std::vector<Point>& pts, Color c,
         q.rect = RectF{p.x - radius, p.y - radius, radius * 2.f, radius * 2.f};
         impl_->addQuad(q, c);
     }
+}
+
+void VulkanCanvas::fillPolygon(const std::vector<Point>& pts, Color c) {
+    if (!impl_ || !impl_->frameActive || impl_->emptyClipLevels > 0) return;
+    const Mesh mesh = Mesh::polygon(pts);
+    if (mesh.indices().size() > kMaxStreamedIndices) return drawMesh(mesh, c);
+    // A small one goes with the other shapes: cheaper than a draw call.
+    const Affine2D& m = transform();
+    if (mesh.empty() || m.bounds(mesh.bounds()).intersected(impl_->currentClip).empty()) return;
+    Vertex* v = impl_->addVertices(static_cast<std::uint32_t>(mesh.indices().size()));
+    if (!v) return;
+    Vertex corner{};
+    corner.r = c.r / 255.f;
+    corner.g = c.g / 255.f;
+    corner.b = c.b / 255.f;
+    corner.a = c.a / 255.f;
+    corner.flags = static_cast<float>(kShapeFlagSolid);
+    for (const std::uint32_t i : mesh.indices()) {
+        const Point p = m.apply(mesh.vertices()[i]);
+        corner.posX = p.x;
+        corner.posY = p.y;
+        *v++ = corner;
+    }
+}
+
+void VulkanCanvas::drawMesh(const Mesh& mesh, Color c) {
+    if (!impl_ || !impl_->frameActive || impl_->emptyClipLevels > 0 || mesh.empty()) return;
+    const Affine2D& m = transform();
+    if (m.bounds(mesh.bounds()).intersected(impl_->currentClip).empty()) return;
+    const GpuMesh* g = impl_->gpuMesh(mesh);
+    if (!g) return;
+    Batch b;
+    b.vertexCount = g->indexCount;
+    b.scissor = impl_->scissorFor(impl_->currentClip);
+    b.meshBuf = g->block->buf;
+    b.meshVertices = g->vertices;
+    b.meshIndices = g->indices;
+    b.mesh = {{m.a, m.b, m.c, m.d}, {m.tx, m.ty}, {},
+              {c.r / 255.f, c.g / 255.f, c.b / 255.f, c.a / 255.f}};
+    impl_->batches.push_back(b);
+    impl_->newBatch();
+}
+
+bool VulkanCanvas::Impl::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                      VkMemoryPropertyFlags props, VkBuffer& buf,
+                                      VkDeviceMemory& mem) {
+    VkBufferCreateInfo bc{};
+    bc.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    bc.size = size;
+    bc.usage = usage;
+    buf = VK_NULL_HANDLE;
+    mem = VK_NULL_HANDLE;
+    if (vkCreateBuffer(device, &bc, nullptr, &buf) != VK_SUCCESS) return false;
+    VkMemoryRequirements req{};
+    vkGetBufferMemoryRequirements(device, buf, &req);
+    VkMemoryAllocateInfo ai{};
+    ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    ai.allocationSize = req.size;
+    ai.memoryTypeIndex = findMemoryType(gpu, req.memoryTypeBits, props);
+    if (vkAllocateMemory(device, &ai, nullptr, &mem) == VK_SUCCESS &&
+        vkBindBufferMemory(device, buf, mem, 0) == VK_SUCCESS)
+        return true;
+    if (mem) vkFreeMemory(device, mem, nullptr);
+    vkDestroyBuffer(device, buf, nullptr);
+    std::fprintf(stderr, "[vulkan] no memory for a mesh of %llu bytes\n",
+                 static_cast<unsigned long long>(size));
+    return false;
+}
+
+// A block with room for `size` more bytes.
+MeshBlock* VulkanCanvas::Impl::meshBlock(VkDeviceSize size) {
+    for (const auto& b : meshBlocks)
+        if (b->size - b->used >= size) return b.get();
+    auto block = std::make_unique<MeshBlock>();
+    block->size = std::max(size, kMeshBlockSize);
+    if (!createBuffer(block->size,
+                      VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+                          VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, block->buf, block->mem))
+        return nullptr;
+    meshBlocks.push_back(std::move(block));
+    return meshBlocks.back().get();
+}
+
+// The GPU's copy of a mesh, sent there when it is drawn for the first time.
+GpuMesh* VulkanCanvas::Impl::gpuMesh(const Mesh& mesh) {
+    if (auto it = meshes.find(mesh.id()); it != meshes.end()) {
+        it->second.lastUsed = submits;
+        return &it->second;
+    }
+    const VkDeviceSize vertexBytes = mesh.vertices().size() * sizeof(Point);
+    const VkDeviceSize indexBytes = mesh.indices().size() * sizeof(std::uint32_t);
+    Upload u;
+    u.size = vertexBytes + indexBytes;
+    if (!createBuffer(u.size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                      u.staging, u.mem))
+        return nullptr;
+    void* to = nullptr;
+    MeshBlock* block = nullptr;
+    if (vkMapMemory(device, u.mem, 0, u.size, 0, &to) != VK_SUCCESS ||
+        !(block = meshBlock(u.size))) {
+        freeUpload(u);
+        return nullptr;
+    }
+    std::memcpy(to, mesh.vertices().data(), vertexBytes);
+    std::memcpy(static_cast<std::uint8_t*>(to) + vertexBytes, mesh.indices().data(), indexBytes);
+    vkUnmapMemory(device, u.mem);
+    u.dst = block->buf;
+    u.offset = block->used;
+    uploads.push_back(u);
+
+    GpuMesh g;
+    g.lifetime = mesh.lifetime();
+    g.block = block;
+    g.vertices = block->used;
+    g.indices = block->used + vertexBytes;
+    g.indexCount = static_cast<std::uint32_t>(mesh.indices().size());
+    g.lastUsed = submits;
+    block->used += u.size;
+    ++block->live;
+    return &meshes.emplace(mesh.id(), std::move(g)).first->second;
+}
+
+void VulkanCanvas::Impl::freeUpload(const Upload& u) {
+    vkDestroyBuffer(device, u.staging, nullptr);
+    vkFreeMemory(device, u.mem, nullptr);
+}
+
+// Frees what neither the app nor a frame on the GPU uses any more.
+void VulkanCanvas::Impl::freeUnusedMeshes() {
+    std::erase_if(oldUploads, [this](const Upload& u) {
+        if (u.submit + kFramesInFlight > submits) return false;
+        freeUpload(u);
+        return true;
+    });
+    std::erase_if(meshes, [this](const auto& e) {
+        const GpuMesh& g = e.second;
+        if (!g.lifetime.expired() || g.lastUsed + kFramesInFlight > submits) return false;
+        --g.block->live;
+        return true;
+    });
+    bool spare = false;   // one empty block is kept for the next mesh
+    std::erase_if(meshBlocks, [&](const auto& b) {
+        if (b->live > 0) return false;
+        b->used = 0;
+        if (!spare && b->size == kMeshBlockSize) {
+            spare = true;
+            return false;
+        }
+        vkDestroyBuffer(device, b->buf, nullptr);
+        vkFreeMemory(device, b->mem, nullptr);
+        return true;
+    });
 }
 
 void VulkanCanvas::pushClip(const RectF& r) {

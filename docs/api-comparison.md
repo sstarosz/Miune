@@ -155,6 +155,7 @@ references in handlers or sections, they run after the function has returned.
 | `LazyColumn { items(...) { } }` | `LazyColumn(m, itemCount, itemHeight, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
 | `Canvas(modifier) { drawRect(...) }` | `DrawArea(Modifier, [](DrawScope& d) { d.fillRect(...); })` |
 | `withTransform({ translate(..); scale(..) }) { ... }` | `d.pushTransform(Affine2D::translate(..) * Affine2D::scale(..)); ... d.popTransform();` |
+| `drawPath(path, color)` | `d.fillPolygon(points, color)`, or `d.drawMesh(mesh, color)` for a large shape drawn every frame (straight edges only) |
 | `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
 | `Card {}` / `Icon()` / `Image()` | — (roadmap) |
 

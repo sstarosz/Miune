@@ -4,6 +4,10 @@
 //   bit 0 (1)  textured quad: sample the glyph/image atlas
 //   bit 1 (2)  stroke: rounded-rect RING (fill is the solid rounded rect)
 //   bit 2 (4)  ClearType glyph: the atlas holds per-channel (R,G,B) coverage
+//   bit 3 (8)  solid: just the color (polygons and meshes)
+//
+// The target is multisampled, which antialiases the edges of polygons and
+// rotated images. Shapes compute their own, finer coverage below.
 //
 // Output is PREMULTIPLIED alpha (blending: ONE / ONE_MINUS_SRC_ALPHA), like
 // the Direct2D backend, so the two backends composite identically.
@@ -91,9 +95,12 @@ void main() {
     const int flags = int(vShape.z + 0.5);
 
     if ((flags & 1) != 0) {
-        // Textured quad: glyph atlas pages < 256, image pages >= 256.
+        // Textured quad: glyph atlas pages < 256, image pages >= 256. At a
+        // partly covered pixel vUV may lie outside of the quad: stay within
+        // the picture (vRectSize = its first texel, vShape.xy = its last).
+        vec2 uv = clamp(vUV, vRectSize, vShape.xy);
         if (vShape.w < 256.0) {
-            vec3 cov = texture(uAtlas, vec3(vUV, vShape.w)).rgb;
+            vec3 cov = texture(uAtlas, vec3(uv, vShape.w)).rgb;
             vec3 fg = vColor.rgb;
 #ifdef MIUNE_DUAL_SOURCE
             if ((flags & 4) != 0) {
@@ -116,9 +123,14 @@ void main() {
             emit(vec4(fg * a, a), vec3(a));
             return;
         }
-        vec4 col = texture(uImages, vec3(vUV, vShape.w - 256.0)) * vColor;
+        vec4 col = texture(uImages, vec3(uv, vShape.w - 256.0)) * vColor;
         if (col.a <= 0.0) discard;
         emit(col, vec3(col.a));
+        return;
+    }
+
+    if ((flags & 8) != 0) {
+        emit(vec4(vColor.rgb * vColor.a, vColor.a), vec3(vColor.a));
         return;
     }
 

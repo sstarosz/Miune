@@ -359,7 +359,7 @@ static Element LevelMeter(State<float> level) {
   Drawing is clipped to the element.
 - **Primitives** are those of `Canvas`: `fillRect`, `fillRoundedRect`,
   `strokeRoundedRect`, `drawText`, `drawImage`, `drawPolyline`, `drawPoints`,
-  plus `measureText` and `pushClip` / `popClip`. Positions and sizes may be
+  `fillPolygon`, `drawMesh`, plus `measureText` and `pushClip` / `popClip`. Positions and sizes may be
   fractions; `{x * w, 0, 1, d.height()}` takes ints and floats mixed.
 - **State** read in `onDraw` counts as read by the section that built the
   element, so a write repaints it. `currentTheme()` works too. Capture by
@@ -404,6 +404,40 @@ static Element PanAndZoom() {
 - **Widths** of lines, corner radii and text scale too. For a line that stays
   1 DIP wide, draw it `1 / view.scaleFactor()` wide.
 - **Clips** stay upright: a rotated clip is the bounding box of its rect.
+
+### Polygons and meshes
+
+`d.fillPolygon(points, color)` fills a ring of points, which may bend inwards.
+It suits small shapes that change, such as an arrow or a marker. For a large
+shape that stays the same, such as a map, build a `Mesh` once and draw it in
+every frame: the GPU keeps its copy.
+
+```cpp
+static Element Map(State<Affine2D> view) {
+    auto land = remember<Mesh>([] { return Mesh::polygons({coast(), lake(), island()}); });
+    return DrawArea(
+        Modifier{}.fillMaxWidth().weight(1),
+        [view, land](DrawScope& d) {
+            d.pushTransform(view);
+            d.drawMesh(land, currentTheme().success);
+            d.popTransform();
+        });
+}
+```
+
+- **Rings:** `Mesh::polygon(ring)` fills one ring, `Mesh::polygons(rings)`
+  several, in any order and direction. A ring inside another one is a hole in
+  it, and a ring inside that hole is filled again. Rings should not cross
+  themselves or each other.
+- **Triangles** of your own: `Mesh(vertices, indices)`, three indices each.
+  They should not overlap, or a translucent color may show twice there.
+- **Cost:** building a mesh of 10,000 points takes a few milliseconds, one of
+  100,000 points about 50, and up to a second with hundreds of holes. A `Mesh`
+  can be built on another thread. Copies of it share the same triangles, and
+  the GPU copy goes away with the last one.
+- **Very large meshes** (over about 100,000 points) draw fastest on Vulkan.
+  Direct2D prepares one in its first frame, which can take a few hundred
+  milliseconds, and may then not reach 60 frames per second when zoomed in.
 
 ## Pointer input
 
@@ -487,6 +521,7 @@ enclosing frame has returned.
 | `LaunchedEffect`           | `LaunchedEffect(key, fn)` coroutine blocks       |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
+| `drawPath` (filled)        | `d.fillPolygon(points, c)` / `d.drawMesh(mesh, c)` |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
 | `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |
 

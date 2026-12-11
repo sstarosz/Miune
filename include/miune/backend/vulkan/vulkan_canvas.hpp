@@ -83,6 +83,8 @@ public:
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) override;
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override;
+    void fillPolygon(const std::vector<Point>& pts, Color c) override;
+    void drawMesh(const Mesh& mesh, Color c) override;
 
 private:
     struct Impl;

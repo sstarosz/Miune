@@ -11,6 +11,7 @@
 #include "miune/core/color.hpp"
 #include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
+#include "miune/core/mesh.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -156,6 +157,18 @@ public:
         (void)pts;
         (void)c;
         (void)radius;
+    }
+    // The inside of a ring of points (the last one connects to the first). It
+    // may bend inwards, but should not cross itself. It is taken apart on
+    // every call: for a large shape, or one with holes, keep a Mesh instead.
+    virtual void fillPolygon(const std::vector<Point>& pts, Color c) {
+        drawMesh(Mesh::polygon(pts), c);
+    }
+    // All triangles of the mesh, in one color. The GPU backends keep their copy
+    // of it between frames, so a large mesh costs little to draw again.
+    virtual void drawMesh(const Mesh& mesh, Color c) {
+        (void)mesh;
+        (void)c;
     }
 
 protected:

@@ -22,6 +22,10 @@ While the version is 0.x, a minor release may break the API.
 - **Fractional drawing coordinates:** the drawing calls also take a `RectF`, and
   `drawText` a `Point`. A custom `Canvas` that only has the whole-DIP calls
   keeps working and draws at the nearest DIP.
+- **Filled polygons and meshes:** `fillPolygon(points, color)` and
+  `drawMesh(mesh, color)` on `Canvas` and `DrawScope`. A `Mesh` is built once,
+  from rings with holes and islands or from triangles, and the GPU keeps it
+  between frames.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.
 
@@ -35,7 +39,8 @@ While the version is 0.x, a minor release may break the API.
 - A rect passed to a `Canvas` as bare braces needs its type now:
   `cv.fillRect(Rect{0, 0, 10, 10}, c)`. `DrawScope` takes braces as before.
 - The Vulkan canvas antialiases the edges of shapes like Direct2D, and draws
-  strokes exactly centered on the edge.
+  strokes exactly centered on the edge. Rotated images have smooth edges too.
+- The Vulkan canvas renders with 4x multisampling, which takes more GPU memory.
 
 ### Fixed
 
@@ -46,6 +51,8 @@ While the version is 0.x, a minor release may break the API.
 - Vulkan: text disappeared for good once the glyph atlas was full, and when it
   was larger than about 200 pixels. Enlarged images faded out at their edges,
   and a clip let one more row and column of pixels through.
+- Vulkan: GPU memory leaked each time the window was resized, and two uploads of
+  text or images in a row were not synchronized.
 
 ## [0.1.0] - 2026-12-10
 
