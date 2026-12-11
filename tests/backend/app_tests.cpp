@@ -5,9 +5,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <limits>
 #include <thread>
 
 #include "miune/backend/win32/app.hpp"
+#include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
@@ -189,11 +191,52 @@ void pointerTests() {
     driver.join();
 }
 
+// Transforms that flatten everything or are not numbers draw nothing; they
+// must not cost Direct2D its render target, which would repaint forever.
+void degenerateTransforms() {
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 100, 100, nullptr,
+                                nullptr, GetModuleHandleW(nullptr), nullptr);
+    D2DCanvas d2d;
+    if (!hwnd || !d2d.init(hwnd)) {
+        report(false, "a Direct2D canvas on a hidden window");
+        return;
+    }
+    const Image img(1, 1, {255, 0, 0, 255});
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    bool ok = true;
+    for (const Affine2D& m :
+         {Affine2D::scale(2.f), Affine2D::scale(0.f), Affine2D::scale(1.f, 0.f),
+          Affine2D::scale(1e-20f), Affine2D::scale(1e20f), Affine2D::scale(nan),
+          Affine2D::translate(nan, 0.f), Affine2D::scale(inf)}) {
+        Canvas& cv = d2d;
+        cv.beginFrame();
+        cv.pushTransform(m);
+        cv.pushClip(Rect{0, 0, 50, 50});
+        cv.fillRect(Rect{0, 0, 10, 10}, Colors::primary);
+        cv.strokeRoundedRect(Rect{0, 0, 10, 10}, 2.f, 1.f, Colors::primary);
+        cv.drawText("text", Font{}, Colors::text, 0, 0);
+        cv.drawImage(img, Rect{0, 0, 10, 10}, 30.f);
+        cv.drawPolyline({{0.f, 0.f}, {10.f, 10.f}}, Colors::text, 1.f);
+        cv.popClip();
+        cv.popTransform();
+        cv.endFrame();
+        if (!cv.ok()) {
+            std::printf("    lost with scale %g, x %g\n", m.a, m.tx);
+            ok = false;
+            d2d.init(hwnd);
+        }
+    }
+    report(ok, "degenerate transforms keep the Direct2D canvas alive");
+    DestroyWindow(hwnd);
+}
+
 int main() {
     report(runApp(true) == 0, "closing the window exits with code 0");
     const int before = g_failed;
     const int code = runApp(false);   // reports if it never paints
     report(code == 0 && g_failed == before, "a second App runs in the same process");
     pointerTests();
+    degenerateTransforms();
     return g_failed == 0 ? 0 : 1;
 }

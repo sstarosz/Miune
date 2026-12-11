@@ -359,7 +359,8 @@ static Element LevelMeter(State<float> level) {
   Drawing is clipped to the element.
 - **Primitives** are those of `Canvas`: `fillRect`, `fillRoundedRect`,
   `strokeRoundedRect`, `drawText`, `drawImage`, `drawPolyline`, `drawPoints`,
-  plus `measureText` and `pushClip` / `popClip`.
+  plus `measureText` and `pushClip` / `popClip`. Positions and sizes may be
+  fractions; `{x * w, 0, 1, d.height()}` takes ints and floats mixed.
 - **State** read in `onDraw` counts as read by the section that built the
   element, so a write repaints it. `currentTheme()` works too. Capture by
   value, and do not write state or call `remember` in `onDraw`.
@@ -369,6 +370,41 @@ static Element LevelMeter(State<float> level) {
 
 Demo: `miune_drawing_demo` (`examples/drawing`).
 
+### Transforms
+
+`d.pushTransform(m)` draws everything up to the matching `popTransform()`
+through an `Affine2D`: moved, scaled, rotated or all of them. Keep one in a
+`State` as the view, and content coordinates stay the same while the user pans
+and zooms:
+
+```cpp
+static Element PanAndZoom() {
+    auto view = rememberState(Affine2D{});
+    return DrawArea(
+        Modifier{}.fillMaxWidth().height(300).pointerInput([view](const PointerEvent& e) {
+            if (e.type == PointerEventType::Drag)
+                view = Affine2D::translate(e.dx, e.dy) * view;
+            if (e.type == PointerEventType::Wheel)   // the point under the mouse stays
+                view = Affine2D::scale(std::pow(1.1f, e.wheel), {e.x, e.y}) * view;
+        }),
+        [view](DrawScope& d) {
+            d.pushTransform(view);
+            d.fillRect({40, 40, 100, 60}, currentTheme().primary);
+            d.popTransform();
+        });
+}
+```
+
+- **Order:** `p * q` applies `q` first, then `p`. Nested pushes combine the
+  same way, so an arrow at `at` is drawn around its own `(0, 0)` with
+  `translate(at.x, at.y) * rotate(degrees)`.
+- **Back to the content:** `view.inverse().apply({e.x, e.y})` is the content
+  under the mouse, `view.inverse().bounds({0, 0, d.width(), d.height()})` the
+  part of it in view.
+- **Widths** of lines, corner radii and text scale too. For a line that stays
+  1 DIP wide, draw it `1 / view.scaleFactor()` wide.
+- **Clips** stay upright: a rotated clip is the bounding box of its rect.
+
 ## Pointer input
 
 `Modifier::pointerInput(f)` gives an element the mouse itself: positions, all
@@ -376,14 +412,14 @@ buttons, drags and the wheel. It works on any element; on a `DrawArea` the
 positions are in the coordinates `onDraw` draws in.
 
 ```cpp
-static Element Canvas2D(State<float> panX, State<float> zoom) {
+static Element Marker(State<Point> at, State<float> radius) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(300).pointerInput(
-            [panX, zoom](const PointerEvent& e) {
-                if (e.type == PointerEventType::Drag) panX = panX + e.dx;
-                if (e.type == PointerEventType::Wheel) zoom = zoom * std::pow(1.1f, e.wheel);
+            [at, radius](const PointerEvent& e) {
+                if (e.type == PointerEventType::Drag) at = Point{e.x, e.y};
+                if (e.type == PointerEventType::Wheel) radius = radius * std::pow(1.1f, e.wheel);
             }),
-        [panX, zoom](DrawScope& d) { /* ... */ });
+        [at, radius](DrawScope& d) { d.drawPoints({at}, currentTheme().primary, radius); });
 }
 ```
 
@@ -450,6 +486,7 @@ enclosing frame has returned.
 | keyed reconciliation       | `Modifier{}.key("id")` (positional by default)  |
 | `LaunchedEffect`           | `LaunchedEffect(key, fn)` coroutine blocks       |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
+| `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
 | `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |
 

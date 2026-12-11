@@ -97,9 +97,9 @@ struct HiddenWindow {
 // Reference text: renders `text` with Direct2D + DirectWrite (the system's
 // default text antialiasing, i.e. ClearType unless turned off; 96 DPI) into a
 // w x h B8G8R8A8 buffer, black on white, with the layout box at (x, y) — what
-// D2DCanvas::drawText does in a window.
+// D2DCanvas::drawText does in a window, under the given transform.
 bool renderD2DText(const std::wstring& text, const Font& font, int x, int y, int w,
-                   int h, std::vector<std::uint8_t>& out) {
+                   int h, std::vector<std::uint8_t>& out, const Affine2D& m = {}) {
     using Microsoft::WRL::ComPtr;
     ComPtr<IWICImagingFactory> wic;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
@@ -140,6 +140,7 @@ bool renderD2DText(const std::wstring& text, const Font& font, int x, int y, int
     rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_DEFAULT);
     rt->BeginDraw();
     rt->Clear(D2D1::ColorF(1.f, 1.f, 1.f, 1.f));
+    rt->SetTransform(D2D1::Matrix3x2F(m.a, m.b, m.c, m.d, m.tx, m.ty));
     rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), fmt.Get(),
                  D2D1::RectF(static_cast<float>(x), static_cast<float>(y),
                              static_cast<float>(w), static_cast<float>(h)),
@@ -566,6 +567,186 @@ int main() {
         CHECK(mismatch * 100 < total * 2);   // < 2% differ (AA edges only)
         CHECK(maxDiff <= 255);
     }
+
+    const Color white{255, 255, 255, 255}, black{0, 0, 0, 255};
+    const Color blue{30, 30, 200, 255}, red{200, 30, 30, 255};
+    auto frame = [&](auto&& scene) {
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, white);
+        scene();
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+    };
+
+    // ---- frame 8: a transformed scene, against the software rasterizer ----
+    {
+        miune::visualtest::RasterCanvas ref;
+        ref.resize(W, H);
+        const Image dot(1, 1, {10, 200, 10, 255});
+        auto scene = [&](Canvas& c) {
+            c.pushTransform(Affine2D::translate(20.f, 10.f) * Affine2D::scale(5.f));
+            c.fillRect(Rect{0, 0, 10, 10}, blue);
+            c.fillRoundedRect(RectF{1.5f, 1.5f, 7, 7}, 2.f, red);
+            c.pushTransform(Affine2D::rotate(90.f, {15.f, 5.f}));   // nested
+            c.fillRect(Rect{12, 0, 6, 3}, black);   // -> x 17..20, y 2..8
+            c.popTransform();
+            c.drawPolyline({{0.f, 14.f}, {10.f, 14.f}}, blue, 1.f);
+            c.drawPoints({{15.f, 14.f}}, red, 2.f);
+            c.popTransform();
+            c.pushTransform(Affine2D::translate(200.f, 60.f) * Affine2D::rotate(30.f));
+            c.fillRect(Rect{-30, -20, 60, 40}, blue);
+            c.drawImage(dot, Rect{-10, -10, 20, 20}, 60.f);   // 90 degrees in all
+            c.popTransform();
+            c.fillRect(Rect{0, 100, 10, 10}, black);   // not transformed any more
+        };
+        ref.beginFrame();
+        ref.fillRect(Rect{0, 0, W, H}, white);
+        scene(ref);
+        frame([&] { scene(cv); });
+        int mismatch = 0;
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const uint32_t rp = ref.pixelAt(x, y);
+                // Edges are soft here and hard there: up to half a step apart.
+                if (!nearColor(at(buf, w, x, y), (rp >> 16) & 0xFF, (rp >> 8) & 0xFF,
+                               rp & 0xFF, 140))
+                    ++mismatch;
+            }
+        std::printf("  transformed scene: %d px differ from the raster reference\n",
+                    mismatch);
+        CHECK(mismatch < 40);
+        CHECK(nearColor(at(buf, w, 45, 35), 200, 30, 30));
+        CHECK(nearColor(at(buf, w, 112, 35), 0, 0, 0));
+        CHECK(nearColor(at(buf, w, 45, 80), 30, 30, 200));
+        CHECK(nearColor(at(buf, w, 209, 69), 10, 200, 10));
+        CHECK(nearColor(at(buf, w, 5, 105), 0, 0, 0));
+    }
+
+    // ---- frame 9: edges stay one pixel sharp at any zoom ----
+    frame([&] {
+        cv.pushTransform(Affine2D::scale(40.f));
+        cv.fillRoundedRect(RectF{1, 1, 3, 3}, 1.f, black);
+        cv.strokeRoundedRect(RectF{4.5f, 1.5f, 2, 2}, 0.f, 0.5f, black);
+        cv.popTransform();
+        cv.pushTransform(Affine2D::scale(0.01f));
+        cv.drawPolyline({{0.f, 17050.f}, {10000.f, 17050.f}}, black, 20.f);   // 0.2 px
+        cv.popTransform();
+    });
+    CHECK(nearColor(at(buf, w, 39, 100), 255, 255, 255, 2));   // left edge at x = 40
+    CHECK(nearColor(at(buf, w, 40, 100), 0, 0, 0, 2));
+    CHECK(nearColor(at(buf, w, 159, 100), 0, 0, 0, 2));        // right edge at x = 160
+    CHECK(nearColor(at(buf, w, 160, 100), 255, 255, 255, 2));
+    CHECK(nearColor(at(buf, w, 169, 100), 255, 255, 255, 2));  // ring: 170..190
+    CHECK(nearColor(at(buf, w, 170, 100), 0, 0, 0, 2));
+    CHECK(nearColor(at(buf, w, 189, 100), 0, 0, 0, 2));
+    CHECK(nearColor(at(buf, w, 190, 100), 255, 255, 255, 2));
+    {
+        const Pixel thin = at(buf, w, 50, 170);   // a fifth of a pixel: light gray
+        std::printf("  0.2 px line: %d\n", thin.r);
+        CHECK(thin.r > 180 && thin.r < 225);
+    }
+
+    // ---- frame 10: clips are transformed, and no pixel leaks out of them ----
+    frame([&] {
+        cv.pushClip(Rect{10, 10, 20, 20});
+        cv.fillRect(Rect{0, 0, W, H}, blue);
+        cv.popClip();
+        cv.pushTransform(Affine2D::translate(50.f, 10.f) * Affine2D::scale(2.f));
+        cv.pushClip(Rect{0, 0, 10, 10});
+        cv.popTransform();   // the clip stays where it was pushed
+        cv.fillRect(Rect{0, 0, W, H}, red);
+        cv.popClip();
+        cv.pushTransform(Affine2D::rotate(45.f, {150.f, 50.f}));
+        cv.pushClip(Rect{140, 40, 20, 20});   // bounding box: 135.9 .. 164.1
+        cv.popTransform();
+        cv.fillRect(Rect{0, 0, W, H}, black);
+        cv.popClip();
+    });
+    CHECK(nearColor(at(buf, w, 10, 10), 30, 30, 200));
+    CHECK(nearColor(at(buf, w, 29, 29), 30, 30, 200));
+    CHECK(nearColor(at(buf, w, 30, 20), 255, 255, 255));
+    CHECK(nearColor(at(buf, w, 20, 30), 255, 255, 255));
+    CHECK(nearColor(at(buf, w, 50, 10), 200, 30, 30));
+    CHECK(nearColor(at(buf, w, 69, 29), 200, 30, 30));
+    CHECK(nearColor(at(buf, w, 70, 20), 255, 255, 255));
+    CHECK(nearColor(at(buf, w, 138, 38), 0, 0, 0));      // the box's corner
+    CHECK(nearColor(at(buf, w, 133, 50), 255, 255, 255));
+    CHECK(nearColor(at(buf, w, 167, 50), 255, 255, 255));
+
+    // ---- frame 11: transformed text, against Direct2D ----
+    {
+        const Font font{"Segoe UI", 14.f, FontWeight::Regular};
+        const struct {
+            const char* name;
+            Affine2D m;
+        } cases[] = {
+            {"zoomed in", Affine2D::translate(10.3f, 20.6f) * Affine2D::scale(2.35f)},
+            {"zoomed out", Affine2D::translate(10.f, 20.f) * Affine2D::scale(0.6f)},
+            {"rotated", Affine2D::translate(40.f, 10.f) * Affine2D::rotate(35.f) *
+                            Affine2D::scale(1.5f)},
+            {"stretched", Affine2D::translate(10.f, 20.f) * Affine2D::scale(2.f, 1.f)},
+            {"huge", Affine2D::translate(-30.f, -100.f) * Affine2D::scale(16.f)},
+        };
+        for (const auto& k : cases) {
+            frame([&] {
+                cv.pushTransform(k.m);
+                cv.drawText("Scale 10%", font, black, 2, 3);
+                cv.popTransform();
+            });
+            std::vector<std::uint8_t> ref;
+            if (!renderD2DText(L"Scale 10%", font, 2, 3, W, H, ref, k.m)) {
+                std::printf("  no Direct2D reference\n");
+                break;
+            }
+            const Ink a = inkOf(buf, w, W, H), b = inkOf(ref, W, W, H);
+            const double ratio = static_cast<double>(a.sum) / static_cast<double>(b.sum);
+            std::printf("  %s text vs D2D: ink ratio %.3f, bbox vk (%d,%d)-(%d,%d) "
+                        "d2d (%d,%d)-(%d,%d)\n",
+                        k.name, ratio, a.x0, a.y0, a.x1, a.y1, b.x0, b.y0, b.x1, b.y1);
+            CHECK(b.sum > 0 && ratio > 0.9 && ratio < 1.1);
+            CHECK(std::abs(a.x0 - b.x0) <= 2 && std::abs(a.y0 - b.y0) <= 2 &&
+                  std::abs(a.x1 - b.x1) <= 2 && std::abs(a.y1 - b.y1) <= 2);
+        }
+    }
+
+    // ---- zooming text for a long time: every size adds glyphs to the atlas,
+    // which must make room instead of losing the text ----
+    {
+        const Font font{"Segoe UI", 14.f, FontWeight::Regular};
+        const std::string text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        int missing = 0;
+        for (int i = 0; i < 300; ++i) {
+            const float zoom = 1.f + static_cast<float>(i) * 0.02f;
+            cv.beginFrame();
+            cv.fillRect(Rect{0, 0, W, H}, white);
+            cv.pushTransform(Affine2D::scale(zoom));
+            cv.drawText(text, font, black, 2, 2);
+            cv.popTransform();
+            cv.endFrame();
+            if (i % 10 != 0 && i != 299) continue;
+            CHECK(cv.readPixels(buf, w, h));
+            // The first letter of the line, always in view.
+            const int box = static_cast<int>(14.f * zoom);
+            if (inkOf(buf, w, std::min(w, box), std::min(h, 2 * box)).sum < 2000) ++missing;
+        }
+        CHECK(missing == 0);
+        frame([&] { cv.drawText("wait 250 ms", font, black, 2, 2); });
+        CHECK(inkOf(buf, w, w, h).sum > 5000);   // the first glyphs came back
+        std::printf("  300 text sizes: %d frames without text\n", missing);
+    }
+
+    // ---- transforms nothing can be seen through, and one left pushed ----
+    frame([&] {
+        cv.pushTransform(Affine2D::scale(0.f));
+        cv.fillRect(Rect{0, 0, W, H}, black);
+        cv.drawText("x", Font{}, black, 0, 0);
+        cv.drawPolyline({{0.f, 0.f}, {50.f, 50.f}}, black, 2.f);
+        cv.popTransform();
+        cv.pushTransform(Affine2D::translate(1000.f, 0.f));
+    });
+    CHECK(inkOf(buf, w, w, h).sum == 0);
+    frame([&] { cv.fillRect(Rect{10, 10, 10, 10}, black); });
+    CHECK(nearColor(at(buf, w, 15, 15), 0, 0, 0));
 
     std::printf("vulkan tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);

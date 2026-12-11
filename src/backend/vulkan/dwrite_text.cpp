@@ -124,8 +124,9 @@ namespace {
 // hands us pixel-aligned baselines.
 class GlyphCollector final : public IDWriteTextRenderer {
 public:
-    GlyphCollector(DWriteText::Impl& impl, std::vector<PlacedGlyph>& out)
-        : impl_(impl), out_(out) {}
+    GlyphCollector(DWriteText::Impl& impl, float scale, Point offset,
+                   std::vector<PlacedGlyph>& out)
+        : impl_(impl), scale_(scale), offset_(offset), out_(out) {}
 
     // IUnknown (stack object: reference counting is a formality)
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** obj) override {
@@ -146,7 +147,7 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*, DWRITE_MATRIX* m) override {
-        *m = DWRITE_MATRIX{1.f, 0.f, 0.f, 1.f, 0.f, 0.f};
+        *m = DWRITE_MATRIX{scale_, 0.f, 0.f, scale_, offset_.x, offset_.y};
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*, FLOAT* ppd) override {
@@ -163,7 +164,7 @@ public:
         if (!run || !run->fontFace || run->glyphCount == 0) return S_OK;
         const float dpi = impl_.dpiScale;
         const std::uint32_t face = impl_.faceId(run->fontFace);
-        const float emPx = run->fontEmSize * dpi;
+        const float emPx = run->fontEmSize * scale_ * dpi;
         const bool rtl = (run->bidiLevel & 1) != 0;
         float pen = baselineX;   // DIPs
         for (UINT32 i = 0; i < run->glyphCount; ++i) {
@@ -175,7 +176,7 @@ public:
             // Integer pixel + one of kSubpixelSteps horizontal phases (each
             // phase is rasterized separately, so glyphs keep DirectWrite's
             // natural, unrounded spacing). The baseline snaps to a pixel.
-            const float px = gx * dpi;
+            const float px = (gx * scale_ + offset_.x) * dpi;
             float ix = std::floor(px);
             int bucket = static_cast<int>(std::lround((px - ix) * kSubpixelSteps));
             if (bucket >= kSubpixelSteps) {
@@ -185,7 +186,7 @@ public:
             PlacedGlyph g;
             g.key = makeKey(face, run->glyphIndices[i], emPx, bucket);
             g.x = static_cast<int>(ix);
-            g.y = static_cast<int>(std::lround(gy * dpi));
+            g.y = static_cast<int>(std::lround((gy * scale_ + offset_.y) * dpi));
             out_.push_back(g);
             pen += rtl ? -adv : adv;
         }
@@ -207,6 +208,8 @@ public:
 
 private:
     DWriteText::Impl& impl_;
+    float scale_;
+    Point offset_;
     std::vector<PlacedGlyph>& out_;
 };
 
@@ -263,13 +266,13 @@ Size DWriteText::measure(std::string_view text, const Font& font) {
                 static_cast<int>(std::ceil(m.height))};
 }
 
-bool DWriteText::layout(std::string_view text, const Font& font, float x, float y,
-                        std::vector<PlacedGlyph>& out) {
+bool DWriteText::layout(std::string_view text, const Font& font, Point at, float scale,
+                        Point offset, std::vector<PlacedGlyph>& out) {
     if (!ok() || text.empty()) return false;
     auto layout = impl_->makeLayout(text, font);
     if (!layout) return false;
-    GlyphCollector collector(*impl_, out);
-    return SUCCEEDED(layout->Draw(nullptr, &collector, x, y));
+    GlyphCollector collector(*impl_, scale, offset, out);
+    return SUCCEEDED(layout->Draw(nullptr, &collector, at.x, at.y));
 }
 
 bool DWriteText::rasterize(std::uint64_t key, GlyphBitmap& out) {

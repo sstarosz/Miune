@@ -58,13 +58,28 @@ public:
     void beginFrame() override;
     void endFrame() override;
     Size measureText(std::string_view text, const Font& font) override;
-    void pushClip(const Rect& r) override;
+    void pushClip(const Rect& r) override { pushClip(RectF(r)); }
+    void pushClip(const RectF& r) override;
     void popClip() override;
-    void fillRect(const Rect& r, Color c) override;
-    void fillRoundedRect(const Rect& r, float radius, Color c) override;
-    void strokeRoundedRect(const Rect& r, float radius, float strokeWidth, Color c) override;
-    void drawText(std::string_view text, const Font& font, Color c, int x, int y) override;
+    void fillRect(const Rect& r, Color c) override { fillRect(RectF(r), c); }
+    void fillRect(const RectF& r, Color c) override;
+    void fillRoundedRect(const Rect& r, float radius, Color c) override {
+        fillRoundedRect(RectF(r), radius, c);
+    }
+    void fillRoundedRect(const RectF& r, float radius, Color c) override;
+    void strokeRoundedRect(const Rect& r, float radius, float strokeWidth, Color c) override {
+        strokeRoundedRect(RectF(r), radius, strokeWidth, c);
+    }
+    void strokeRoundedRect(const RectF& r, float radius, float strokeWidth, Color c) override;
+    void drawText(std::string_view text, const Font& font, Color c, int x, int y) override {
+        drawText(text, font, c, Point{static_cast<float>(x), static_cast<float>(y)});
+    }
+    void drawText(std::string_view text, const Font& font, Color c, Point at) override;
     void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+                   float pivotX = 0.5f, float pivotY = 0.5f) override {
+        drawImage(img, RectF(dest), rotationDegrees, pivotX, pivotY);
+    }
+    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) override;
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override;

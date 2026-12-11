@@ -12,6 +12,7 @@
 #include "miune/core/draw_scope.hpp"
 #include "miune/core/effect.hpp"
 #include "miune/core/element.hpp"
+#include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"

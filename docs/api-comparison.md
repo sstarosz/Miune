@@ -154,6 +154,8 @@ references in handlers or sections, they run after the function has returned.
 | `Arrangement.spacedBy(12.dp)` | `Spacer(Modifier{}.size(0, 12))` inside the column (v1) |
 | `LazyColumn { items(...) { } }` | `LazyColumn(m, itemCount, itemHeight, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
 | `Canvas(modifier) { drawRect(...) }` | `DrawArea(Modifier, [](DrawScope& d) { d.fillRect(...); })` |
+| `withTransform({ translate(..); scale(..) }) { ... }` | `d.pushTransform(Affine2D::translate(..) * Affine2D::scale(..)); ... d.popTransform();` |
+| `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
 | `Card {}` / `Icon()` / `Image()` | — (roadmap) |
 
 ---

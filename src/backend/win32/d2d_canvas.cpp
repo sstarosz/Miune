@@ -17,6 +17,10 @@ namespace {
 constexpr uint64_t kBitmapKeepFrames = 120;   // unused bitmaps live this long
 
 inline float fclamp01(float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); }
+
+inline D2D1_RECT_F d2dRect(const RectF& r) {
+    return D2D1::RectF(r.x, r.y, r.right(), r.bottom());
+}
 } // namespace
 
 bool D2DCanvas::init(HWND hwnd) {
@@ -63,6 +67,7 @@ void D2DCanvas::resize(HWND hwnd) {
 
 void D2DCanvas::beginFrame() {
     if (rt_) rt_->BeginDraw();
+    resetTransform();
 }
 
 void D2DCanvas::endFrame() {
@@ -102,50 +107,46 @@ Size D2DCanvas::measureText(std::string_view text, const Font& font) {
                 static_cast<int>(std::ceil(m.height))};
 }
 
-void D2DCanvas::pushClip(const Rect& r) {
+void D2DCanvas::transformChanged() {
     if (!rt_) return;
-    rt_->PushAxisAlignedClip(
-        D2D1::RectF(static_cast<float>(r.x), static_cast<float>(r.y),
-                    static_cast<float>(r.right()), static_cast<float>(r.bottom())),
-        D2D1_ANTIALIAS_MODE_ALIASED);
+    const Affine2D& m = transform();
+    rt_->SetTransform(D2D1::Matrix3x2F(m.a, m.b, m.c, m.d, m.tx, m.ty));
+}
+
+void D2DCanvas::pushClip(const RectF& r) {
+    // Under a transform, Direct2D clips to the bounding box as well.
+    if (rt_) rt_->PushAxisAlignedClip(d2dRect(r), D2D1_ANTIALIAS_MODE_ALIASED);
 }
 
 void D2DCanvas::popClip() {
     if (rt_) rt_->PopAxisAlignedClip();
 }
 
-void D2DCanvas::fillRect(const Rect& r, Color c) {
+void D2DCanvas::fillRect(const RectF& r, Color c) {
     if (!rt_) return;
     auto br = brush(c);
     if (!br) return;
-    rt_->FillRectangle(D2D1::RectF(static_cast<float>(r.x), static_cast<float>(r.y),
-                                   static_cast<float>(r.right()), static_cast<float>(r.bottom())),
-                       br.Get());
+    rt_->FillRectangle(d2dRect(r), br.Get());
 }
 
-void D2DCanvas::fillRoundedRect(const Rect& r, float radius, Color c) {
+void D2DCanvas::fillRoundedRect(const RectF& r, float radius, Color c) {
     if (!rt_) return;
     auto br = brush(c);
     if (!br) return;
-    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
-        D2D1::RectF(static_cast<float>(r.x), static_cast<float>(r.y),
-                    static_cast<float>(r.right()), static_cast<float>(r.bottom())),
-        radius, radius);
+    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(d2dRect(r), radius, radius);
     rt_->FillRoundedRectangle(rr, br.Get());
 }
 
-void D2DCanvas::strokeRoundedRect(const Rect& r, float radius, float strokeWidth, Color c) {
+void D2DCanvas::strokeRoundedRect(const RectF& r, float radius, float strokeWidth,
+                                  Color c) {
     if (!rt_) return;
     auto br = brush(c);
     if (!br) return;
-    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
-        D2D1::RectF(static_cast<float>(r.x), static_cast<float>(r.y),
-                    static_cast<float>(r.right()), static_cast<float>(r.bottom())),
-        radius, radius);
+    const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(d2dRect(r), radius, radius);
     rt_->DrawRoundedRectangle(rr, br.Get(), strokeWidth);
 }
 
-void D2DCanvas::drawText(std::string_view text, const Font& font, Color c, int x, int y) {
+void D2DCanvas::drawText(std::string_view text, const Font& font, Color c, Point at) {
     if (!rt_ || !dw_) return;
     auto fmt = format(font);
     auto br = brush(c);
@@ -153,14 +154,13 @@ void D2DCanvas::drawText(std::string_view text, const Font& font, Color c, int x
     const std::wstring w = toWide(text);
     if (w.empty()) return;
     const Size m = measureText(text, font);
-    const D2D1_RECT_F rect = D2D1::RectF(static_cast<float>(x), static_cast<float>(y),
-                                         static_cast<float>(x + m.w), static_cast<float>(y + m.h));
-    rt_->DrawText(w.c_str(), static_cast<UINT32>(w.size()), fmt.Get(), rect, br.Get());
+    rt_->DrawText(w.c_str(), static_cast<UINT32>(w.size()), fmt.Get(),
+                  d2dRect({at.x, at.y, m.w, m.h}), br.Get());
 }
 
 // ---- extended primitives ---------------------------------------------------
 
-void D2DCanvas::drawImage(const Image& img, const Rect& dest,
+void D2DCanvas::drawImage(const Image& img, const RectF& dest,
                           float rotationDegrees, float pivotX, float pivotY) {
     if (!rt_ || img.empty()) return;
     ID2D1Bitmap* bmp = nullptr;
@@ -194,19 +194,15 @@ void D2DCanvas::drawImage(const Image& img, const Rect& dest,
     }
     if (!bmp) return;
 
-    const float px = static_cast<float>(dest.x) + dest.w * pivotX;
-    const float py = static_cast<float>(dest.y) + dest.h * pivotY;
+    const float px = dest.x + dest.w * pivotX;
+    const float py = dest.y + dest.h * pivotY;
     D2D1_MATRIX_3X2_F old{};
     rt_->GetTransform(&old);
     D2D1_MATRIX_3X2_F m = D2D1::Matrix3x2F::Translation(-px, -py) *
                           D2D1::Matrix3x2F::Rotation(rotationDegrees) *
                           D2D1::Matrix3x2F::Translation(px, py);
     rt_->SetTransform(m * old);
-    rt_->DrawBitmap(bmp,
-                    D2D1::RectF(static_cast<float>(dest.x), static_cast<float>(dest.y),
-                                static_cast<float>(dest.right()),
-                                static_cast<float>(dest.bottom())),
-                    1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    rt_->DrawBitmap(bmp, d2dRect(dest), 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
     rt_->SetTransform(old);
 }
 

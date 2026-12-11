@@ -49,6 +49,11 @@ std::string str(const std::vector<Point>& pts) {
     }
     return s;
 }
+std::string str(const Affine2D& m) {
+    char buf[128];
+    std::snprintf(buf, sizeof buf, "%g %g %g %g %g %g", m.a, m.b, m.c, m.d, m.tx, m.ty);
+    return buf;
+}
 
 // Records every call with its canvas coordinates.
 struct RecordingCanvas : Canvas {
@@ -93,6 +98,9 @@ struct RecordingCanvas : Canvas {
     void drawPoints(const std::vector<Point>& pts, Color, float) override {
         ops.push_back("points" + str(pts));
     }
+
+protected:
+    void transformChanged() override { ops.push_back("transform " + str(transform())); }
 };
 
 using Ops = std::vector<std::string>;
@@ -203,6 +211,58 @@ static void test_nested_clips() {
                            "clip 11,11 2x2", "unclip", "unclip"}));
     CHECK(s.cv.clipDepth == 0 && !s.cv.underflow);
     std::printf("ok: DrawScope keeps clips balanced\n");
+}
+
+// Local coordinates go through the pushed transform; what the canvas gets is
+// that transform moved to the element, and the coordinates as they were given.
+static void test_transform() {
+    Scene s(elementRoot([]() -> Element {
+        return Column(
+            Modifier{}.padding(10, 20),
+            DrawArea(Modifier{}.size(100, 50), [](DrawScope& d) {
+                d.pushTransform(Affine2D::translate(5.f, 6.f) * Affine2D::scale(2.f));
+                d.fillRect({1, 2, 3, 4}, Colors::text);
+                d.drawPoints({{7.f, 8.f}}, Colors::text, 1.f);
+                d.drawText("hi", Font{}, Colors::text, 3, 4);
+                d.pushTransform(Affine2D::translate(1.f, 1.f));
+                d.drawPolyline({{0.f, 0.f}, {1.f, 1.f}}, Colors::text, 1.f);
+                d.popTransform();
+                d.pushClip({0, 0, 9, 9});
+                d.popClip();
+                d.popTransform();
+                d.popTransform();   // unbalanced: ignored
+                d.fillRect({1, 2, 3, 4}, Colors::text);
+            }));
+    }));
+    CHECK(s.frame());
+    CHECK((s.cv.ops == Ops{"clip 10,20 100x50", "transform 2 0 0 2 15 26",
+                           "rect 1,2 3x4", "points 7,8", "text hi 3,4",
+                           "transform 2 0 0 2 17 28", "line 0,0 1,1",
+                           "transform 2 0 0 2 15 26", "clip 0,0 9x9", "unclip",
+                           "transform 1 0 0 1 0 0", "rect 11,22 3x4", "unclip"}));
+    std::printf("ok: DrawScope transforms in local coordinates\n");
+}
+
+// Transforms left pushed, also by a throw, do not reach the next element.
+static void test_open_transforms() {
+    Scene s(elementRoot([]() -> Element {
+        return Column(
+            DrawArea(Modifier{}.size(10, 10), [](DrawScope& d) {
+                d.pushTransform(Affine2D::scale(2.f));
+                d.pushClip({0, 0, 1, 1});
+                d.pushTransform(Affine2D::scale(2.f));
+                throw std::runtime_error("boom");
+            }),
+            DrawArea(Modifier{}.size(10, 10),
+                     [](DrawScope& d) { d.pushTransform(Affine2D::scale(3.f)); }),
+            Text("after"));
+    }));
+    s.comp.setErrorHandler([](const std::string&) {});
+    CHECK(s.frame());
+    CHECK(s.cv.transform() == Affine2D{});
+    CHECK(s.cv.clipDepth == 0 && !s.cv.underflow);
+    CHECK(!s.cv.ops.empty() && s.cv.ops.back() == "text after 0,20");
+    std::printf("ok: DrawScope closes open transforms\n");
 }
 
 // A State only read while drawing still recomposes the section that built the
@@ -356,6 +416,8 @@ int main() {
     test_weight_and_fill();
     test_empty_area_is_not_drawn();
     test_nested_clips();
+    test_transform();
+    test_open_transforms();
     test_state_read_in_on_draw();
     test_values_captured_by_composable();
     test_theme_in_on_draw();
