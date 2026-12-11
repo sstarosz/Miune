@@ -2,7 +2,7 @@
 //
 // DrawPlot draws a grid, a curve and a dot moving along it through a DrawScope.
 // The dot can be dragged, the wheel changes the amplitude, a right click starts
-// the animation again: onPointer gets positions in the coordinates DrawPlot
+// the animation again: pointerInput gets positions in the coordinates DrawPlot
 // draws in. Input, slider and animation only write states; reading them in
 // onDraw is what makes the plot repaint.
 
@@ -95,7 +95,7 @@ static Element Plot(State<float> amplitude) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(380)
                   .background(currentTheme().surface).border(currentTheme().border)
-                  .onPointer(onPointer),
+                  .pointerInput(onPointer),
         [amplitude, position, hover](DrawScope& d) {
             DrawPlot(d, amplitude, position, hover);
         });

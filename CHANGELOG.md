@@ -12,7 +12,7 @@ While the version is 0.x, a minor release may break the API.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.
-- **Pointer input:** `Modifier::onPointer(handler)` with press, release,
+- **Pointer input:** `Modifier::pointerInput(handler)` with press, release,
   drag, move, leave, wheel and cancel events for the left, right and middle
   button, in the element's coordinates and with the held modifier keys.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be

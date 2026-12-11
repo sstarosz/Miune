@@ -1,5 +1,5 @@
 // Miune — pointer events: the mouse as seen by one element
-// (Modifier::onPointer).
+// (Modifier::pointerInput).
 #pragma once
 
 #include <cstdint>

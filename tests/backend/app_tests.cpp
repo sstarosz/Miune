@@ -120,7 +120,7 @@ int runApp(bool full) {
     return code;
 }
 
-// Mouse messages reach onPointer: every button, drags, and a lost capture.
+// Mouse messages reach pointerInput: every button, drags, and a lost capture.
 std::atomic<int> g_presses{0}, g_rightDrags{0}, g_releases{0}, g_cancels{0};
 std::atomic<int> g_drawn{-1};   // the drag distance last painted
 
@@ -128,7 +128,7 @@ Element PointerScreen() {
     auto drag = rememberState(0);
     auto from = rememberState(0);
     return DrawArea(
-        Modifier{}.fillMaxWidth().fillMaxHeight().onPointer(
+        Modifier{}.fillMaxWidth().fillMaxHeight().pointerInput(
             [drag, from](const PointerEvent& e) mutable {
                 const int x = static_cast<int>(e.x);
                 if (e.type == PointerEventType::Press) {

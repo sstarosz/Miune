@@ -43,7 +43,7 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `onPointer`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
+  `clickable`, `pointerInput`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
@@ -231,7 +231,7 @@ defaults. The demo shows a live dark-mode switch.
 ## Error handling
 
 User code that throws — inside a `LaunchedEffect` body, a composable body, or
-a `clickable(...)` or `onPointer(...)` handler — is caught by the engine instead
+a `clickable(...)` or `pointerInput(...)` handler — is caught by the engine instead
 of crashing the app. The error is reported through `AppConfig::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
 throwing composable leaves the last committed tree on screen and is retried on
@@ -371,14 +371,14 @@ Demo: `miune_drawing_demo` (`examples/drawing`).
 
 ## Pointer input
 
-`Modifier::onPointer(f)` gives an element the mouse itself: positions, all
+`Modifier::pointerInput(f)` gives an element the mouse itself: positions, all
 buttons, drags and the wheel. It works on any element; on a `DrawArea` the
 positions are in the coordinates `onDraw` draws in.
 
 ```cpp
 static Element Canvas2D(State<float> panX, State<float> zoom) {
     return DrawArea(
-        Modifier{}.fillMaxWidth().height(300).onPointer(
+        Modifier{}.fillMaxWidth().height(300).pointerInput(
             [panX, zoom](const PointerEvent& e) {
                 if (e.type == PointerEventType::Drag) panX = panX + e.dx;
                 if (e.type == PointerEventType::Wheel) zoom = zoom * std::pow(1.1f, e.wheel);

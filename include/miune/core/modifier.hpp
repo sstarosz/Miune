@@ -44,7 +44,7 @@ struct Modifier {
     std::optional<BackgroundSpec> background_;
     std::optional<BorderSpec>     border_;
     std::optional<ClickableSpec>  clickable_;
-    std::optional<PointerSpec>    onPointer_;
+    std::optional<PointerSpec>    pointerInput_;
     std::optional<Align>          align_;
     float weight_ = 0.f;             // consumed by Row/Column parents
     int   cornerRadius_ = 0;         // used by background/border drawing
@@ -70,7 +70,7 @@ struct Modifier {
     // Raw mouse input with local coordinates: f(const PointerEvent&) is called
     // for every event on this element (see pointer.hpp).
     //
-    //   Modifier{}.onPointer([offset](const PointerEvent& e) {
+    //   Modifier{}.pointerInput([offset](const PointerEvent& e) {
     //       if (e.type == PointerEventType::Drag) offset = offset + e.dx;
     //   })
     //
@@ -79,14 +79,14 @@ struct Modifier {
     // clickable, what lies beneath, the enclosing scroll container). Write a
     // State to repaint.
     template <typename F>
-    Modifier& onPointer(F f) {
+    Modifier& pointerInput(F f) {
         if constexpr (std::is_void_v<std::invoke_result_t<F&, const PointerEvent&>>) {
-            onPointer_ = PointerSpec{[f = std::move(f)](const PointerEvent& e) mutable {
+            pointerInput_ = PointerSpec{[f = std::move(f)](const PointerEvent& e) mutable {
                 f(e);
                 return true;
             }};
         } else {
-            onPointer_ = PointerSpec{std::move(f)};
+            pointerInput_ = PointerSpec{std::move(f)};
         }
         return *this;
     }

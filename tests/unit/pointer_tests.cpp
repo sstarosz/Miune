@@ -1,4 +1,4 @@
-// Miune — headless tests for Modifier::onPointer.
+// Miune — headless tests for Modifier::pointerInput.
 //
 // An element gets presses, releases, drags, moves and wheel turns with local
 // coordinates. A press captures the pointer; a declined press or wheel goes to
@@ -105,7 +105,7 @@ static void test_press_drag_release() {
     Scene s(elementRoot([&]() -> Element {
         return Column(
             Modifier{}.padding(10, 20),
-            DrawArea(Modifier{}.size(100, 50).padding(5).onPointer(
+            DrawArea(Modifier{}.size(100, 50).padding(5).pointerInput(
                          [&](const PointerEvent& e) {
                              log.push_back(str(e));
                              size = e.size;
@@ -136,8 +136,8 @@ static void test_press_drag_release() {
 static void test_hover() {
     Log a, b;
     Scene s(elementRoot([&]() -> Element {
-        return Row(Box(Modifier{}.size(50, 50).onPointer(record(a))),
-                   Box(Modifier{}.size(50, 50).onPointer(record(b))));
+        return Row(Box(Modifier{}.size(50, 50).pointerInput(record(a))),
+                   Box(Modifier{}.size(50, 50).pointerInput(record(b))));
     }));
     s.comp.handleMouseMove(10, 10);
     s.comp.handleMouseMove(60, 10);
@@ -152,7 +152,7 @@ static void test_hover() {
 static void test_buttons() {
     Log log;
     Scene s(elementRoot([&]() -> Element {
-        return Box(Modifier{}.size(100, 100).onPointer(record(log)));
+        return Box(Modifier{}.size(100, 100).pointerInput(record(log)));
     }));
     s.comp.handleMouseDown(1, 1, R);
     s.comp.handleMouseDown(1, 1, L);     // a second button joins the drag
@@ -173,7 +173,7 @@ static void test_widgets_on_top() {
     Log log;
     int clicks = 0;
     Scene s(elementRoot([&]() -> Element {
-        return Box(Modifier{}.size(200, 100).onPointer(record(log)),
+        return Box(Modifier{}.size(200, 100).pointerInput(record(log)),
                    Button("ok", Modifier{}.size(50, 30).clickable([&] { ++clicks; })));
     }));
     s.click(10, 10);
@@ -200,12 +200,12 @@ static void test_declined_press() {
     int clicks = 0;
     Scene s(elementRoot([&]() -> Element {
         return Column(
-            Box(Modifier{}.size(100, 50).onPointer(record(bottom)),
-                Box(Modifier{}.size(100, 50).onPointer(decline(top)))),
+            Box(Modifier{}.size(100, 50).pointerInput(record(bottom)),
+                Box(Modifier{}.size(100, 50).pointerInput(decline(top)))),
             Box(Modifier{}.size(100, 50).clickable([&] { ++clicks; })
-                          .onPointer(decline(top))),
+                          .pointerInput(decline(top))),
             Box(Modifier{}.size(100, 50).clickable([&] { ++clicks; })
-                          .onPointer(record(top))));
+                          .pointerInput(record(top))));
     }));
     s.click(10, 10);   // overlay -> the element beneath gets the whole press
     CHECK((take(top) == Log{"press L 10,10"}));
@@ -222,13 +222,13 @@ static void test_press_drops_focus() {
     Log log;
     Scene s(elementRoot([&]() -> Element {
         return Column(Button("b", Modifier{}.size(50, 30).clickable([] {})),
-                      Box(Modifier{}.size(50, 30).onPointer(record(log))));
+                      Box(Modifier{}.size(50, 30).pointerInput(record(log))));
     }));
     s.click(10, 10);
     CHECK(s.comp.focusedNode() != nullptr);
     s.click(10, 40);
     CHECK(s.comp.focusedNode() == nullptr);
-    std::printf("ok: a press on a onPointer element drops focus\n");
+    std::printf("ok: a press on a pointerInput element drops focus\n");
 }
 
 static void test_wheel() {
@@ -236,9 +236,9 @@ static void test_wheel() {
     Scene s(elementRoot([&]() -> Element {
         return ScrollColumn(
             Modifier{}.size(100, 100),
-            Box(Modifier{}.size(100, 50).onPointer(record(taken)),
+            Box(Modifier{}.size(100, 50).pointerInput(record(taken)),
                 Button("on top", Modifier{}.size(40, 20))),
-            Box(Modifier{}.size(100, 50).onPointer(decline(declined))),
+            Box(Modifier{}.size(100, 50).pointerInput(decline(declined))),
             Spacer(Modifier{}.size(100, 400)));
     }));
     auto* sc = static_cast<ScrollColumnNode*>(s.comp.rootNode());
@@ -271,7 +271,7 @@ static void test_clipped_by_viewport() {
             Button("above", Modifier{}.size(100, 40).clickable([&] { ++above; })),
             ScrollColumn(Modifier{}.size(100, 60).padding(0, 5),
                          Box(Modifier{}.size(100, 100).clickable([&] { ++item; })),
-                         Box(Modifier{}.size(100, 100).onPointer(record(log)))));
+                         Box(Modifier{}.size(100, 100).pointerInput(record(log)))));
     }));
     s.comp.handleMouseWheel(10, 60, -1.f);
     s.comp.update();
@@ -292,7 +292,7 @@ static void test_cancel() {
     Log log;
     int clicks = 0;
     Scene s(elementRoot([&]() -> Element {
-        return Column(Box(Modifier{}.size(50, 50).onPointer(record(log))),
+        return Column(Box(Modifier{}.size(50, 50).pointerInput(record(log))),
                       Button("b", Modifier{}.size(50, 50).clickable([&] { ++clicks; })));
     }));
     s.comp.handleMouseDown(10, 10);
@@ -317,7 +317,7 @@ static void test_recomposition_while_dragging() {
     Scene s(elementRoot([&, x]() -> Element {
         const float captured = x;   // the handler continues from this value
         ++builds;
-        return Box(Modifier{}.size(100, 100).onPointer(
+        return Box(Modifier{}.size(100, 100).pointerInput(
             [x, captured](const PointerEvent& e) mutable {
                 if (e.type == PointerEventType::Drag) x = captured + e.dx;
             }));
@@ -339,7 +339,7 @@ static void test_removed_while_dragging() {
     Scene s(elementRoot([&, show]() -> Element {
         return Column(
             Modifier{}.size(100, 100),
-            If(show, Box(Modifier{}.size(100, 50).onPointer(record(log)))),
+            If(show, Box(Modifier{}.size(100, 50).pointerInput(record(log)))),
             Text("x"));
     }));
     s.comp.handleMouseMove(5, 5);
@@ -357,7 +357,7 @@ static void test_removed_while_dragging() {
 
 static void test_throwing_handler() {
     Scene s(elementRoot([]() -> Element {
-        return Box(Modifier{}.size(100, 100).onPointer([](const PointerEvent&) {
+        return Box(Modifier{}.size(100, 100).pointerInput([](const PointerEvent&) {
             throw std::runtime_error("boom");
         }));
     }));

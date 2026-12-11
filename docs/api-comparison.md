@@ -130,7 +130,7 @@ references in handlers or sections, they run after the function has returned.
 | `Modifier.clip(RoundedCornerShape(8.dp))` | `Modifier{}.cornerRadius(8)` |
 | `Modifier.border(1.dp, color)` | `Modifier{}.border(color, 1.f)` |
 | `Modifier.clickable { ... }` | `Modifier{}.clickable(fn)` |
-| `Modifier.pointerInput(Unit) { ... }` | `Modifier{}.onPointer([](const PointerEvent& e) { ... })` |
+| `Modifier.pointerInput(Unit) { ... }` | `Modifier{}.pointerInput([](const PointerEvent& e) { ... })` |
 | `Modifier.weight(1f)` (Row/Column scope) | `Modifier{}.weight(1.f)` (any child) |
 | `Modifier.align(Alignment.CenterHorizontally)` (scope) | `Modifier{}.align(Modifier::Align::Center)` |
 | `Modifier.key("id")` | `Modifier{}.key("id")` |

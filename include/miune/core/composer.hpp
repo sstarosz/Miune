@@ -260,7 +260,7 @@ public:
     // be reported: end any press or drag without a click.
     void handleMouseCancel();
     // Send the wheel delta (in notches, positive = up/left) to the topmost
-    // element with onPointer or scroll container under (x, y). Fractions
+    // element with pointerInput or scroll container under (x, y). Fractions
     // are fine when scrolling: precision
     // touchpads and free-spinning wheels send a fraction of a notch per
     // event, and what is too small to move a whole DIP is carried over.
@@ -1300,7 +1300,7 @@ inline int Composer::countNodesRoot(Group& g) {
 // clip: the part of the window the node can be seen in. Content scrolled out
 // of its viewport must not take the clicks of what is drawn there instead.
 inline void Composer::collectHitRegions(Node& n, const Rect& clip) {
-    if (n.mod.clickable_ || n.mod.onPointer_ || n.isFocusable()) {
+    if (n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable()) {
         const Rect visible = n.bounds.intersected(clip);
         if (visible.w > 0 && visible.h > 0) hitRegions_.emplace_back(&n, visible);
     }
@@ -1396,17 +1396,17 @@ inline void Composer::refreshHoverIfNeeded() {
     }
 }
 
-// Calls the node's onPointer handler. Returns false when it declined the
+// Calls the node's pointerInput handler. Returns false when it declined the
 // event (or there is no handler).
 inline bool Composer::sendPointer(Node& n, PointerEvent e, int x, int y, int mods) {
-    if (!n.mod.onPointer_ || !n.mod.onPointer_->onEvent) return false;
+    if (!n.mod.pointerInput_ || !n.mod.pointerInput_->onEvent) return false;
     const Rect area = n.innerBounds();
     e.x = static_cast<float>(x - area.x);
     e.y = static_cast<float>(y - area.y);
     e.size = {area.w, area.h};
     e.mods = mods;
     try {
-        return n.mod.onPointer_->onEvent(e);
+        return n.mod.pointerInput_->onEvent(e);
     } catch (...) {
         reportError("pointer handler threw: " +
                     describeException(std::current_exception()));
@@ -1414,7 +1414,7 @@ inline bool Composer::sendPointer(Node& n, PointerEvent e, int x, int y, int mod
     }
 }
 
-// Moves the hover of onPointer elements to n (nullptr: to none).
+// Moves the hover of pointerInput elements to n (nullptr: to none).
 inline void Composer::setPointerHover(Node* n, int x, int y, int mods) {
     if (pointerHover_ == n) return;
     Node* old = pointerHover_;
@@ -1468,7 +1468,7 @@ inline void Composer::handleMouseMove(int x, int y, int mods) {
         repaintPending_ = true;
     }
     if (!mouseDown_) {   // a press elsewhere keeps the pointer to itself
-        setPointerHover(n && n->mod.onPointer_ ? n : nullptr, x, y, mods);
+        setPointerHover(n && n->mod.pointerInput_ ? n : nullptr, x, y, mods);
         if (pointerHover_)
             sendPointer(*pointerHover_, {.type = PointerEventType::Move}, x, y, mods);
     }
@@ -1508,7 +1508,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mo
             return;
         }
     }
-    // The topmost widget, unless an onPointer above it takes the press.
+    // The topmost widget, unless a pointerInput above it takes the press.
     Node* n = nullptr;
     for (auto it = hitRegions_.rbegin(); it != hitRegions_.rend() && !n; ++it) {
         if (!it->second.contains(x, y)) continue;
@@ -1619,7 +1619,7 @@ inline void Composer::collectWheelTargets(Group& g, int x, int y,
         if (e.kind == SlotEntry::Kind::Node && e.node) {
             Node& n = *e.node;
             const bool scrolls = n.isScrollContainer();
-            if ((scrolls || n.mod.onPointer_) && n.bounds.contains(x, y))
+            if ((scrolls || n.mod.pointerInput_) && n.bounds.contains(x, y))
                 out.push_back(&n);
             // Nothing scrolled out of its viewport can be under the pointer.
             if (n.contentGroup && (!scrolls || n.innerBounds().contains(x, y)))
