@@ -5,4 +5,7 @@ if(TARGET miune_win32)
 
   add_executable(miune_drawing_demo drawing/main.cpp)
   target_link_libraries(miune_drawing_demo PRIVATE Miune::win32 miune_warnings)
+
+  add_executable(miune_live_demo live/main.cpp)
+  target_link_libraries(miune_live_demo PRIVATE Miune::win32 miune_warnings)
 endif()

@@ -43,6 +43,8 @@ public:
     // Mark every reading group dirty and request a recomposition pass.
     void notifyChanged() const;
 
+    bool hasReaders() const { return !readers_.empty(); }
+
 private:
     // composer -> set of group ids currently reading this state.
     mutable std::unordered_map<Composer*, std::unordered_set<int>> readers_;
@@ -87,6 +89,8 @@ private:
 //   Text(std::to_string(count));   // read  (no ->get())
 //   count = count + 1;             // write (no ->set())
 //   count->get();                  // still works (classic style)
+//
+// Only for the UI thread. Other threads write a SharedState, or use App::post.
 //
 // Like a pointer, a const State can still be written: what is const is the
 // handle, not the value. A lambda that captured it needs no `mutable`:

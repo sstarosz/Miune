@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <limits>
+#include <string>
 #include <thread>
 
 #include "miune/backend/win32/app.hpp"
@@ -191,6 +192,72 @@ void pointerTests() {
     driver.join();
 }
 
+// Other threads reach the window, and one that never pauses does not stop it
+// from doing anything else.
+std::atomic<int> g_painted{0};       // paints of the shared value
+std::atomic<long long> g_value{-1};  // the last one painted
+std::atomic<int> g_ticks{0}, g_tabs{0};
+
+void threadTests() {
+    const SharedState<long long> value(0);
+    App app(Modifier{}.title("Miune thread test").size(320, 260),
+            elementRoot([value]() -> Element {
+                LaunchedEffect([]() -> Effect {
+                    while (true) { co_await delay(20); ++g_ticks; }
+                });
+                return Column(
+                    Modifier{}.fillMaxWidth().fillMaxHeight(),
+                    Button("click", Modifier{}.clickable([] { ++g_tabs; })),
+                    DrawArea(Modifier{}.size(100, 50), [value](DrawScope&) {
+                        g_value = value;
+                        ++g_painted;
+                    }));
+            }));
+
+    const DWORD uiThread = GetCurrentThreadId();
+    std::atomic<DWORD> early{0}, late{0};
+    app.post([&] { early = GetCurrentThreadId(); });   // before there is a window
+
+    std::atomic<bool> stop{false};
+    std::thread flood([&] {
+        while (g_painted == 0 && !stop) std::this_thread::yield();
+        while (!stop) value.update([](long long& v) { ++v; });
+    });
+    std::thread driver([&] {
+        if (waitFor([] { return g_painted > 0; })) {
+            report(early == uiThread, "a function posted before run() runs on the UI thread");
+            app.post([&] { late = GetCurrentThreadId(); });
+            report(waitFor([&] { return late == uiThread; }),
+                   "a function posted from another thread runs on the UI thread");
+            const int painted = g_painted, ticks = g_ticks;
+            report(waitFor([=] { return g_painted >= painted + 20; }),
+                   "a busy thread leaves room to paint");
+            report(waitFor([=] { return g_ticks >= ticks + 10; }),
+                   "a busy thread leaves room for effects");
+            PostMessageW(app.hwnd(), WM_KEYDOWN, VK_TAB, 0);
+            PostMessageW(app.hwnd(), WM_KEYDOWN, VK_RETURN, 0);
+            report(waitFor([] { return g_tabs >= 1; }), "a busy thread leaves room for input");
+            stop = true;
+            flood.join();
+            report(waitFor([&] { return g_value == value.get(); }),
+                   "the last value written is the one shown");
+            // Asleep by now: only the write can wake the window.
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            value = -5;
+            report(waitFor([] { return g_value == -5; }), "a write wakes an idle window");
+        } else {
+            report(false, "the thread window paints its first frame");
+            stop = true;
+            flood.join();
+        }
+        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+    });
+    app.run();
+    driver.join();
+    app.post([] {});   // the window is gone; nothing happens
+    value = 1;
+}
+
 // Transforms that flatten everything or are not numbers draw nothing; they
 // must not cost Direct2D its render target, which would repaint forever.
 void degenerateTransforms() {
@@ -240,6 +307,7 @@ int main() {
     const int code = runApp(false);   // reports if it never paints
     report(code == 0 && g_failed == before, "a second App runs in the same process");
     pointerTests();
+    threadTests();
     degenerateTransforms();
     return g_failed == 0 ? 0 : 1;
 }

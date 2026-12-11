@@ -18,6 +18,7 @@
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/pointer.hpp"
+#include "miune/core/shared_state.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/utf8.hpp"

@@ -82,6 +82,13 @@ public:
 
     int run();   // message loop; returns the exit code (0 when the window closes)
 
+    // Has the UI thread call fn soon, in the order posted, and wakes the window
+    // for it. Any thread may call this at any time, also before run(), but only
+    // while the App exists: join your threads before it goes. Functions still
+    // waiting when the window closes are dropped. To publish a value, a
+    // SharedState is simpler and has no such limits.
+    void post(std::function<void()> fn) { composer_.post(std::move(fn)); }
+
     HWND hwnd() const { return hwnd_; }
     Composer& composer() { return composer_; }
     Canvas& canvas() { return *canvas_; }
