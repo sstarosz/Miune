@@ -47,7 +47,8 @@ so an idle window costs **zero** GPU work.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
-  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `DrawArea`.
+  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `DrawArea` /
+  `LinePlot`.
 - **Input** — hit-testing from the layout tree, hover/press visual states,
   click callbacks, mouse-capture semantics, mouse-wheel scrolling, **Tab
   focus traversal** (Tab / Shift+Tab cycles focus through text widgets and
@@ -443,6 +444,43 @@ static Element Map(State<Affine2D> view) {
   Direct2D prepares one in its first frame, which can take a few hundred
   milliseconds, and may then not reach 60 frames per second when zoomed in.
 
+## Line plots
+
+`LinePlot(series, Modifier, options)` draws values over time, or over any other
+x, with labeled axes, a grid and a legend:
+
+```cpp
+static Element Rudder(SharedState<PlotSeries> angle, SharedState<PlotSeries> order) {
+    return LinePlot({angle.get(), order.get()},
+                    Modifier{}.fillMaxWidth().height(160),
+                    {.window = 60, .minY = -35, .maxY = 35});
+}
+
+// in main():
+const SharedState<PlotSeries> angle(PlotSeries{.label = "Rudder"});
+// on any thread, for every new value:
+angle.update([&](PlotSeries& s) {
+    s.points.push_back({seconds, degrees});
+    s.keepLast(60);
+});
+```
+
+- **Series:** a `PlotSeries` has a `label` for the legend (none when empty), its
+  `points` by ascending x, and optionally a `color` and a `width`. The theme
+  gives the first six series their colors; give any further ones your own.
+- **Rolling window:** `window = 60` shows the newest 60 units of x. The plot
+  fills up from the left, then rolls. `keepLast(60)` drops what has rolled out of
+  view, so the series does not grow forever. Without a window, all points are shown.
+- **The y axis** follows the visible values in whole steps. `minY` and `maxY` fix
+  one end or both; lines are cut off there.
+- **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
+  out, or where a heading goes from 359 to 0 degrees.
+- **One y axis** for all series: give values of different units a plot each.
+- **Size:** like a `DrawArea` it has none of its own. Long series are fine: what
+  is drawn depends on the width of the plot, not on the number of points.
+
+Demo: `miune_live_demo` (`examples/live`).
+
 ## Pointer input
 
 `Modifier::pointerInput(f)` gives an element the mouse itself: positions, all
@@ -566,6 +604,7 @@ enclosing frame has returned.
 | `LaunchedEffect`           | `LaunchedEffect(key, fn)` coroutine blocks       |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
+| — (chart libraries)        | `LinePlot(series, modifier, options)`           |
 | `drawPath` (filled)        | `d.fillPolygon(points, c)` / `d.drawMesh(mesh, c)` |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
 | `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |

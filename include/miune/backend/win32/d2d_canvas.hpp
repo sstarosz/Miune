@@ -92,6 +92,7 @@ protected:
 
 private:
     Microsoft::WRL::ComPtr<ID2D1Factory> d2d_;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> lineStyle_;   // of drawPolyline
     Microsoft::WRL::ComPtr<IDWriteFactory> dw_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> rt_;
     HWND hwnd_ = nullptr;

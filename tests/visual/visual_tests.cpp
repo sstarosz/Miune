@@ -10,6 +10,7 @@
 // (like the LaunchedEffect/TLS recomposition bug) before you ever open a
 // window.
 
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -21,6 +22,7 @@
 #include "miune/core/element.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/plot.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
@@ -698,6 +700,35 @@ static void test_polygon_golden() {
     std::printf("ok: polygon golden\n");
 }
 
+// ---------------------------------------------------------------------------
+// LinePlot: axes, legend, a rolling window, a gap, and a fixed axis that cuts
+// a line off.
+// ---------------------------------------------------------------------------
+static void test_line_plot_golden() {
+    RasterCanvas cv;
+    cv.resize(320, 300);
+    Composer comp(elementRoot([]() -> Element {
+        PlotSeries wave{.label = "Wave"}, ramp{.label = "Ramp"};
+        for (int i = 0; i <= 100; ++i) {
+            const double x = i * 0.5;
+            const bool gap = i > 70 && i < 80;
+            wave.points.push_back({x, gap ? std::nan("") : 8.0 * std::sin(x * 0.4)});
+            ramp.points.push_back({x, x * 0.3 - 10.0});
+        }
+        return Column(
+            Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::surface).padding(10),
+            LinePlot({wave, ramp}, Modifier{}.fillMaxWidth().weight(1), {.window = 30}),
+            Spacer(Modifier{}.size(0, 10)),
+            LinePlot({wave}, Modifier{}.fillMaxWidth().weight(1), {.minY = 0, .maxY = 5}));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(320, 300);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("line_plot", cv));
+    std::printf("ok: line plot golden\n");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
@@ -717,6 +748,7 @@ int main(int argc, char** argv) {
     test_draw_area_golden();
     test_transform_golden();
     test_polygon_golden();
+    test_line_plot_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);

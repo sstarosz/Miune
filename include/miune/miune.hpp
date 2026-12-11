@@ -17,6 +17,7 @@
 #include "miune/core/mesh.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/plot.hpp"
 #include "miune/core/pointer.hpp"
 #include "miune/core/shared_state.hpp"
 #include "miune/core/state.hpp"

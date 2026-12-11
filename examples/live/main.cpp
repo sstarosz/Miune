@@ -2,11 +2,10 @@
 //
 // A worker thread measures a made-up signal a thousand times a second and
 // publishes it through a SharedState. Writing it is all that the worker does
-// about the UI: the window wakes up, and shows the newest samples once per
-// frame. The button starts a slow job on a thread of its own, which reports
+// about the UI: the window wakes up, and a LinePlot shows the newest seconds
+// once per frame. The button starts a slow job on a thread of its own, which reports
 // back the same way.
 
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -14,6 +13,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "miune/backend/win32/app.hpp"
@@ -22,8 +22,9 @@
 using namespace miune;
 
 struct Signal {
-    static constexpr std::size_t kShown = 3000;
-    std::vector<float> samples;   // the newest kShown, from -1 to 1
+    static constexpr double kShown = 5.0;   // seconds
+    PlotSeries samples{.label = "Signal", .width = 1.f};
+    PlotSeries average{.label = "Average"};
     long long taken = 0;
 };
 
@@ -31,22 +32,27 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
                     const std::atomic<bool>& stop) {
     std::mt19937 random{1};
     std::normal_distribution<float> noise(0.f, 0.03f);
-    float t = 0.f;
+    double t = 0.0, average = 0.0;
     for (auto next = std::chrono::steady_clock::now(); !stop;) {
         // Sleeping takes longer than a millisecond: catch up with the clock.
-        std::vector<float> fresh;
+        std::vector<PlotPoint> fresh, smooth;
         for (const auto now = std::chrono::steady_clock::now(); next <= now;
              next += std::chrono::milliseconds(1)) {
             if (paused) continue;
-            t += 0.001f;
-            fresh.push_back(0.6f * std::sin(t * 5.f) * std::cos(t * 0.7f) +
-                            0.2f * std::sin(t * 23.f) + noise(random));
+            t += 0.001;
+            const double v = 0.6 * std::sin(t * 5.0) * std::cos(t * 0.7) +
+                             0.2 * std::sin(t * 23.0) + noise(random);
+            average += (v - average) * 0.01;
+            fresh.push_back({t, v});
+            smooth.push_back({t, average});
         }
         if (!fresh.empty())
             signal.update([&](Signal& s) {
-                s.samples.insert(s.samples.end(), fresh.begin(), fresh.end());
-                if (s.samples.size() > Signal::kShown)
-                    s.samples.erase(s.samples.begin(), s.samples.end() - Signal::kShown);
+                for (auto [series, points] : {std::pair{&s.samples, &fresh},
+                                              std::pair{&s.average, &smooth}}) {
+                    series->points.insert(series->points.end(), points->begin(), points->end());
+                    series->keepLast(Signal::kShown);
+                }
                 s.taken += static_cast<long long>(fresh.size());
             });
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -54,22 +60,16 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
 }
 
 static Element Plot(SharedState<Signal> signal) {
-    return DrawArea(
-        Modifier{}.fillMaxWidth().weight(1.f).background(currentTheme().surface)
-            .border(currentTheme().border).cornerRadius(8),
-        [signal](DrawScope& d) {
-            const Theme t = currentTheme();
-            const Signal s = signal;
-            const float w = static_cast<float>(d.width()), h = static_cast<float>(d.height());
-            d.fillRect({0, h / 2.f, w, 1}, t.border);
-            std::vector<Point> line;
-            const float first = static_cast<float>(Signal::kShown - s.samples.size());
-            for (std::size_t i = 0; i < s.samples.size(); ++i)
-                line.push_back({w * (first + static_cast<float>(i)) / Signal::kShown,
-                                h / 2.f * (1.f - s.samples[i])});
-            d.drawPolyline(line, t.primary, 1.5f);
-            d.drawText(std::to_string(s.taken) + " samples", t.caption, t.textSecondary, 10, 6);
-        });
+    const Signal s = signal;
+    return LinePlot({s.samples, s.average},
+                    Modifier{}.fillMaxWidth().weight(1.f).background(currentTheme().surface)
+                        .border(currentTheme().border).cornerRadius(8).padding(12),
+                    {.window = Signal::kShown});
+}
+
+static Element Count(SharedState<Signal> signal) {
+    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().caption,
+                currentTheme().textSecondary);
 }
 
 static Element Controls(SharedState<bool> paused) {
@@ -101,6 +101,7 @@ static Element Controls(SharedState<bool> paused) {
 static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {
     return Column(Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
                   Text("Live data", currentTheme().title),
+                  Composable(Count, signal),
                   Spacer(Modifier{}.size(0, 12)),
                   Composable(Plot, signal),
                   Spacer(Modifier{}.size(0, 12)),

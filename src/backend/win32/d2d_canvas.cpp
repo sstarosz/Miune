@@ -29,6 +29,13 @@ bool D2DCanvas::init(HWND hwnd) {
     HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
                                    d2d_.ReleaseAndGetAddressOf());
     if (FAILED(hr)) return false;
+    // Pointed joins, the default, stick out of a sharp turn by several line
+    // widths: a noisy curve would show peaks that are not in the data.
+    hr = d2d_->CreateStrokeStyle(
+        D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
+                                    D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND),
+        nullptr, 0, lineStyle_.ReleaseAndGetAddressOf());
+    if (FAILED(hr)) return false;
     hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                              reinterpret_cast<IUnknown**>(dw_.ReleaseAndGetAddressOf()));
     if (FAILED(hr)) return false;
@@ -226,7 +233,7 @@ void D2DCanvas::drawPolyline(const std::vector<Point>& pts, Color c, float width
     }
     sink->EndFigure(D2D1_FIGURE_END_OPEN);
     sink->Close();
-    rt_->DrawGeometry(geo.Get(), br.Get(), width);
+    rt_->DrawGeometry(geo.Get(), br.Get(), width, lineStyle_.Get());
 }
 
 void D2DCanvas::drawPoints(const std::vector<Point>& pts, Color c, float radius) {
