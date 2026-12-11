@@ -43,8 +43,8 @@ constexpr PointerButton M = PointerButton::Middle;
 
 // "press L 10,20", "drag L 15,20 (5,0)", "wheel 1.5 10,20" ...
 std::string str(const PointerEvent& e) {
-    static const char* names[] = {"press", "release", "drag", "move",
-                                  "leave", "wheel",   "cancel"};
+    static const char* names[] = {"press", "release", "click", "drag",
+                                  "move",  "leave",   "wheel", "cancel"};
     auto num = [](float v) {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%g", static_cast<double>(v));
@@ -56,6 +56,7 @@ std::string str(const PointerEvent& e) {
     if (e.button == M) s += " M";
     if (e.type == PointerEventType::Wheel)
         s += std::string(e.horizontal ? " h" : " ") + num(e.wheel);
+    if (e.type == PointerEventType::Click) s += " x" + std::to_string(e.clicks);
     s += " " + num(e.x) + "," + num(e.y);
     if (e.type == PointerEventType::Drag) s += " (" + num(e.dx) + "," + num(e.dy) + ")";
     return s;
@@ -155,7 +156,7 @@ static void test_buttons() {
         return Box(Modifier{}.size(100, 100).pointerInput(record(log)));
     }));
     s.comp.handleMouseDown(1, 1, R);
-    s.comp.handleMouseDown(1, 1, L);     // a second button joins the drag
+    s.comp.handleMouseDown(1, 1, L);     // a second button: no click any more
     s.comp.handleMouseMove(2, 1);
     s.comp.handleMouseUp(2, 1, R);       // the drag goes on with the other
     s.comp.handleMouseMove(3, 1);
@@ -166,6 +167,70 @@ static void test_buttons() {
                             "release R 2,1", "drag L 3,1 (1,0)", "release L 3,1",
                             "move 4,1"}));
     std::printf("ok: all buttons, one capture\n");
+}
+
+// A press is a click until it moved kDragSlop (4) DIPs, then it is a drag.
+static void test_click_or_drag() {
+    Log log;
+    Scene s(elementRoot([&]() -> Element {
+        return Box(Modifier{}.size(100, 100).pointerInput(record(log)));
+    }));
+    s.comp.handleMouseDown(10, 10, R);
+    s.comp.handleMouseMove(13, 7);             // an unsteady hand
+    s.comp.handleMouseUp(13, 7, R);
+    CHECK((take(log) == Log{"press R 10,10", "release R 13,7", "click R x1 13,7"}));
+    s.comp.handleMouseDown(10, 10);
+    s.comp.handleMouseMove(12, 10);
+    s.comp.handleMouseMove(14, 10);            // the whole distance so far
+    s.comp.handleMouseMove(11, 10);            // coming back is still a drag
+    s.comp.handleMouseMove(10, 10);
+    s.comp.handleMouseUp(10, 10);
+    CHECK((take(log) == Log{"press L 10,10", "drag L 14,10 (4,0)", "drag L 11,10 (-3,0)",
+                            "drag L 10,10 (-1,0)", "release L 10,10"}));
+    std::printf("ok: a press is either a click or a drag\n");
+}
+
+static void test_double_click() {
+    std::vector<int> clicks;
+    Scene s(elementRoot([&]() -> Element {
+        auto h = [&](const PointerEvent& e) {
+            if (e.type == PointerEventType::Click) clicks.push_back(e.clicks);
+        };
+        return Row(Box(Modifier{}.size(50, 50).pointerInput(h)),
+                   Box(Modifier{}.size(50, 50).pointerInput(h)));
+    }));
+    auto click = [&](int x, long long t, PointerButton b = L) {
+        s.comp.handleMouseDown(x, 10, b, 0, t);
+        s.comp.handleMouseUp(x, 10, b);
+    };
+    auto counts = [&](std::vector<int> want) {
+        const bool ok = clicks == want;
+        clicks.clear();
+        return ok;
+    };
+    click(10, 1000); click(11, 1400); click(10, 1900);
+    CHECK(counts({1, 2, 3}));
+    click(10, 3000); click(10, 3501);                  // too slow
+    CHECK(counts({1, 1}));
+    click(10, 5000); click(30, 5100);                  // elsewhere
+    CHECK(counts({1, 1}));
+    click(10, 6000); click(10, 6100, R);               // another button
+    CHECK(counts({1, 1}));
+    click(49, 7000); click(50, 7100);                  // another element
+    CHECK(counts({1, 1}));
+    click(10, -1); click(10, -1);                      // the host has no clock
+    CHECK(counts({1, 1}));
+    click(10, 8000);
+    s.comp.handleMouseDown(10, 10, L, 0, 8100);        // a drag in between
+    s.comp.handleMouseMove(20, 10);
+    s.comp.handleMouseMove(10, 10);
+    s.comp.handleMouseUp(10, 10);
+    click(10, 8200);
+    CHECK(counts({1, 1}));
+    s.comp.setDoubleClickTime(900);
+    click(10, 9500); click(10, 10300);
+    CHECK(counts({1, 2}));
+    std::printf("ok: double clicks are counted\n");
 }
 
 // Widgets on top keep their clicks, and use the left button only.
@@ -209,7 +274,8 @@ static void test_declined_press() {
     }));
     s.click(10, 10);   // overlay -> the element beneath gets the whole press
     CHECK((take(top) == Log{"press L 10,10"}));
-    CHECK((take(bottom) == Log{"press L 10,10", "release L 10,10", "leave 10,10"}));
+    CHECK((take(bottom) == Log{"press L 10,10", "release L 10,10",
+                               "click L x1 10,10", "leave 10,10"}));
     CHECK(clicks == 0);
     s.click(10, 60);   // -> the element's own clickable
     CHECK(clicks == 1);
@@ -364,7 +430,7 @@ static void test_throwing_handler() {
     std::vector<std::string> errors;
     s.comp.setErrorHandler([&](const std::string& e) { errors.push_back(e); });
     s.click(10, 10);
-    CHECK(errors.size() == 2 && errors[0] == "pointer handler threw: boom");
+    CHECK(errors.size() == 3 && errors[0] == "pointer handler threw: boom");
     std::printf("ok: a throwing pointer handler is reported\n");
 }
 
@@ -374,6 +440,8 @@ int main() {
     test_press_drag_release();
     test_hover();
     test_buttons();
+    test_click_or_drag();
+    test_double_click();
     test_widgets_on_top();
     test_declined_press();
     test_press_drops_focus();

@@ -387,10 +387,13 @@ static Element Canvas2D(State<float> panX, State<float> zoom) {
 }
 ```
 
-- **Events:** `Press`, `Release`, `Drag` (moved with a button held), `Move`
+- **Events:** `Press`, `Release`, `Click`, `Drag` (moved with a button held), `Move`
   (moved without one), `Leave`, `Wheel`, and `Cancel` when the window loses the
   mouse during a press. Each has the position `x`, `y`, the element's `size`
   and the held modifier keys `mods` (`Key::ModShift`, `ModCtrl`, `ModAlt`).
+- **Click or drag:** a press ends in either a `Click` or `Drag`s, never both, so
+  one button can select and pan. It becomes a drag after moving 4 DIPs.
+  `clicks` is 2 for a double click (which comes after a `Click` with 1).
 - **Capture:** after a `Press` the element gets all events until every button
   is released, also outside of its bounds.
 - **What is on top wins:** a button over the element keeps its own clicks.

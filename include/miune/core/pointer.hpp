@@ -13,6 +13,7 @@ enum class PointerButton : std::uint8_t { None = 0, Left = 1, Right = 2, Middle 
 enum class PointerEventType : std::uint8_t {
     Press,     // a button went down on the element
     Release,   // ... and came up again, wherever the pointer is by then
+    Click,     // follows the Release of a press that did not become a drag
     Drag,      // moved with a button held since a Press on the element
     Move,      // moved over the element with no button held
     Leave,     // no longer over the element (ends a series of Move events)
@@ -22,6 +23,10 @@ enum class PointerEventType : std::uint8_t {
 
 // A Press captures the pointer: until every button is released, the element
 // receives all pointer events, also those outside of its bounds.
+//
+// A press ends in either Drags or a Click, never both: it becomes a drag when
+// the pointer has moved a few DIPs (the first Drag covers that distance) or
+// another button joins.
 struct PointerEvent {
     PointerEventType type = PointerEventType::Move;
     // Position in the coordinates DrawScope uses: DIPs from the element's
@@ -33,9 +38,10 @@ struct PointerEvent {
     // Drag: the distance from the previous Press or Drag.
     float dx = 0.f;
     float dy = 0.f;
-    // Press, Release: the button that changed. Drag: the one held (the first
-    // one pressed when there are several).
+    // Press, Release, Click: the button that changed. Drag: the one held (the
+    // first one pressed when there are several).
     PointerButton button = PointerButton::None;
+    int clicks = 0;   // Click: 1, 2 for a double click (after a 1), and so on
     int mods = 0;   // held modifier keys, a bitmask of Key::Mod*
     // Wheel: notches turned, positive = up (left when horizontal). Touchpads
     // send fractions. Shift+wheel arrives as horizontal.

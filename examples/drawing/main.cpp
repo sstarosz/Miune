@@ -70,14 +70,15 @@ static Element Plot(State<float> amplitude) {
         const bool left = e.button == PointerButton::Left;
         switch (e.type) {
             case PointerEventType::Press:
-                if (e.button == PointerButton::Right) playing = true;
-                [[fallthrough]];
             case PointerEventType::Drag:
                 if (left) {
                     playing = false;
                     position = x;
                     hover = -1.f;
                 }
+                break;
+            case PointerEventType::Click:
+                if (e.button == PointerButton::Right) playing = true;
                 break;
             case PointerEventType::Move:
                 hover = x;

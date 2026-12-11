@@ -122,6 +122,7 @@ int runApp(bool full) {
 
 // Mouse messages reach pointerInput: every button, drags, and a lost capture.
 std::atomic<int> g_presses{0}, g_rightDrags{0}, g_releases{0}, g_cancels{0};
+std::atomic<int> g_clicks{0};   // PointerEvent::clicks of the last Click
 std::atomic<int> g_drawn{-1};   // the drag distance last painted
 
 Element PointerScreen() {
@@ -142,6 +143,7 @@ Element PointerScreen() {
                     drag = x - from;
                     ++g_releases;
                 }
+                if (e.type == PointerEventType::Click) g_clicks = e.clicks;
                 if (e.type == PointerEventType::Cancel) ++g_cancels;
             }),
         [drag](DrawScope&) { g_drawn = drag; });
@@ -173,6 +175,11 @@ void pointerTests() {
             post(WM_MBUTTONUP, 50, 50);
             report(waitFor([] { return g_releases == 2; }) && g_cancels == 1,
                    "releasing the last button is not a cancel");
+            for (int i = 0; i < 2; ++i) {
+                post(WM_LBUTTONDOWN, 70, 70);
+                post(WM_LBUTTONUP, 70, 70);
+            }
+            report(waitFor([] { return g_clicks == 2; }), "a double click is counted");
         } else {
             report(false, "the pointer window paints its first frame");
         }

@@ -17,6 +17,7 @@
 #include <any>
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <exception>
 #include <functional>
@@ -252,13 +253,17 @@ public:
     // held (mouse capture).
     void handleMouseMove(int x, int y, int mods = 0);
     void handleMouseLeave();
+    // timeMs: when the press happened, on any steady clock. Without it, no
+    // two clicks count as a double click.
     void handleMouseDown(int x, int y, PointerButton button = PointerButton::Left,
-                         int mods = 0);
+                         int mods = 0, long long timeMs = -1);
     void handleMouseUp(int x, int y, PointerButton button = PointerButton::Left,
                        int mods = 0);
     // The host lost the mouse while a button was held, so its release will not
     // be reported: end any press or drag without a click.
     void handleMouseCancel();
+    // The longest time between the presses of a double click.
+    void setDoubleClickTime(long long ms) { doubleClickMs_ = ms; }
     // Send the wheel delta (in notches, positive = up/left) to the topmost
     // element with pointerInput or scroll container under (x, y). Fractions
     // are fine when scrolling: precision
@@ -387,6 +392,15 @@ private:
     PointerButton pointerDragButton_ = PointerButton::None;
     int pointerX_ = 0;              // where its last Press or Drag was
     int pointerY_ = 0;
+    static constexpr int kDragSlop = 4;   // DIPs a press moves to become a drag
+    bool pointerDragging_ = false;
+    Node* clickNode_ = nullptr;     // the last press, for counting clicks
+    PointerButton clickButton_ = PointerButton::None;
+    int clickX_ = 0;
+    int clickY_ = 0;
+    long long clickTimeMs_ = -1;
+    int clickCount_ = 0;            // 0 when it did not end in a click
+    long long doubleClickMs_ = 500;
     Node* pointerHover_ = nullptr;  // got a Move and no Leave yet
     bool mouseInside_ = false;
     bool mouseDown_ = false;   // left button currently held
@@ -440,6 +454,7 @@ private:
     void collectFocusableGroup(Group& g, std::vector<Node*>& out);
     bool sendPointer(Node& n, PointerEvent e, int x, int y, int mods);
     void setPointerHover(Node* n, int x, int y, int mods);
+    void countClick(Node* n, PointerButton button, int x, int y, long long timeMs);
     void collectWheelTargets(Group& g, int x, int y, std::vector<Node*>& out);
     void findScrollbarGroup(Group& g, int x, int y, Node*& best);
     int countNodes(Node& n);
@@ -1042,6 +1057,7 @@ inline void Composer::clearInteraction(Node* n) {
     if (hoverNode_ == n) hoverNode_ = nullptr;
     if (focusedNode_ == n) focusedNode_ = nullptr;
     if (pointerHover_ == n) pointerHover_ = nullptr;
+    if (clickNode_ == n) clickNode_ = nullptr;
     if (pointerNode_ == n) {
         pointerNode_ = nullptr;
         pointerButtons_ = 0;
@@ -1422,6 +1438,22 @@ inline void Composer::setPointerHover(Node* n, int x, int y, int mods) {
     if (old) sendPointer(*old, {.type = PointerEventType::Leave}, x, y, mods);
 }
 
+// Counts a press that follows a click at the same place soon enough up.
+inline void Composer::countClick(Node* n, PointerButton button, int x, int y,
+                                 long long timeMs) {
+    const long long elapsed = timeMs - clickTimeMs_;
+    const bool again = clickNode_ == n && clickButton_ == button && timeMs >= 0 &&
+                       clickTimeMs_ >= 0 && elapsed >= 0 && elapsed <= doubleClickMs_ &&
+                       std::abs(x - clickX_) < kDragSlop &&
+                       std::abs(y - clickY_) < kDragSlop;
+    clickCount_ = again ? clickCount_ + 1 : 1;
+    clickNode_ = n;
+    clickButton_ = button;
+    clickX_ = x;
+    clickY_ = y;
+    clickTimeMs_ = timeMs;
+}
+
 inline void Composer::handleMouseMove(int x, int y, int mods) {
     lastMouseX_ = x;
     lastMouseY_ = y;
@@ -1429,6 +1461,12 @@ inline void Composer::handleMouseMove(int x, int y, int mods) {
     // The element pressed last gets the moves until the button is released.
     if (pointerNode_) {
         if (x == pointerX_ && y == pointerY_) return;
+        if (!pointerDragging_) {
+            if (std::abs(x - pointerX_) < kDragSlop && std::abs(y - pointerY_) < kDragSlop)
+                return;   // still a click
+            pointerDragging_ = true;
+            clickCount_ = 0;
+        }
         PointerEvent e{.type = PointerEventType::Drag, .button = pointerDragButton_};
         e.dx = static_cast<float>(x - pointerX_);
         e.dy = static_cast<float>(y - pointerY_);
@@ -1485,12 +1523,15 @@ inline void Composer::handleMouseLeave() {
     if (!pointerNode_) setPointerHover(nullptr, lastMouseX_, lastMouseY_, 0);
 }
 
-inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mods) {
+inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mods,
+                                      long long timeMs) {
     const bool left = button == PointerButton::Left;
     const PointerEvent press{.type = PointerEventType::Press, .button = button};
     if (left) mouseDown_ = true;
     if (pointerNode_) {   // one more button on the element that has the pointer
         pointerButtons_ |= static_cast<int>(button);
+        pointerDragging_ = true;
+        clickCount_ = 0;
         sendPointer(*pointerNode_, press, x, y, mods);
         return;
     }
@@ -1521,6 +1562,8 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mo
             pointerDragButton_ = button;
             pointerX_ = x;
             pointerY_ = y;
+            pointerDragging_ = false;
+            countClick(hit, button, x, y, timeMs);
             return;
         }
         if (hit->isFocusable() || hit->mod.clickable_) n = hit;
@@ -1560,6 +1603,10 @@ inline void Composer::handleMouseUp(int x, int y, PointerButton button, int mods
         }
         sendPointer(*n, {.type = PointerEventType::Release, .button = button}, x, y,
                     mods);
+        if (!pointerDragging_) {
+            sendPointer(*n, {.type = PointerEventType::Click, .button = button,
+                             .clicks = clickCount_}, x, y, mods);
+        }
         // Released past the edges: no further move may come to tell it.
         if (!pointerNode_ && hitTest(x, y) != n) setPointerHover(nullptr, x, y, mods);
         return;
@@ -1595,6 +1642,7 @@ inline void Composer::handleMouseCancel() {
         Node* n = pointerNode_;
         pointerNode_ = nullptr;
         pointerButtons_ = 0;
+        clickCount_ = 0;
         sendPointer(*n, {.type = PointerEventType::Cancel}, pointerX_, pointerY_, 0);
         setPointerHover(nullptr, pointerX_, pointerY_, 0);
     }

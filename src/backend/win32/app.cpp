@@ -302,7 +302,8 @@ void App::onMouse(UINT msg, int px, int py) {
     const auto down = [&](PointerButton b) {
         heldButtons_ |= static_cast<int>(b);
         SetCapture(hwnd_);
-        composer_.handleMouseDown(x, y, b, mods);
+        composer_.setDoubleClickTime(GetDoubleClickTime());
+        composer_.handleMouseDown(x, y, b, mods, static_cast<DWORD>(GetMessageTime()));
     };
     const auto up = [&](PointerButton b) {
         heldButtons_ &= ~static_cast<int>(b);
