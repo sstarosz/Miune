@@ -32,11 +32,11 @@ inline Element CounterCard() {
         Spacer(Modifier{}.size(0, 12)),
         Row(
             Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; })),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("Reset", Modifier{}.weight(1).clickable([count]() mutable { count = 0; }),
+            Button("Reset", Modifier{}.weight(1).clickable([count] { count = 0; }),
                    currentTheme().danger)
         )
     );
@@ -56,7 +56,7 @@ inline Element BonusCard() {
                      currentTheme().caption, currentTheme().textSecondary)
             ),
             Spacer(Modifier{}.weight(1)),
-            Switch(enabled, Modifier{}.clickable([enabled]() mutable { enabled = !enabled; }))
+            Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
         ),
         If(enabled, Spacer(Modifier{}.size(0, 8))),
         If(enabled,
@@ -73,7 +73,7 @@ inline Element BonusCard() {
 // LaunchedEffect coroutine (≈ Compose's LaunchedEffect + delay).
 inline Element ProgressCard() {
     auto progress = rememberState(0.0f);
-    LaunchedEffect(0, [progress]() mutable -> Effect {
+    LaunchedEffect(0, [progress]() -> Effect {
         while (true) {
             co_await delay(50);
             float p = progress + 0.012f;
@@ -104,7 +104,7 @@ inline Element ItemList() {
     auto selected = rememberState(-1);
     auto flash = rememberState(-1);
     // Restart when the selection changes: a keyed LaunchedEffect (≈ Compose).
-    LaunchedEffect(selected, [selected, flash]() mutable -> Effect {
+    LaunchedEffect(selected, [selected, flash]() -> Effect {
         flash = (int)selected;
         co_await delay(1200);
         flash = -1;
@@ -134,7 +134,7 @@ inline Element ItemList() {
                               .background(sel ? currentTheme().primaryLight.withAlpha(70)
                                               : Colors::transparent)
                               .cornerRadius(8)
-                              .clickable([selected, i]() mutable { selected = i; }),
+                              .clickable([selected, i] { selected = i; }),
                     Text("Item " + std::to_string(i + 1) + (sel ? "   (selected)" : ""),
                          currentTheme().caption,
                          sel ? currentTheme().primary : currentTheme().text)
@@ -234,7 +234,7 @@ inline Element VolumeCard() {
 // A tiny dot that pulses with the frame clock (≈ Compose withFrameMillis).
 inline Element FramePulse() {
     auto t = rememberState(0.0f);
-    LaunchedEffect(0, [t]() mutable -> Effect {
+    LaunchedEffect(0, [t]() -> Effect {
         while (true) {
             long long ms = co_await withFrameMillis();
             t = (float)(ms % 1600) / 1600.f;   // 0..1 sawtooth over 1.6 s
@@ -264,7 +264,7 @@ inline Element MainScreen(State<bool> dark) {
                      currentTheme().body, currentTheme().textSecondary)
             ),
             Spacer(Modifier{}.weight(1)),
-            Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))
+            Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
         ),
         Spacer(Modifier{}.size(0, 16)),
         CounterCard,

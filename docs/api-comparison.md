@@ -73,14 +73,14 @@ static Element CounterApp() {
              currentTheme().primary),
 
         Row(Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; }))),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
 
         Row(Modifier{}.fillMaxWidth(),
             Text("Bonus"),
             Spacer(Modifier{}.weight(1)),
-            Switch(enabled, Modifier{}.clickable([enabled]() mutable { enabled = !enabled; }))),
+            Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))),
 
         If(enabled,
            Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))

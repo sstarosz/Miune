@@ -20,6 +20,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- A `const State` can be written, so a lambda that captured one no longer needs
+  `mutable`: `clickable([count] { count = count + 1; })`.
 - `Composer::handleMouseDown` / `handleMouseUp` take the button, and all mouse
   handlers the modifier keys, as optional arguments. The new
   `Composer::handleMouseCancel` ends a press whose release will not arrive.

@@ -70,7 +70,7 @@ struct Modifier {
     // Raw mouse input with local coordinates: f(const PointerEvent&) is called
     // for every event on this element (see pointer.hpp).
     //
-    //   Modifier{}.onPointer([offset](const PointerEvent& e) mutable {
+    //   Modifier{}.onPointer([offset](const PointerEvent& e) {
     //       if (e.type == PointerEventType::Drag) offset = offset + e.dx;
     //   })
     //

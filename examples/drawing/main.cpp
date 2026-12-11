@@ -54,7 +54,7 @@ static Element Plot(State<float> amplitude) {
     auto position = rememberState(0.f);
     auto hover = rememberState(-1.f);
     auto playing = rememberState(true);
-    LaunchedEffect(playing, [position, playing]() mutable -> Effect {
+    LaunchedEffect(playing, [position, playing]() -> Effect {
         if (!playing) co_return;
         long long last = co_await withFrameMillis();
         while (true) {
@@ -65,7 +65,7 @@ static Element Plot(State<float> amplitude) {
         }
     });
 
-    auto onPointer = [amplitude, position, hover, playing](const PointerEvent& e) mutable {
+    auto onPointer = [amplitude, position, hover, playing](const PointerEvent& e) {
         const float x = std::clamp(e.x / static_cast<float>(e.size.w), 0.f, 1.f);
         const bool left = e.button == PointerButton::Left;
         switch (e.type) {
@@ -110,7 +110,7 @@ static Element Screen(State<bool> dark) {
             Modifier{}.fillMaxWidth(),
             Text("Custom drawing", currentTheme().title),
             Spacer(Modifier{}.weight(1)),
-            Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))),
+            Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))),
         Spacer(Modifier{}.size(0, 16)),
         Composable(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),

@@ -25,7 +25,7 @@ so an idle window costs **zero** GPU work.
       return Column(
           Modifier{}.padding(16),
           Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
-          Button("+1", Modifier{}.clickable([count]() mutable { count = count + 1; })));
+          Button("+1", Modifier{}.clickable([count] { count = count + 1; })));
   }
   ```
 - **Observable state** — `mutableStateOf(v)` / `rememberState(v)` return a
@@ -133,9 +133,9 @@ static Element ClickCounter() {   // a section = its own recomposition boundary
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count]() mutable { count = count - 1; })),
+            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count]() mutable { count = count + 1; }))),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
         If(count > 3, Text("More than three!")));   // conditional content
 }
 
@@ -180,7 +180,7 @@ Rules of the road:
   leaves composition. The window wakes up by itself when an effect is due;
   set `.timerIntervalMs(ms)` only if you want a fixed tick instead:
   ```cpp
-  LaunchedEffect(0, [progress]() mutable -> Effect {   // key 0: start once
+  LaunchedEffect(0, [progress]() -> Effect {   // key 0: start once
       while (true) { co_await delay(50); progress = progress + 0.01f; }
   });
   ```
@@ -195,7 +195,8 @@ Rules of the road:
   translation units. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
   factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
-  value (State handles are cheap copies that share the same storage).
+  value (State handles are cheap copies that share the same storage). No
+  `mutable` needed: a captured `State` can be written.
 - `elementRoot` reuses the exact `emit`/`scopedContent`/`composable` machinery,
   so targeted recomposition, `remember`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
@@ -311,7 +312,7 @@ LazyColumn(
     [selected](int i) -> Element {            // the item factory
         return Box(
             Modifier{}.fillMaxWidth().height(32)
-                      .clickable([selected, i]() mutable { selected = i; }),
+                      .clickable([selected, i] { selected = i; }),
             Text("Item " + std::to_string(i + 1)));
     })
 ```
@@ -378,7 +379,7 @@ positions are in the coordinates `onDraw` draws in.
 static Element Canvas2D(State<float> panX, State<float> zoom) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(300).onPointer(
-            [panX, zoom](const PointerEvent& e) mutable {
+            [panX, zoom](const PointerEvent& e) {
                 if (e.type == PointerEventType::Drag) panX = panX + e.dx;
                 if (e.type == PointerEventType::Wheel) zoom = zoom * std::pow(1.1f, e.wheel);
             }),

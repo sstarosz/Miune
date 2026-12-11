@@ -87,6 +87,11 @@ private:
 //   Text(std::to_string(count));   // read  (no ->get())
 //   count = count + 1;             // write (no ->set())
 //   count->get();                  // still works (classic style)
+//
+// Like a pointer, a const State can still be written: what is const is the
+// handle, not the value. A lambda that captured it needs no `mutable`:
+//
+//   Button("+1", Modifier{}.clickable([count] { count = count + 1; }))
 // ---------------------------------------------------------------------------
 template <typename T>
 class State {
@@ -114,12 +119,18 @@ public:
         inner_->set(std::move(v));
         return *this;
     }
-    void set(const T& v) { inner_->set(v); }
-    void set(T&& v) { inner_->set(std::move(v)); }
+    const State& operator=(const T& v) const {
+        inner_->set(v);
+        return *this;
+    }
+    const State& operator=(T&& v) const {
+        inner_->set(std::move(v));
+        return *this;
+    }
+    void set(const T& v) const { inner_->set(v); }
+    void set(T&& v) const { inner_->set(std::move(v)); }
 
-    // Classic access to the underlying MutableState (get()/set()). Like
-    // shared_ptr, the const overload still returns a non-const pointer so
-    // state captured by value in (non-mutable) lambdas can be written.
+    // Classic access to the underlying MutableState (get()/set()).
     MutableState<T>* operator->() const { return inner_.get(); }
 
 private:

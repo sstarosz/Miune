@@ -569,10 +569,37 @@ static void test_image_content_id() {
     std::printf("ok: image content id\n");
 }
 
+// A State is a handle: writing needs no non-const copy, so lambdas that captured
+// one need no `mutable`.
+static void test_write_through_const_state() {
+    const State<int> n = mutableStateOf(1);
+    int runs = 0;
+    Composer comp([&](ComposeScope& s) {
+        ++runs;
+        Text(s, std::to_string(n));
+    });
+    comp.update();
+    auto write = [n] { n = n + 1; };
+    write();
+    CHECK(n.get() == 2);
+    CHECK(comp.update() && runs == 2);   // and it notifies as usual
+    n.set(5);
+    CHECK(n.get() == 5);
+    const State<int> other = mutableStateOf(9);
+    n = other;             // through const: the value, the handle stays
+    CHECK(n.get() == 9);
+    n = 3;
+    CHECK(other.get() == 9);
+    const State<std::string> text = mutableStateOf(std::string());
+    text = "abc";
+    CHECK(text.get() == "abc");
+}
+
 int main() {
     std::printf("Miune core tests\n\n");
     test_state_basics();
     test_state_handle_syntax();
+    test_write_through_const_state();
     test_state_not_read_outside_composition();
     test_targeted_recomposition();
     test_remember_persistence();
