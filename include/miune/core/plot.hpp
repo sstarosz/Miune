@@ -18,6 +18,7 @@
 #include "miune/core/element.hpp"
 #include "miune/core/geometry.hpp"
 #include "miune/core/modifier.hpp"
+#include "miune/core/stroke.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
 
@@ -320,7 +321,9 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
             pts.reserve(piece.size());
             for (const PlotPoint& p : piece) pts.push_back({toX(p.x), toY(p.y)});
             if (pts.size() == 1) alone.push_back(pts[0]);
-            else d.drawPolyline(thinnedOut(pts), color, series[i].width);
+            else d.drawPolyline(thinnedOut(pts), color,
+                                // Pointed corners would look like higher peaks.
+                                {.width = series[i].width, .join = StrokeJoin::Round});
         }
         if (!alone.empty()) d.drawPoints(alone, color, std::max(2.f, series[i].width));
     }

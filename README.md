@@ -364,7 +364,8 @@ static Element LevelMeter(State<float> level) {
   Drawing is clipped to the element.
 - **Primitives** are those of `Canvas`: `fillRect`, `fillRoundedRect`,
   `strokeRoundedRect`, `drawText`, `drawImage`, `drawPolyline`, `drawPoints`,
-  `fillPolygon`, `drawMesh`, plus `measureText` and `pushClip` / `popClip`. Positions and sizes may be
+  `strokePolygon`, `strokeCircle`, `strokeArc`, `fillPolygon`, `drawMesh`, plus
+  `measureText` and `pushClip` / `popClip`. Positions and sizes may be
   fractions; `{x * w, 0, 1, d.height()}` takes ints and floats mixed.
 - **State** read in `onDraw` counts as read by the section that built the
   element, so a write repaints it. `currentTheme()` works too. Capture by
@@ -409,6 +410,39 @@ static Element PanAndZoom() {
 - **Widths** of lines, corner radii and text scale too. For a line that stays
   1 DIP wide, draw it `1 / view.scaleFactor()` wide.
 - **Clips** stay upright: a rotated clip is the bounding box of its rect.
+
+### Lines, circles and arcs
+
+`drawPolyline` draws an open line, `strokePolygon` a closed one, `strokeCircle`
+and `strokeArc` the round ones. A `StrokeStyle` says how; name only what differs
+from a solid line 1 DIP wide:
+
+```cpp
+static Element Route(std::vector<Point> planned, std::vector<Point> actual) {
+    return DrawArea(
+        Modifier{}.fillMaxWidth().height(300),
+        [planned, actual](DrawScope& d) {
+            const Theme& t = currentTheme();
+            d.drawPolyline(planned, t.textSecondary, {.width = 2, .dash = {8, 4}});
+            d.drawPolyline(actual, t.primary, {.width = 3, .join = StrokeJoin::Round});
+            for (const Point& p : planned) d.strokeCircle(p, 10, t.border);
+        });
+}
+```
+
+- **Dashes:** `dash` lists dashes and gaps in turn. `{0, 6}` with
+  `StrokeCap::Round` is a dotted line. `dashOffset` moves the pattern along the
+  line, so animating it makes the dashes march.
+- **Corners** are `StrokeJoin::Miter` (pointed), `Round` or `Bevel`. A miter
+  longer than 4 line widths is cut off like a bevel.
+- **Ends** of the line and of every dash are `StrokeCap::Butt`, `Round` or
+  `Square`.
+- **Arcs:** `strokeArc(center, radius, start, sweep, color, style)` takes
+  degrees from 3 o'clock, clockwise when positive. An arc from the top down the
+  right side is `-90, 180`.
+- **Translucent** lines have one even color, also where they cross themselves.
+- **Long lines** may reach far out of the element. Only the part in view is
+  drawn, and points closer than a tenth of a pixel are left out.
 
 ### Polygons and meshes
 
@@ -606,6 +640,7 @@ enclosing frame has returned.
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
 | — (chart libraries)        | `LinePlot(series, modifier, options)`           |
 | `drawPath` (filled)        | `d.fillPolygon(points, c)` / `d.drawMesh(mesh, c)` |
+| `Stroke(..)`               | `StrokeStyle{.width = .., .dash = {..}, ..}`    |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
 | `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |
 

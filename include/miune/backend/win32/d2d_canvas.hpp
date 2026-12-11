@@ -19,6 +19,7 @@
 #undef DrawText
 #endif
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -82,7 +83,15 @@ public:
     }
     void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
-    void drawPolyline(const std::vector<Point>& pts, Color c, float width) override;
+    void drawPolyline(const std::vector<Point>& pts, Color c, float width) override {
+        stroke(pts, false, c, {.width = width});
+    }
+    void drawPolyline(const std::vector<Point>& pts, Color c, const StrokeStyle& s) override {
+        stroke(pts, false, c, s);
+    }
+    void strokePolygon(const std::vector<Point>& pts, Color c, const StrokeStyle& s) override {
+        stroke(pts, true, c, s);
+    }
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override;
     void fillPolygon(const std::vector<Point>& pts, Color c) override;
     void drawMesh(const Mesh& mesh, Color c) override;
@@ -92,7 +101,6 @@ protected:
 
 private:
     Microsoft::WRL::ComPtr<ID2D1Factory> d2d_;
-    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> lineStyle_;   // of drawPolyline
     Microsoft::WRL::ComPtr<IDWriteFactory> dw_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> rt_;
     HWND hwnd_ = nullptr;
@@ -116,7 +124,12 @@ private:
     std::unordered_map<uint64_t, CachedMesh> meshes_;
     Microsoft::WRL::ComPtr<ID2D1DeviceContext1> dc_;   // rt_, when Windows offers it
 
+    // By StrokeJoin and StrokeCap.
+    std::array<std::array<Microsoft::WRL::ComPtr<ID2D1StrokeStyle>, 3>, 3> strokeStyles_;
+
     bool createTarget();
+    void stroke(const std::vector<Point>& pts, bool ring, Color c, const StrokeStyle& style);
+    ID2D1StrokeStyle* strokeStyle(StrokeJoin join, StrokeCap cap);
     Microsoft::WRL::ComPtr<ID2D1PathGeometry> path(const std::vector<std::vector<Point>>& rings,
                                                    D2D1_FILL_MODE mode);
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush(Color c);

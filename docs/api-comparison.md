@@ -158,6 +158,10 @@ references in handlers or sections, they run after the function has returned.
 | `Canvas(modifier) { drawRect(...) }` | `DrawArea(Modifier, [](DrawScope& d) { d.fillRect(...); })` |
 | `withTransform({ translate(..); scale(..) }) { ... }` | `d.pushTransform(Affine2D::translate(..) * Affine2D::scale(..)); ... d.popTransform();` |
 | `drawPath(path, color)` | `d.fillPolygon(points, color)`, or `d.drawMesh(mesh, color)` for a large shape drawn every frame (straight edges only) |
+| `drawPath(path, color, style = Stroke(..))` | `d.drawPolyline(points, color, style)`, or `d.strokePolygon(points, color, style)` for a closed line |
+| `drawCircle(color, r, center, style = Stroke(2f))` | `d.strokeCircle(center, r, color, {.width = 2})` |
+| `drawArc(color, start, sweep, useCenter = false, style = Stroke(2f))` | `d.strokeArc(center, r, start, sweep, color, {.width = 2})` (circles only, same angles) |
+| `Stroke(width, join, cap, pathEffect = dashPathEffect(floatArrayOf(8f, 4f), phase))` | `StrokeStyle{.width = w, .dash = {8, 4}, .join = .., .cap = .., .dashOffset = phase}` |
 | — (third-party chart libraries) | `LinePlot({series}, m, {.window = 60})` — axes, legend, autoscale, rolling window |
 | `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
 | `Card {}` / `Icon()` / `Image()` | — (roadmap) |

@@ -701,6 +701,51 @@ static void test_polygon_golden() {
 }
 
 // ---------------------------------------------------------------------------
+// Strokes: every corner and end, dashes, rings, circles and arcs.
+// ---------------------------------------------------------------------------
+static void test_stroke_golden() {
+    RasterCanvas cv;
+    cv.resize(260, 190);
+    Composer comp(elementRoot([]() -> Element {
+        return DrawArea(
+            Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background),
+            [](DrawScope& d) {
+                const std::vector<Point> zigzag = {{0, 25}, {18, 0}, {30, 25}, {36, 2}, {42, 25}};
+                float y = 12.f;
+                for (StrokeJoin join : {StrokeJoin::Miter, StrokeJoin::Round, StrokeJoin::Bevel}) {
+                    float x = 12.f;
+                    for (StrokeCap cap : {StrokeCap::Butt, StrokeCap::Round, StrokeCap::Square}) {
+                        d.pushTransform(Affine2D::translate(x, y));
+                        d.drawPolyline(zigzag, Colors::primary.withAlpha(128),
+                                       {.width = 7, .join = join, .cap = cap});
+                        d.popTransform();
+                        x += 60.f;
+                    }
+                    d.strokePolygon({{x, y}, {x + 45, y + 5}, {x + 30, y + 28}}, Colors::danger,
+                                    {.width = 4, .dash = {9, 5}, .join = join});
+                    y += 42.f;
+                }
+                d.drawPolyline({{12, 140}, {120, 146}}, Colors::text, {.width = 3, .dash = {10, 5}});
+                d.drawPolyline({{12, 155}, {120, 161}}, Colors::text,
+                               {.width = 5, .dash = {0, 9}, .cap = StrokeCap::Round});
+                d.strokeCircle({145, 158}, 18, Colors::success, {.width = 3});
+                d.strokeCircle({190, 158}, 18, Colors::success, {.width = 3, .dash = {7, 4}});
+                d.strokeArc({235, 158}, 18, -90, 240, Colors::success, {.width = 5});
+            });
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(260, 190);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("stroke", cv));
+    CHECK(EXPECT_PIXEL(cv, 161, 158, Colors::success));      // the circle's line
+    CHECK(EXPECT_PIXEL(cv, 145, 158, Colors::background));   // and its inside
+    CHECK(EXPECT_PIXEL(cv, 235, 140, Colors::success));      // the arc starts at the top
+    CHECK(EXPECT_PIXEL(cv, 225, 143, Colors::background));   // and goes clockwise
+    std::printf("ok: stroke golden\n");
+}
+
+// ---------------------------------------------------------------------------
 // LinePlot: axes, legend, a rolling window, a gap, and a fixed axis that cuts
 // a line off.
 // ---------------------------------------------------------------------------
@@ -748,6 +793,7 @@ int main(int argc, char** argv) {
     test_draw_area_golden();
     test_transform_golden();
     test_polygon_golden();
+    test_stroke_golden();
     test_line_plot_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,

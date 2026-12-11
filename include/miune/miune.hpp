@@ -21,6 +21,7 @@
 #include "miune/core/pointer.hpp"
 #include "miune/core/shared_state.hpp"
 #include "miune/core/state.hpp"
+#include "miune/core/stroke.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/utf8.hpp"
 #include "miune/core/widgets.hpp"

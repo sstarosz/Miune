@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -38,6 +39,7 @@ constexpr std::uint32_t kShapeFlagTextured = 1u;
 constexpr std::uint32_t kShapeFlagStroke = 2u;
 constexpr std::uint32_t kShapeFlagClearType = 4u;   // glyph with R,G,B coverage
 constexpr std::uint32_t kShapeFlagSolid = 8u;
+constexpr std::uint32_t kShapeFlagMask = 16u;       // a piece of a line (see miune2d.frag)
 
 // Glyph atlas pages hold 4 bytes per pixel: R,G,B coverage (equal for
 // grayscale glyphs) + max coverage in A.
@@ -86,7 +88,7 @@ constexpr int kGlyphPageSize = 256;
 constexpr int kMaxImagePages = 16;      // RGBA pages for drawImage
 constexpr int kImagePageSize = 256;
 constexpr float kImagePageBase = 256.f; // page ids >= this = the image array
-constexpr std::size_t kVertexBufferSize = 4u * 1024 * 1024;   // ~65k vertices
+constexpr VkDeviceSize kVertexBufferSize = 4u * 1024 * 1024;   // ~65k vertices; grows
 constexpr int kFramesInFlight = 2;
 constexpr VkSampleCountFlagBits kSamples = VK_SAMPLE_COUNT_4_BIT;   // every GPU has 4
 constexpr VkDeviceSize kMeshBlockSize = 4u * 1024 * 1024;   // ~200k triangles
@@ -126,6 +128,7 @@ struct Batch {
     std::uint32_t firstVertex = 0;
     std::uint32_t vertexCount = 0;   // of a mesh: its indices
     VkRect2D scissor{};
+    VkPipeline pipeline = VK_NULL_HANDLE;   // unless it is the one for shapes
     VkBuffer meshBuf = VK_NULL_HANDLE;   // set for a mesh
     VkDeviceSize meshVertices = 0;       // offsets into meshBuf
     VkDeviceSize meshIndices = 0;
@@ -165,8 +168,8 @@ struct FrameResources {
                                                // swapchain image is available
     VkBuffer vertexBuf = VK_NULL_HANDLE;
     VkDeviceMemory vertexMem = VK_NULL_HANDLE;
-    Vertex* vertices = nullptr;      // mapped
-    std::uint32_t vertexCount = 0;   // used vertices
+    void* vertexPtr = nullptr;      // mapped
+    VkDeviceSize vertexSize = 0;
 };
 
 std::uint32_t findMemoryType(VkPhysicalDevice gpu, std::uint32_t typeBits,
@@ -253,6 +256,8 @@ struct VulkanCanvas::Impl {
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipeline meshPipeline = VK_NULL_HANDLE;
+    VkPipeline maskPipeline = VK_NULL_HANDLE;     // the pieces of a line
+    VkPipeline revealPipeline = VK_NULL_HANDLE;   // and then its color
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
     VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
@@ -298,6 +303,7 @@ struct VulkanCanvas::Impl {
 
     // frame recording state
     std::vector<Batch> batches;
+    std::vector<Vertex> vertices;   // of all batches but the meshes
     std::vector<RectF> clipStack;   // canvas DIPs, transforms applied
     int emptyClipLevels = 0;
     RectF currentClip;     // intersection of the clip stack
@@ -347,7 +353,8 @@ struct VulkanCanvas::Impl {
     VkRect2D scissorFor(const RectF& r) const;
     void addQuad(const Quad& q, Color c);
     void newBatch();
-    Vertex* addVertices(std::uint32_t count);
+    Vertex* addVertices(std::size_t count);
+    bool sendVertices(FrameResources& fr);
     bool createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
                       VkMemoryPropertyFlags props, VkBuffer& buf, VkDeviceMemory& mem);
     GpuMesh* gpuMesh(const Mesh& mesh);
@@ -491,6 +498,8 @@ void VulkanCanvas::Impl::destroyAll() {
     if (passLoad) vkDestroyRenderPass(device, passLoad, nullptr);
     if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
     if (meshPipeline) vkDestroyPipeline(device, meshPipeline, nullptr);
+    if (maskPipeline) vkDestroyPipeline(device, maskPipeline, nullptr);
+    if (revealPipeline) vkDestroyPipeline(device, revealPipeline, nullptr);
     for (const auto& block : meshBlocks) {
         vkDestroyBuffer(device, block->buf, nullptr);
         vkFreeMemory(device, block->mem, nullptr);
@@ -993,6 +1002,31 @@ bool VulkanCanvas::Impl::createPipeline() {
                                        &pipeline),
              "pipeline");
 
+    // Lines (see miune2d.frag): the smallest alpha of all pieces, and then the
+    // color blended by what that left.
+    VkPipelineColorBlendAttachmentState shapeBlend = ba;
+    sm.codeSize = vkdetail::miune2dFragSpvSize;
+    sm.pCode = vkdetail::miune2dFragSpv;
+    VkShaderModule plainFrag = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateShaderModule(device, &sm, nullptr, &plainFrag), "line frag module");
+    stages[1].module = plainFrag;
+    ba.srcAlphaBlendFactor = ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    ba.srcColorBlendFactor = ba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    ba.alphaBlendOp = VK_BLEND_OP_MIN;
+    ba.colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
+    VK_CHECK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &maskPipeline),
+             "line mask pipeline");
+    ba = shapeBlend;
+    ba.srcColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+    ba.dstColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA;
+    ba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    ba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+    VK_CHECK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gp, nullptr, &revealPipeline),
+             "line color pipeline");
+    vkDestroyShaderModule(device, plainFrag, nullptr);
+    ba = shapeBlend;
+    stages[1].module = frag;
+
     // Meshes: the same, with bare positions as vertices.
     sm.codeSize = vkdetail::miuneMeshVertSpvSize;
     sm.pCode = vkdetail::miuneMeshVertSpv;
@@ -1144,28 +1178,6 @@ bool VulkanCanvas::Impl::createFrames() {
         VK_CHECK(vkCreateSemaphore(device, &sc, nullptr, &fr.acquireSem),
                  "acquire semaphore");
 
-        VkBufferCreateInfo bc{};
-        bc.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        bc.size = kVertexBufferSize;
-        bc.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
-        bc.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        VK_CHECK(vkCreateBuffer(device, &bc, nullptr, &fr.vertexBuf), "vertex buf");
-
-        VkMemoryRequirements req{};
-        vkGetBufferMemoryRequirements(device, fr.vertexBuf, &req);
-        VkMemoryAllocateInfo ai{};
-        ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-        ai.allocationSize = req.size;
-        ai.memoryTypeIndex = findMemoryType(
-            gpu, req.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        VK_CHECK(vkAllocateMemory(device, &ai, nullptr, &fr.vertexMem),
-                 "vertex memory");
-        VK_CHECK(vkBindBufferMemory(device, fr.vertexBuf, fr.vertexMem, 0),
-                 "vertex bind");
-        VK_CHECK(vkMapMemory(device, fr.vertexMem, 0, kVertexBufferSize, 0,
-                             reinterpret_cast<void**>(&fr.vertices)),
-                 "vertex map");
     }
 
     // Staging buffer for the atlas uploads — one region PER page, because
@@ -1211,7 +1223,7 @@ void VulkanCanvas::beginFrame() {
     // it signaled so the next frame's wait returns immediately.
     if (vkWaitForFences(impl_->device, 1, &fr.fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
         return;
-    fr.vertexCount = 0;
+    impl_->vertices.clear();
     impl_->batches.clear();
     impl_->clipStack.clear();
     impl_->emptyClipLevels = 0;
@@ -1244,11 +1256,7 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         // Nothing drawn — still present nothing new (keep the window stable).
         return frameIndex;
     }
-    if (atlasNeedsUpload && atlasUsedPages > 0 && stagingPtr) {
-        // The glyph uploads happen in THIS frame's command buffer.
-        // The atlas pages are uploaded below, right before the render pass.
-        (void)0;
-    }
+    if (!sendVertices(fr)) return frameIndex;
 
     std::uint32_t imgIndex = 0;
     VkResult acq = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX,
@@ -1431,7 +1439,7 @@ int VulkanCanvas::Impl::recordAndSubmit() {
     VkPipeline bound = VK_NULL_HANDLE;
     for (const Batch& b : batches) {
         if (b.vertexCount == 0) continue;
-        const VkPipeline needed = b.meshBuf ? meshPipeline : pipeline;
+        const VkPipeline needed = b.pipeline ? b.pipeline : pipeline;
         if (bound != needed) {
             vkCmdBindPipeline(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, needed);
             if (!b.meshBuf) vkCmdBindVertexBuffers(fr.cmd, 0, 1, &fr.vertexBuf, &zero);
@@ -1590,31 +1598,43 @@ void VulkanCanvas::Impl::addQuad(const Quad& q, Color c) {
     const Vertex tl = corner(false, false), tr = corner(true, false);
     const Vertex bl = corner(false, true), br = corner(true, true);
     const Vertex quad[6] = {tl, tr, br, tl, br, bl};
-    if (Vertex* v = addVertices(6)) std::memcpy(v, quad, sizeof(quad));
+    std::memcpy(addVertices(6), quad, sizeof(quad));
 }
 
-// Room for `count` more vertices in this frame's buffer, as part of the current
-// batch; null when it is full.
-Vertex* VulkanCanvas::Impl::addVertices(std::uint32_t count) {
-    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
-    if (static_cast<std::size_t>(fr.vertexCount) + count >
-        kVertexBufferSize / sizeof(Vertex)) {
-        std::fprintf(stderr, "[vulkan] vertex buffer overflow — frame dropped\n");
-        return nullptr;
+// Room for `count` more vertices in the current batch, until the next call.
+Vertex* VulkanCanvas::Impl::addVertices(std::size_t count) {
+    const std::size_t first = vertices.size();
+    if (batches.empty())
+        batches.push_back({static_cast<std::uint32_t>(first), 0, scissorFor(currentClip)});
+    vertices.resize(first + count);
+    batches.back().vertexCount += static_cast<std::uint32_t>(count);
+    return vertices.data() + first;
+}
+
+// Copies the frame's vertices to its buffer, or to a larger one. The GPU is
+// done with the old one: beginFrame has waited for it.
+bool VulkanCanvas::Impl::sendVertices(FrameResources& fr) {
+    const VkDeviceSize size = vertices.size() * sizeof(Vertex);
+    if (size > fr.vertexSize || !fr.vertexBuf) {
+        if (fr.vertexBuf) vkDestroyBuffer(device, fr.vertexBuf, nullptr);
+        if (fr.vertexMem) vkFreeMemory(device, fr.vertexMem, nullptr);
+        fr.vertexSize = 0;
+        const VkDeviceSize larger = std::max(kVertexBufferSize, size + size / 2);
+        if (!createBuffer(larger, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                          fr.vertexBuf, fr.vertexMem))
+            return false;
+        VK_CHECK(vkMapMemory(device, fr.vertexMem, 0, larger, 0, &fr.vertexPtr), "vertex map");
+        fr.vertexSize = larger;
     }
-    if (batches.empty()) {
-        batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
-    }
-    Vertex* v = fr.vertices + fr.vertexCount;
-    fr.vertexCount += count;
-    batches.back().vertexCount += count;
-    return v;
+    std::memcpy(fr.vertexPtr, vertices.data(), static_cast<std::size_t>(size));
+    return true;
 }
 
 void VulkanCanvas::Impl::newBatch() {
     if (!frameActive || batches.empty()) return;
-    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
-    batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
+    batches.push_back({static_cast<std::uint32_t>(vertices.size()), 0, scissorFor(currentClip)});
 }
 
 void VulkanCanvas::fillRect(const RectF& r, Color c) { fillRoundedRect(r, 0.f, c); }
@@ -1665,27 +1685,180 @@ void VulkanCanvas::drawImage(const Image& img, const RectF& dest,
     impl_->addQuad(q, Color{255, 255, 255, 255});
 }
 
-void VulkanCanvas::drawPolyline(const std::vector<Point>& pts, Color c,
-                                float width) {
-    if (!impl_ || pts.size() < 2) return;
-    const float half = width * 0.5f;
-    for (std::size_t i = 1; i < pts.size(); ++i) {
-        const Point& a = pts[i - 1];
-        const Point& b = pts[i];
-        const float dx = b.x - a.x, dy = b.y - a.y;
-        const float len = std::sqrt(dx * dx + dy * dy);
-        if (!(len > 0.f)) continue;
-        // A quad along the segment. Inner ends reach half a width further so
-        // the corners between segments are filled; the two line ends stay
-        // flat, like Direct2D's.
-        const float ux = dx / len, uy = dy / len;
-        const float before = i > 1 ? half : 0.f;
-        const float after = i + 1 < pts.size() ? half : 0.f;
-        Quad q;
-        q.rect = RectF{-before, -half, before + len + after, width};
-        q.toCanvas = transform() * Affine2D{ux, uy, -uy, ux, a.x, a.y};
-        impl_->addQuad(q, c);
+void VulkanCanvas::stroke(const std::vector<Point>& pts, bool ring, Color c,
+                          const StrokeStyle& style) {
+    if (!impl_ || !impl_->frameActive || impl_->emptyClipLevels > 0 || c.a == 0) return;
+    const Affine2D& m = transform();
+    const float det = std::abs(m.determinant());
+    const float half = style.width * 0.5f;
+    if (!(half > 0.f) || !std::isfinite(half) || !(det > 0.f) || !std::isfinite(det)) return;
+
+    // The size of a pixel along the axes of `q`, in the units of the points.
+    const float pixelArea = 1.f / impl_->dpiScale / det;
+    const auto pixelX = [&](const Affine2D& q) { return pixelArea * std::hypot(q.c, q.d); };
+    const auto pixelY = [&](const Affine2D& q) { return pixelArea * std::hypot(q.a, q.b); };
+    const auto along = [&](Point at, Point u) {   // x goes along u
+        return m * Affine2D{u.x, u.y, -u.y, u.x, at.x, at.y};
+    };
+    // All that can be seen, with room for corners, ends and soft edges.
+    RectF seen = m.inverse().bounds(impl_->currentClip);
+    const float roomX = half * kMiterLimit + 2.f * pixelX(m);
+    const float roomY = half * kMiterLimit + 2.f * pixelY(m);
+    seen = {seen.x - roomX, seen.y - roomY, seen.w + 2.f * roomX, seen.h + 2.f * roomY};
+    const float pixel = 1.f / (impl_->dpiScale * m.scaleFactor());
+
+    // A straight line, or dashes apart from each other: plain quads.
+    bool apart = pts.size() == 2 && !ring;
+    if (style.cap != StrokeCap::Butt)
+        for (std::size_t i = 1; i < 2 * style.dash.size(); i += 2)
+            apart = apart && style.dash[i % style.dash.size()] > style.width + 2.f * pixel;
+    if (apart) {
+        detail::strokeRuns(pts, false, style, pixel, seen, [&](const std::vector<Point>& run, bool) {
+            const Point a = run.front(), b = run.back();
+            const float length = std::hypot(b.x - a.x, b.y - a.y);
+            const float end = style.cap == StrokeCap::Butt ? 0.f : half;
+            if (!(length + end > 0.f)) return;
+            Quad q;
+            q.rect = RectF{-end, -half, length + 2.f * end, style.width};
+            q.radius = style.cap == StrokeCap::Round ? half : 0.f;
+            q.toCanvas = along(a, length > 0.f
+                                      ? Point{(b.x - a.x) / length, (b.y - a.y) / length}
+                                      : Point{1.f, 0.f});
+            impl_->addQuad(q, c);
+        });
+        return;
     }
+
+    // The pieces: each is a part of a rect, cut off where the next one takes
+    // over, and with soft edges elsewhere. `away` is an edge out of sight.
+    auto& out = impl_->vertices;
+    const std::size_t first = out.size();
+    const float alpha = c.a / 255.f;
+    float minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
+    const auto fan = [&](const Affine2D& q, const RectF& rect, float radius,
+                         std::initializer_list<Point> corners) {
+        Vertex v[8];
+        std::size_t n = 0;
+        for (const Point& p : corners) {
+            const Point to = q.apply(p);
+            minX = std::min(minX, to.x), maxX = std::max(maxX, to.x);
+            minY = std::min(minY, to.y), maxY = std::max(maxY, to.y);
+            v[n++] = {to.x, to.y, p.x - rect.x, p.y - rect.y, rect.w, rect.h, 0.f, 0.f, 0.f, 0.f,
+                      0.f, alpha, radius, 0.f, static_cast<float>(kShapeFlagMask), 0.f};
+        }
+        const std::size_t at = out.size();
+        out.resize(at + 3 * (n - 2));
+        Vertex* to = out.data() + at;
+        for (std::size_t i = 2; i < n; ++i) {
+            *to++ = v[0];
+            *to++ = v[i - 1];
+            *to++ = v[i];
+        }
+    };
+    const auto circle = [&](Point at) {
+        const float x = half + pixelX(m), y = half + pixelY(m);
+        fan(m, {at.x - half, at.y - half, style.width, style.width}, half,
+            {{at.x - x, at.y - y}, {at.x + x, at.y - y}, {at.x + x, at.y + y}, {at.x - x, at.y + y}});
+    };
+    const auto awayFrom = [&](const Affine2D& q) {
+        return 8.f * (half + pixelX(q) + pixelY(q));
+    };
+    // The outside of the corner between a line that comes along u and one that
+    // goes on along w.
+    const auto corner = [&](Point at, Point u, Point w) {
+        const float cross = u.x * w.y - u.y * w.x, dot = u.x * w.x + u.y * w.y;
+        if (dot > 0.f && std::abs(cross) * half < 0.02f * pixel) return;   // straight on
+        const float side = cross > 0.f ? -1.f : 1.f;
+        const float cosHalf = std::sqrt(std::max(0.f, (1.f + dot) * 0.5f));
+        const bool flat = dot > 0.f && half * (1.f / cosHalf - 1.f) < 0.1f * pixel;
+        if (flat || (style.join == StrokeJoin::Miter && cosHalf * kMiterLimit >= 1.f)) {
+            // Both lines go on until they meet.
+            const float slope = std::abs(cross) / (1.f + dot);
+            const Affine2D q1 = along(at, u), q2 = along(at, w);
+            const float y1 = half + pixelY(q1), y2 = half + pixelY(q2);
+            const float away1 = awayFrom(q1), away2 = awayFrom(q2);
+            fan(q1, {-away1, -half, 2.f * away1, style.width}, 0.f,
+                {{0.f, 0.f}, {0.f, side * y1}, {slope * y1, side * y1}});
+            fan(q2, {-away2, -half, 2.f * away2, style.width}, 0.f,
+                {{0.f, 0.f}, {0.f, side * y2}, {-slope * y2, side * y2}});
+        } else if (style.join == StrokeJoin::Round) {
+            circle(at);
+        } else if (cosHalf > 1e-3f) {
+            // The triangle between the outer edges of both.
+            const Point n1{-u.y * side, u.x * side}, n2{-w.y * side, w.x * side};
+            const Point up{(n1.x + n2.x) / (2.f * cosHalf), (n1.y + n2.y) / (2.f * cosHalf)};
+            const Affine2D q = along(at, {up.y, -up.x});   // y goes along `up`
+            const float x1 = half * (n1.x * up.y - n1.y * up.x);
+            const float x2 = half * (n2.x * up.y - n2.y * up.x);
+            const float y = half * cosHalf, soft = y + pixelY(q), away = awayFrom(q);
+            fan(q, {-away, -y, 2.f * away, 2.f * y}, 0.f,
+                {{0.f, 0.f}, {x1, y}, {x1, soft}, {x2, soft}, {x2, y}});
+        }
+    };
+    detail::strokeRuns(pts, ring, style, pixel, seen, [&](const std::vector<Point>& run, bool closed) {
+        const std::size_t n = run.size(), segments = closed ? n : n - 1;
+        const float end = style.cap == StrokeCap::Square ? half : 0.f;
+        if (n == 1 && style.cap == StrokeCap::Square) {
+            const float x = half + pixelX(m), y = half + pixelY(m);
+            const Point p = run[0];
+            fan(m, {p.x - half, p.y - half, style.width, style.width}, 0.f,
+                {{p.x - x, p.y - y}, {p.x + x, p.y - y}, {p.x + x, p.y + y}, {p.x - x, p.y + y}});
+        }
+        if (style.cap == StrokeCap::Round && !closed) {
+            circle(run.front());
+            if (n > 1) circle(run.back());
+        }
+        const auto direction = [&](std::size_t i) {
+            const Point a = run[i], b = run[(i + 1) % n];
+            const float length = std::hypot(b.x - a.x, b.y - a.y);
+            return Point{(b.x - a.x) / length, (b.y - a.y) / length};
+        };
+        if (n < 2) return;
+        Point before = direction(closed ? segments - 1 : 0);
+        for (std::size_t i = 0; i < segments; ++i) {
+            const Point a = run[i], b = run[(i + 1) % n], u = direction(i);
+            if ((i > 0 || closed) && seen.contains(a)) corner(a, before, u);
+            before = u;
+            double from = 0.0, to = 0.0;
+            const double length = std::hypot(static_cast<double>(b.x) - a.x,
+                                             static_cast<double>(b.y) - a.y);
+            if (!detail::clipSegment(a, b, length, seen, from, to)) continue;
+            const bool starts = !closed && i == 0 && style.cap != StrokeCap::Round;
+            const bool ends = !closed && i + 1 == segments && style.cap != StrokeCap::Round;
+            const Affine2D q = along(a, u);
+            const float y = half + pixelY(q), x = pixelX(q), away = awayFrom(q);
+            const float x0 = static_cast<float>(from), x1 = static_cast<float>(to);
+            const float left = starts && from <= 0.0 ? -end - x : x0;
+            const float right = ends && to >= length ? x1 + end + x : x1;
+            const float rectLeft = starts && from <= 0.0 ? -end : x0 - away;
+            const float rectRight = ends && to >= length ? x1 + end : x1 + away;
+            fan(q, {rectLeft, -half, rectRight - rectLeft, style.width}, 0.f,
+                {{left, -y}, {right, -y}, {right, y}, {left, y}});
+        }
+    });
+    const std::size_t last = out.size();
+    if (last == first) return;
+
+    Vertex cover{};
+    cover.r = c.r / 255.f;
+    cover.g = c.g / 255.f;
+    cover.b = c.b / 255.f;
+    cover.a = 1.f;
+    cover.flags = static_cast<float>(kShapeFlagSolid);
+    for (const Point p : {Point{minX, minY}, Point{maxX, minY}, Point{maxX, maxY},
+                          Point{minX, minY}, Point{maxX, maxY}, Point{minX, maxY}}) {
+        cover.posX = p.x;
+        cover.posY = p.y;
+        out.push_back(cover);
+    }
+    const VkRect2D scissor = impl_->scissorFor(impl_->currentClip);
+    const auto draw = [&](std::size_t from, std::size_t to, VkPipeline how) {
+        impl_->batches.push_back({static_cast<std::uint32_t>(from),
+                                  static_cast<std::uint32_t>(to - from), scissor, how});
+    };
+    draw(first, last, impl_->maskPipeline);
+    draw(last, last + 6, impl_->revealPipeline);
+    impl_->newBatch();
 }
 
 void VulkanCanvas::drawPoints(const std::vector<Point>& pts, Color c,
@@ -1707,8 +1880,7 @@ void VulkanCanvas::fillPolygon(const std::vector<Point>& pts, Color c) {
     // A small one goes with the other shapes: cheaper than a draw call.
     const Affine2D& m = transform();
     if (mesh.empty() || m.bounds(mesh.bounds()).intersected(impl_->currentClip).empty()) return;
-    Vertex* v = impl_->addVertices(static_cast<std::uint32_t>(mesh.indices().size()));
-    if (!v) return;
+    Vertex* v = impl_->addVertices(mesh.indices().size());
     Vertex corner{};
     corner.r = c.r / 255.f;
     corner.g = c.g / 255.f;
@@ -1732,6 +1904,7 @@ void VulkanCanvas::drawMesh(const Mesh& mesh, Color c) {
     Batch b;
     b.vertexCount = g->indexCount;
     b.scissor = impl_->scissorFor(impl_->currentClip);
+    b.pipeline = impl_->meshPipeline;
     b.meshBuf = g->block->buf;
     b.meshVertices = g->vertices;
     b.meshIndices = g->indices;
@@ -1762,7 +1935,7 @@ bool VulkanCanvas::Impl::createBuffer(VkDeviceSize size, VkBufferUsageFlags usag
         return true;
     if (mem) vkFreeMemory(device, mem, nullptr);
     vkDestroyBuffer(device, buf, nullptr);
-    std::fprintf(stderr, "[vulkan] no memory for a mesh of %llu bytes\n",
+    std::fprintf(stderr, "[vulkan] no memory for a buffer of %llu bytes\n",
                  static_cast<unsigned long long>(size));
     return false;
 }

@@ -10,6 +10,7 @@
 #include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/mesh.hpp"
+#include "miune/core/stroke.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -94,6 +95,19 @@ public:
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) {
         cv_.drawPolyline(toCanvas(pts), c, width);
     }
+    void drawPolyline(const std::vector<Point>& pts, Color c, const StrokeStyle& style) {
+        cv_.drawPolyline(toCanvas(pts), c, style);
+    }
+    void strokePolygon(const std::vector<Point>& pts, Color c, const StrokeStyle& style = {}) {
+        cv_.strokePolygon(toCanvas(pts), c, style);
+    }
+    void strokeCircle(Point center, float radius, Color c, const StrokeStyle& style = {}) {
+        cv_.strokeCircle(toCanvas(center), radius, c, style);
+    }
+    void strokeArc(Point center, float radius, float startDegrees, float sweepDegrees, Color c,
+                   const StrokeStyle& style = {}) {
+        cv_.strokeArc(toCanvas(center), radius, startDegrees, sweepDegrees, c, style);
+    }
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) {
         cv_.drawPoints(toCanvas(pts), c, radius);
     }
@@ -120,6 +134,10 @@ private:
     RectF toCanvas(const RectF& r) const {
         const Point o = offset();
         return {r.x + o.x, r.y + o.y, r.w, r.h};
+    }
+    Point toCanvas(Point p) const {
+        const Point o = offset();
+        return {p.x + o.x, p.y + o.y};
     }
     const std::vector<Point>& toCanvas(const std::vector<Point>& pts) {
         if (openTransforms_ > 0) return pts;
