@@ -98,6 +98,9 @@ struct RecordingCanvas : Canvas {
     void drawPoints(const std::vector<Point>& pts, Color, float) override {
         ops.push_back("points" + str(pts));
     }
+    void drawMesh(const Mesh& mesh, Color) override {
+        ops.push_back("mesh" + str(mesh.vertices()));
+    }
 
 protected:
     void transformChanged() override { ops.push_back("transform " + str(transform())); }
@@ -241,6 +244,29 @@ static void test_transform() {
                            "transform 2 0 0 2 15 26", "clip 0,0 9x9", "unclip",
                            "transform 1 0 0 1 0 0", "rect 11,22 3x4", "unclip"}));
     std::printf("ok: DrawScope transforms in local coordinates\n");
+}
+
+// A polygon is moved to the element like the other primitives; the points of a
+// mesh are never touched, so it gets there by a transform.
+static void test_polygon_and_mesh() {
+    const Mesh mesh = Mesh::polygon({{0, 0}, {4, 0}, {0, 4}});
+    Scene s(elementRoot([mesh]() -> Element {
+        return Column(
+            Modifier{}.padding(10, 20),
+            DrawArea(Modifier{}.size(100, 50), [mesh](DrawScope& d) {
+                d.fillPolygon({{1, 1}, {5, 1}, {1, 5}}, Colors::text);
+                d.drawMesh(mesh, Colors::text);
+                d.pushTransform(Affine2D::scale(2.f));
+                d.drawMesh(mesh, Colors::text);
+                d.popTransform();
+            }));
+    }));
+    CHECK(s.frame());
+    CHECK((s.cv.ops == Ops{"clip 10,20 100x50", "mesh 11,21 15,21 11,25",
+                           "transform 1 0 0 1 10 20", "mesh 0,0 4,0 0,4",
+                           "transform 1 0 0 1 0 0", "transform 2 0 0 2 10 20",
+                           "mesh 0,0 4,0 0,4", "transform 1 0 0 1 0 0", "unclip"}));
+    std::printf("ok: DrawScope polygons and meshes\n");
 }
 
 // Transforms left pushed, also by a throw, do not reach the next element.
@@ -418,6 +444,7 @@ int main() {
     test_nested_clips();
     test_transform();
     test_open_transforms();
+    test_polygon_and_mesh();
     test_state_read_in_on_draw();
     test_values_captured_by_composable();
     test_theme_in_on_draw();

@@ -18,6 +18,7 @@ SHADERS = os.path.join(ROOT, "src", "backend", "vulkan", "shaders")
 # (symbol name, source file, extra glslang args, output header)
 TARGETS = [
     ("miune2dVert", "miune2d.vert", [], "miune2d.vert.spv.h"),
+    ("miuneMeshVert", "miune_mesh.vert", [], "miune_mesh.vert.spv.h"),
     ("miune2dFrag", "miune2d.frag", [], "miune2d.frag.spv.h"),
     ("miune2dFragDual", "miune2d.frag", ["-DMIUNE_DUAL_SOURCE"], "miune2d.frag.dual.spv.h"),
 ]

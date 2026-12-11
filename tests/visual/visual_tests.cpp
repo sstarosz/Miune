@@ -660,6 +660,44 @@ static void test_transform_golden() {
     std::printf("ok: transform golden\n");
 }
 
+// ---------------------------------------------------------------------------
+// Polygons and meshes: a shape that bends inwards, and land with a lake and an
+// island in it, as is and through a transform.
+// ---------------------------------------------------------------------------
+static void test_polygon_golden() {
+    RasterCanvas cv;
+    cv.resize(200, 100);
+    const Mesh land = Mesh::polygons({{{0, 0}, {30, 4}, {34, 30}, {16, 36}, {2, 28}},
+                                      {{8, 8}, {26, 10}, {24, 26}, {9, 24}},
+                                      {{14, 14}, {20, 15}, {16, 20}}});
+    Composer comp(elementRoot([land]() -> Element {
+        return DrawArea(
+            Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background),
+            [land](DrawScope& d) {
+                d.fillPolygon({{10, 10}, {40, 10}, {25, 25}, {40, 40}, {10, 40}},
+                              Colors::primary);
+                d.pushTransform(Affine2D::translate(50.f, 10.f));
+                d.drawMesh(land, Colors::success);
+                d.popTransform();
+                d.pushTransform(Affine2D::translate(140.f, 2.f) * Affine2D::rotate(25.f) *
+                                Affine2D::scale(2.f));
+                d.drawMesh(land, Colors::danger);
+                d.popTransform();
+            });
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(200, 100);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("polygon", cv));
+    CHECK(EXPECT_PIXEL(cv, 15, 25, Colors::primary));
+    CHECK(EXPECT_PIXEL(cv, 35, 25, Colors::background));   // where it bends in
+    CHECK(EXPECT_PIXEL(cv, 55, 20, Colors::success));      // land
+    CHECK(EXPECT_PIXEL(cv, 60, 30, Colors::background));   // lake
+    CHECK(EXPECT_PIXEL(cv, 66, 26, Colors::success));      // island
+    std::printf("ok: polygon golden\n");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
@@ -678,6 +716,7 @@ int main(int argc, char** argv) {
     test_scrollrow_golden();
     test_draw_area_golden();
     test_transform_golden();
+    test_polygon_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);

@@ -6,6 +6,9 @@
 // lets it fly again, a double click resets the view. Input, slider and
 // animation only write states; reading them in onDraw is what makes the plot
 // repaint.
+//
+// The island is a Mesh of some 20000 triangles. It is built once and stays on
+// the GPU, so moving and zooming it costs next to nothing.
 
 #include <algorithm>
 #include <cmath>
@@ -25,12 +28,37 @@ static Point Curve(float x, Size size, float amplitude) {
     return {x, static_cast<float>(size.h) / 2.f * (1.f - wave * amplitude)};
 }
 
-static void DrawPlot(DrawScope& d, const Affine2D& view, float amplitude, float position) {
+// A ring around `at` with a rugged line, like a coast.
+static std::vector<Point> Coast(Point at, float radius, int points, float seed) {
+    std::vector<Point> ring;
+    for (int i = 0; i < points; ++i) {
+        const float a = 6.2831853f * static_cast<float>(i) / static_cast<float>(points);
+        float r = 1.f;
+        for (int k = 0, waves = 3; waves < points / 4; ++k, waves = waves * 2 + 1)
+            r += 0.22f * std::pow(0.6f, static_cast<float>(k)) *
+                 std::sin(a * static_cast<float>(waves) + seed * static_cast<float>(k + 1));
+        ring.push_back({at.x + radius * r * std::cos(a), at.y + radius * r * std::sin(a)});
+    }
+    return ring;
+}
+
+// Land with two lakes, and an island in one of them.
+static Mesh Island() {
+    return Mesh::polygons({Coast({330, 190}, 130.f, 20000, 1.7f),
+                           Coast({290, 170}, 40.f, 1000, 4.f),
+                           Coast({290, 170}, 10.f, 200, 2.f),
+                           Coast({390, 230}, 22.f, 500, 5.f)});
+}
+
+static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, float amplitude,
+                     float position) {
     const Theme t = currentTheme();
     const float px = 1.f / view.scaleFactor();   // one DIP on the screen
     const RectF seen = view.inverse().bounds({0, 0, d.width(), d.height()});
 
     d.pushTransform(view);
+
+    d.drawMesh(island, t.success.withAlpha(70));
 
     // The grid gets finer when zooming in; its lines stay one DIP wide.
     const float cell = 60.f * std::exp2(std::round(std::log2(px)));
@@ -51,7 +79,7 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, float amplitude, float 
     const float heading = std::atan2(next.y - at.y, next.x - at.x) * 180.f / 3.14159265f;
     d.pushTransform(Affine2D::translate(at.x, at.y) * Affine2D::rotate(heading) *
                     Affine2D::scale(px));
-    d.drawPolyline({{-9.f, -7.f}, {9.f, 0.f}, {-9.f, 7.f}}, t.danger, 4.f);
+    d.fillPolygon({{-10.f, -8.f}, {12.f, 0.f}, {-10.f, 8.f}, {-5.f, 0.f}}, t.danger);
     d.popTransform();
 
     d.popTransform();
@@ -64,6 +92,7 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, float amplitude, float 
 }
 
 static Element Plot(State<float> amplitude) {
+    const Mesh island = remember<Mesh>(Island);
     auto position = rememberState(0.f);
     auto view = rememberState(Affine2D{});
     auto grabbed = rememberState(false);   // the drag moves the arrow, not the view
@@ -116,8 +145,8 @@ static Element Plot(State<float> amplitude) {
         Modifier{}.fillMaxWidth().height(380)
                   .background(currentTheme().surface).border(currentTheme().border)
                   .pointerInput(onPointer),
-        [view, amplitude, position](DrawScope& d) {
-            DrawPlot(d, view, amplitude, position);
+        [view, island, amplitude, position](DrawScope& d) {
+            DrawPlot(d, view, island, amplitude, position);
         });
 }
 

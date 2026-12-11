@@ -20,11 +20,13 @@
 #endif
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 
 #include <d2d1.h>
+#include <d2d1_2.h>
 #include <dwrite.h>
 #include <wrl/client.h>
 
@@ -82,6 +84,8 @@ public:
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) override;
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override;
+    void fillPolygon(const std::vector<Point>& pts, Color c) override;
+    void drawMesh(const Mesh& mesh, Color c) override;
 
 protected:
     void transformChanged() override;
@@ -101,8 +105,19 @@ private:
     };
     std::unordered_map<uint64_t, CachedBitmap> bitmaps_;
     uint64_t frame_ = 0;
+    // Drawn meshes by Mesh::id(), for as long as the app keeps them. The
+    // realization is the shape on the GPU, ready to draw at any transform.
+    struct CachedMesh {
+        std::weak_ptr<const void> lifetime;
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> path;
+        Microsoft::WRL::ComPtr<ID2D1GeometryRealization> realization;   // may be missing
+    };
+    std::unordered_map<uint64_t, CachedMesh> meshes_;
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext1> dc_;   // rt_, when Windows offers it
 
     bool createTarget();
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> path(const std::vector<std::vector<Point>>& rings,
+                                                   D2D1_FILL_MODE mode);
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush(Color c);
     Microsoft::WRL::ComPtr<IDWriteTextFormat> format(const Font& font);
     std::wstring toWide(std::string_view s) const;

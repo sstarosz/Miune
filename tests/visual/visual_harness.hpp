@@ -203,6 +203,29 @@ public:
         }
     }
 
+    void fillPolygon(const std::vector<Point>& pts, Color c) override {
+        ops.push_back("polygon[" + std::to_string(pts.size()) + "] #" + hex(c));
+        if (pts.size() < 3) return;
+        RectF box{pts[0].x, pts[0].y, 0, 0};
+        for (const Point& p : pts) {
+            const float x1 = std::max(box.right(), p.x), y1 = std::max(box.bottom(), p.y);
+            box.x = std::min(box.x, p.x), box.y = std::min(box.y, p.y);
+            box.w = x1 - box.x, box.h = y1 - box.y;
+        }
+        paint(box, transform(),
+              [&](Point p) { return winding(p, pts) % 2 != 0 ? &c : nullptr; });
+    }
+
+    void drawMesh(const Mesh& mesh, Color c) override {
+        ops.push_back("mesh[" + std::to_string(mesh.indices().size() / 3) + "] #" + hex(c));
+        const auto rings = mesh.outline();
+        paint(mesh.bounds(), transform(), [&](Point p) {
+            int n = 0;
+            for (const auto& ring : rings) n += winding(p, ring);
+            return n != 0 ? &c : nullptr;
+        });
+    }
+
     static std::string hex(Color c) {
         char buf[16];
         std::snprintf(buf, sizeof buf, "%02X%02X%02X", c.r, c.g, c.b);
@@ -234,6 +257,19 @@ private:
                 if (const Color* c = color(p)) setPixel(x, y, *c);
             }
         }
+    }
+
+    // How many times the ring goes around p.
+    static int winding(Point p, const std::vector<Point>& ring) {
+        int n = 0;
+        for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++) {
+            const Point &a = ring[j], &b = ring[i];
+            if ((a.y > p.y) == (b.y > p.y)) continue;
+            const bool left =
+                p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x);
+            if (left) n += b.y > a.y ? 1 : -1;
+        }
+        return n;
     }
 
     std::vector<Rect> clips_;   // clip stack (pixels outside any clip are dropped)

@@ -748,6 +748,121 @@ int main() {
     frame([&] { cv.fillRect(Rect{10, 10, 10, 10}, black); });
     CHECK(nearColor(at(buf, w, 15, 15), 0, 0, 0));
 
+    // ---- polygons and meshes, against the software rasterizer ----
+    {
+        miune::visualtest::RasterCanvas ref;
+        ref.resize(W, H);
+        const Mesh land = Mesh::polygons({{{0, 0}, {30, 4}, {34, 30}, {16, 36}, {2, 28}},
+                                          {{8, 8}, {26, 10}, {24, 26}, {9, 24}},
+                                          {{14, 14}, {20, 15}, {16, 20}}});
+        std::vector<Point> ring;   // enough corners to be sent as a mesh
+        for (int i = 0; i < 1200; ++i) {
+            const float a = 6.2831853f * static_cast<float>(i) / 1200.f;
+            const float r = i % 100 < 50 ? 30.f : 22.f;
+            ring.push_back({240.f + r * std::cos(a), 130.f + r * std::sin(a)});
+        }
+        auto scene = [&](Canvas& c) {
+            c.fillPolygon({{10, 10}, {60, 10}, {35, 35}, {60, 60}, {10, 60}}, blue);
+            c.drawMesh(land, red);
+            c.pushTransform(Affine2D::translate(130.f, 5.f) * Affine2D::rotate(25.f) *
+                            Affine2D::scale(2.5f));
+            c.drawMesh(land, red);
+            c.fillPolygon({{14, 14}, {20, 15}, {16, 20}}, black);   // on the island
+            c.popTransform();
+            c.pushClip(Rect{0, 100, 40, 40});
+            c.pushTransform(Affine2D::translate(10.f, 100.f) * Affine2D::scale(3.f));
+            c.drawMesh(land, blue);
+            c.popTransform();
+            c.popClip();
+            c.fillPolygon(ring, black);
+            c.fillRect(Rect{235, 125, 10, 10}, white);   // over the mesh
+        };
+        ref.beginFrame();
+        ref.fillRect(Rect{0, 0, W, H}, white);
+        scene(ref);
+        for (int round = 0; round < 3; ++round) {   // sent once, drawn again
+            frame([&] { scene(cv); });
+            int mismatch = 0;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    const uint32_t rp = ref.pixelAt(x, y);
+                    if (!nearColor(at(buf, w, x, y), (rp >> 16) & 0xFF, (rp >> 8) & 0xFF,
+                                   rp & 0xFF, 170))
+                        ++mismatch;
+                }
+            std::printf("  polygons and meshes: %d px differ from the raster reference\n",
+                        mismatch);
+            CHECK(mismatch < 10);
+        }
+        CHECK(nearColor(at(buf, w, 240, 130), 255, 255, 255));
+    }
+
+    // ---- edges are smooth, inner edges are invisible ----
+    {
+        const Mesh slope = Mesh::polygon({{20, 20}, {220, 60}, {220, 120}, {120, 90}, {20, 120}});
+        frame([&] { cv.drawMesh(slope, Color{0, 0, 0, 128}); });
+        std::vector<int> seen;
+        for (int x = 25; x < 215; ++x)
+            for (int y = 10; y < 70; ++y) {
+                const int v = at(buf, w, x, y).r;
+                if (std::find(seen.begin(), seen.end(), v) == seen.end()) seen.push_back(v);
+            }
+        std::printf("  shades along a translucent edge: %zu\n", seen.size());
+        // Only what 0 to 4 covered samples give: no seam or overlap inside.
+        CHECK(seen.size() > 2 && seen.size() <= 5);
+    }
+
+    // ---- many meshes: each is kept while the app keeps it, and room is reused ----
+    {
+        auto rect = [](float x, float y, float size) {
+            return Mesh::polygon({{x, y}, {x + size, y}, {x + size, y + size}, {x, y + size}});
+        };
+        std::vector<Mesh> kept;
+        for (int i = 0; i < 100; ++i)
+            kept.push_back(rect(static_cast<float>(i % 10) * 10.f,
+                                static_cast<float>(i / 10) * 10.f, 8.f));
+        std::vector<Point> fine;   // ~1.6 MB on the GPU each time
+        for (int i = 0; i < 80000; ++i) {
+            const float a = 6.2831853f * static_cast<float>(i) / 80000.f;
+            fine.push_back({200.f + 40.f * std::cos(a), 60.f + 40.f * std::sin(a)});
+        }
+        bool all = true;
+        for (int round = 0; round < 40; ++round) {
+            const Mesh passing = Mesh::polygon(fine);
+            frame([&] {
+                for (const Mesh& m : kept) cv.drawMesh(m, blue);
+                cv.drawMesh(passing, red);
+            });
+            all = all && nearColor(at(buf, w, 200, 60), 200, 30, 30);
+            for (int i = 0; i < 100; ++i)
+                all = all && nearColor(at(buf, w, i % 10 * 10 + 4, i / 10 * 10 + 4), 30, 30, 200) &&
+                      nearColor(at(buf, w, i % 10 * 10 + 9, i / 10 * 10 + 4), 255, 255, 255);
+        }
+        CHECK(all);
+        CHECK(cv.ok());
+    }
+
+    // ---- a frame of nothing but a mesh, and a new window size ----
+    {
+        const Mesh m = Mesh::polygon({{0, 0}, {300, 0}, {300, 300}, {0, 300}});
+        cv.beginFrame();
+        cv.drawMesh(m, red);
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        CHECK(nearColor(at(buf, w, 100, 100), 200, 30, 30));
+        for (int i = 0; i < 5; ++i) {
+            SetWindowPos(win.hwnd, nullptr, 0, 0, 320 + i * 10, 240, SWP_NOMOVE | SWP_NOZORDER);
+            cv.resize(win.hwnd);
+            CHECK(cv.ok());
+            cv.beginFrame();
+            cv.drawMesh(m, i % 2 ? red : blue);
+            cv.endFrame();
+            CHECK(cv.readPixels(buf, w, h));
+            CHECK(nearColor(at(buf, w, 100, 100), i % 2 ? 200 : 30, 30, i % 2 ? 30 : 200));
+        }
+        std::printf("  resized to %dx%d\n", w, h);
+    }
+
     std::printf("vulkan tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

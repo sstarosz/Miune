@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cwchar>
 #include <iterator>
 
@@ -48,6 +49,7 @@ bool D2DCanvas::createTarget() {
         rt_.GetAddressOf());
     if (SUCCEEDED(hr) && rt_) {
         rt_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
+        rt_.As(&dc_);   // no harm when it fails: see drawMesh
         return true;
     }
     rt_.Reset();
@@ -76,10 +78,13 @@ void D2DCanvas::endFrame() {
     if (hr == D2DERR_RECREATE_TARGET || FAILED(hr)) {
         // Device lost: drop resources; the window recreates on next frame.
         rt_.Reset();
+        dc_.Reset();
         brushes_.clear();
         bitmaps_.clear();
         formats_.clear();
+        meshes_.clear();
     }
+    std::erase_if(meshes_, [](const auto& e) { return e.second.lifetime.expired(); });
     ++frame_;
     for (auto it = bitmaps_.begin(); it != bitmaps_.end();) {
         it = frame_ - it->second.lastFrame > kBitmapKeepFrames ? bitmaps_.erase(it)
@@ -231,6 +236,56 @@ void D2DCanvas::drawPoints(const std::vector<Point>& pts, Color c, float radius)
     for (const Point& p : pts) {
         rt_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(p.x, p.y), radius, radius),
                          br.Get());
+    }
+}
+
+Microsoft::WRL::ComPtr<ID2D1PathGeometry> D2DCanvas::path(
+    const std::vector<std::vector<Point>>& rings, D2D1_FILL_MODE mode) {
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> geo;
+    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(d2d_->CreatePathGeometry(geo.GetAddressOf())) ||
+        FAILED(geo->Open(sink.GetAddressOf())))
+        return {};
+    static_assert(sizeof(Point) == sizeof(D2D1_POINT_2F) &&
+                  offsetof(Point, y) == offsetof(D2D1_POINT_2F, y));
+    sink->SetFillMode(mode);
+    for (const auto& ring : rings) {
+        if (ring.size() < 3) continue;
+        const auto* pts = reinterpret_cast<const D2D1_POINT_2F*>(ring.data());
+        sink->BeginFigure(pts[0], D2D1_FIGURE_BEGIN_FILLED);
+        sink->AddLines(pts + 1, static_cast<UINT32>(ring.size() - 1));
+        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+    }
+    if (FAILED(sink->Close())) return {};
+    return geo;
+}
+
+void D2DCanvas::fillPolygon(const std::vector<Point>& pts, Color c) {
+    if (!rt_ || pts.size() < 3) return;
+    auto br = brush(c);
+    auto geo = path({pts}, D2D1_FILL_MODE_ALTERNATE);
+    if (br && geo) rt_->FillGeometry(geo.Get(), br.Get());
+}
+
+void D2DCanvas::drawMesh(const Mesh& mesh, Color c) {
+    if (!rt_ || mesh.empty()) return;
+    auto br = brush(c);
+    if (!br) return;
+    auto it = meshes_.find(mesh.id());
+    if (it == meshes_.end()) {
+        // Direct2D's own meshes have hard edges, so the filled area becomes a
+        // path. Its realization keeps the path's triangles on the GPU; there
+        // are no curves, so one made at any size is exact at every other.
+        CachedMesh m{mesh.lifetime(), path(mesh.outline(), D2D1_FILL_MODE_WINDING), {}};
+        if (dc_ && m.path)
+            dc_->CreateFilledGeometryRealization(m.path.Get(), 1.f, m.realization.GetAddressOf());
+        it = meshes_.emplace(mesh.id(), std::move(m)).first;
+    }
+    const CachedMesh& m = it->second;
+    if (m.realization) {
+        dc_->DrawGeometryRealization(m.realization.Get(), br.Get());
+    } else if (m.path) {
+        rt_->FillGeometry(m.path.Get(), br.Get());
     }
 }
 

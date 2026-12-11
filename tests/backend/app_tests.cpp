@@ -202,6 +202,7 @@ void degenerateTransforms() {
         return;
     }
     const Image img(1, 1, {255, 0, 0, 255});
+    const Mesh mesh = Mesh::polygon({{0, 0}, {10, 0}, {0, 10}});
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
     bool ok = true;
@@ -218,6 +219,8 @@ void degenerateTransforms() {
         cv.drawText("text", Font{}, Colors::text, 0, 0);
         cv.drawImage(img, Rect{0, 0, 10, 10}, 30.f);
         cv.drawPolyline({{0.f, 0.f}, {10.f, 10.f}}, Colors::text, 1.f);
+        cv.fillPolygon({{0, 0}, {10, 0}, {0, 10}}, Colors::text);
+        cv.drawMesh(mesh, Colors::text);
         cv.popClip();
         cv.popTransform();
         cv.endFrame();
