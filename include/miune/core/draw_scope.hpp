@@ -1,11 +1,13 @@
 // Miune — DrawScope: the drawing surface handed to a DrawArea's onDraw.
 #pragma once
 
+#include <concepts>
 #include <string_view>
 #include <vector>
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
+#include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
 
 namespace miune { inline namespace v1 {
@@ -17,12 +19,15 @@ namespace miune { inline namespace v1 {
 class DrawScope {
 public:
     // area: the drawing area in canvas coordinates.
-    DrawScope(Canvas& cv, const Rect& area) : cv_(cv), area_(area) {
+    DrawScope(Canvas& cv, const Rect& area)
+        : cv_(cv), area_(area),
+          origin_{static_cast<float>(area.x), static_cast<float>(area.y)} {
         cv_.pushClip(area_);
     }
-    // Also closes the clips an onDraw left open (it may have thrown), so the
-    // rest of the frame is unaffected.
+    // Also closes the clips and transforms an onDraw left open (it may have
+    // thrown), so the rest of the frame is unaffected.
     ~DrawScope() {
+        while (openTransforms_ > 0) popTransform();
         while (openClips_ > 0) popClip();
         cv_.popClip();
     }
@@ -39,7 +44,7 @@ public:
 
     // Narrow the clip further. Nesting is allowed; a popClip() without a
     // matching pushClip() is ignored.
-    void pushClip(const Rect& r) {
+    void pushClip(const RectF& r) {
         cv_.pushClip(toCanvas(r));
         ++openClips_;
     }
@@ -49,18 +54,39 @@ public:
         cv_.popClip();
     }
 
+    // Draw through `m` until the matching popTransform(): m maps the
+    // coordinates used from here on to the ones used so far. Nesting is
+    // allowed; a popTransform() without a push is ignored. Line widths, corner
+    // radii, text and clips are transformed too (see Canvas::pushTransform).
+    void pushTransform(const Affine2D& m) {
+        // The outermost transform also moves (0, 0) to the element's corner.
+        cv_.pushTransform(openTransforms_ == 0
+                              ? Affine2D::translate(origin_.x, origin_.y) * m
+                              : m);
+        ++openTransforms_;
+    }
+    void popTransform() {
+        if (openTransforms_ == 0) return;
+        --openTransforms_;
+        cv_.popTransform();
+    }
+
     // ---- primitives: as on Canvas, in local coordinates ------------------
-    void fillRect(const Rect& r, Color c) { cv_.fillRect(toCanvas(r), c); }
-    void fillRoundedRect(const Rect& r, float radius, Color c) {
+    void fillRect(const RectF& r, Color c) { cv_.fillRect(toCanvas(r), c); }
+    void fillRoundedRect(const RectF& r, float radius, Color c) {
         cv_.fillRoundedRect(toCanvas(r), radius, c);
     }
-    void strokeRoundedRect(const Rect& r, float radius, float strokeWidth, Color c) {
+    void strokeRoundedRect(const RectF& r, float radius, float strokeWidth, Color c) {
         cv_.strokeRoundedRect(toCanvas(r), radius, strokeWidth, c);
     }
-    void drawText(std::string_view text, const Font& font, Color c, int x, int y) {
-        cv_.drawText(text, font, c, area_.x + x, area_.y + y);
+    template <std::convertible_to<float> X, std::convertible_to<float> Y>
+    void drawText(std::string_view text, const Font& font, Color c, const X& x,
+                  const Y& y) {
+        const Point o = offset();
+        cv_.drawText(text, font, c,
+                     Point{static_cast<float>(x) + o.x, static_cast<float>(y) + o.y});
     }
-    void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) {
         cv_.drawImage(img, toCanvas(dest), rotationDegrees, pivotX, pivotY);
     }
@@ -74,18 +100,22 @@ public:
 private:
     Canvas& cv_;
     Rect area_;
+    Point origin_;   // the area's top-left corner
     int openClips_ = 0;
+    int openTransforms_ = 0;
     std::vector<Point> scratch_;   // translated points, reused between calls
 
-    Rect toCanvas(const Rect& r) const {
-        return {area_.x + r.x, area_.y + r.y, r.w, r.h};
+    // What to add to local coordinates: a pushed transform has it built in.
+    Point offset() const { return openTransforms_ > 0 ? Point{} : origin_; }
+    RectF toCanvas(const RectF& r) const {
+        const Point o = offset();
+        return {r.x + o.x, r.y + o.y, r.w, r.h};
     }
     const std::vector<Point>& toCanvas(const std::vector<Point>& pts) {
-        const float dx = static_cast<float>(area_.x);
-        const float dy = static_cast<float>(area_.y);
+        if (openTransforms_ > 0) return pts;
         scratch_.clear();
         scratch_.reserve(pts.size());
-        for (const Point& p : pts) scratch_.push_back({p.x + dx, p.y + dy});
+        for (const Point& p : pts) scratch_.push_back({p.x + origin_.x, p.y + origin_.y});
         return scratch_;
     }
 };

@@ -64,6 +64,22 @@ float sdRoundRect(vec2 p, vec2 halfSize, float r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0))) - r;
 }
 
+// How much of the pixel around p the rounded rect covers (0..1). The distance
+// is measured in pixels along the edge's own direction, so edges are one pixel
+// soft at any scale, also when x and y are scaled differently.
+float coverage(vec2 p, vec2 halfSize, float r) {
+    vec2 q = abs(p) - halfSize + vec2(r);
+    vec2 n = min(q.x, q.y) > 0.0 ? normalize(q)
+                                 : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
+    n *= vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    float px = max(length(vec2(dot(n, dFdx(p)), dot(n, dFdy(p)))), 1e-6);
+    float d = sdRoundRect(p, halfSize, r);
+    // Minus what reaches past the opposite edge: shapes thinner than a pixel
+    // fade out instead of staying half visible.
+    float across = 2.0 * min(halfSize.x, halfSize.y);
+    return clamp(0.5 - d / px, 0.0, 1.0) - clamp(0.5 - (d + across) / px, 0.0, 1.0);
+}
+
 void emit(vec4 premul, vec3 channelCoverage) {
     outColor = premul;
 #ifdef MIUNE_DUAL_SOURCE
@@ -107,17 +123,12 @@ void main() {
     }
 
     vec2 p = vLocal - vRectSize * 0.5;             // relative to the center
-    float d = sdRoundRect(p, vRectSize * 0.5, vShape.x);
-    float aa = max(fwidth(d), 0.5);                // ~1 physical px AA band
-
-    float alpha;
+    float alpha = coverage(p, vRectSize * 0.5, vShape.x);
     if ((flags & 2) != 0) {
         // Ring: inside the outer edge, outside the inner edge.
-        float w = vShape.y;
-        float inner = sdRoundRect(p, vRectSize * 0.5 - vec2(w), max(vShape.x - w, 0.0));
-        alpha = clamp(0.5 - d / aa, 0.0, 1.0) * clamp(0.5 + inner / aa, 0.0, 1.0);
-    } else {
-        alpha = clamp(0.5 - d / aa, 0.0, 1.0);
+        vec2 inner = vRectSize * 0.5 - vec2(vShape.y);
+        if (min(inner.x, inner.y) > 0.0)
+            alpha = max(alpha - coverage(p, inner, max(vShape.x - vShape.y, 0.0)), 0.0);
     }
 
     vec4 col = vec4(vColor.rgb * vColor.a, vColor.a) * alpha;

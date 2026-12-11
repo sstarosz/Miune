@@ -15,8 +15,15 @@ While the version is 0.x, a minor release may break the API.
 - **Pointer input:** `Modifier::pointerInput(handler)` with press, release,
   click (also double click), drag, move, leave, wheel and cancel events for the left, right and middle
   button, in the element's coordinates and with the held modifier keys.
-- `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be
-  dragged and zoomed.
+- **2D transforms:** `pushTransform(Affine2D)` / `popTransform()` on `Canvas` and
+  `DrawScope` move, scale and rotate everything drawn in between, on both
+  backends. `Affine2D` composes with `*` and has an `inverse()` that maps the
+  mouse back to the content.
+- **Fractional drawing coordinates:** the drawing calls also take a `RectF`, and
+  `drawText` a `Point`. A custom `Canvas` that only has the whole-DIP calls
+  keeps working and draws at the nearest DIP.
+- `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
+  and zoomed.
 
 ### Changed
 
@@ -25,6 +32,10 @@ While the version is 0.x, a minor release may break the API.
 - `Composer::handleMouseDown` / `handleMouseUp` take the button, and all mouse
   handlers the modifier keys, as optional arguments. The new
   `Composer::handleMouseCancel` ends a press whose release will not arrive.
+- A rect passed to a `Canvas` as bare braces needs its type now:
+  `cv.fillRect(Rect{0, 0, 10, 10}, c)`. `DrawScope` takes braces as before.
+- The Vulkan canvas antialiases the edges of shapes like Direct2D, and draws
+  strokes exactly centered on the edge.
 
 ### Fixed
 
@@ -32,6 +43,9 @@ While the version is 0.x, a minor release may break the API.
   clicks of the widgets above or below the viewport.
 - A button held while the window lost the mouse (Alt+Tab, a dialog) stayed
   pressed.
+- Vulkan: text disappeared for good once the glyph atlas was full, and when it
+  was larger than about 200 pixels. Enlarged images faded out at their edges,
+  and a clip let one more row and column of pixels through.
 
 ## [0.1.0] - 2026-12-10
 

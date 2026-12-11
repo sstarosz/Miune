@@ -612,6 +612,54 @@ static void test_draw_area_golden() {
     std::printf("ok: draw area golden + clip\n");
 }
 
+// ---------------------------------------------------------------------------
+// Transforms: the same small drawing as is, zoomed and rotated. Widths, radii,
+// images, text and the clip follow the transform.
+// ---------------------------------------------------------------------------
+static void test_transform_golden() {
+    RasterCanvas cv;
+    cv.resize(240, 100);
+    const Image img(2, 2, {255, 0, 0, 255, 0, 255, 0, 255,
+                           0, 0, 255, 255, 255, 255, 255, 255});
+    Composer comp(elementRoot([img]() -> Element {
+        auto shape = [img](DrawScope& d) {   // 20 x 20
+            d.fillRect({0, 0, 20, 20}, Colors::surface);
+            d.fillRoundedRect({1.5f, 1.5f, 8, 8}, 2.f, Colors::primary);
+            d.drawImage(img, {12, 2, 6, 6});
+            d.drawPolyline({{2.f, 18.f}, {18.f, 12.f}}, Colors::danger, 1.f);
+            d.drawPoints({{5.f, 14.f}}, Colors::success, 2.f);
+            d.pushClip({10, 10, 4, 4});
+            d.fillRect({0, 0, 20, 20}, Colors::text);
+            d.popClip();
+            d.drawText("N", Font{}, Colors::text, 13, 8);
+        };
+        return DrawArea(
+            Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background),
+            [shape](DrawScope& d) {
+                const Affine2D views[] = {
+                    Affine2D::translate(10.f, 10.f),
+                    Affine2D::translate(50.f, 10.f) * Affine2D::scale(4.f),
+                    Affine2D::translate(190.f, 50.f) * Affine2D::rotate(30.f) *
+                        Affine2D::scale(3.f) * Affine2D::translate(-10.f, -10.f)};
+                for (const Affine2D& view : views) {
+                    d.pushTransform(view);
+                    shape(d);
+                    d.popTransform();
+                }
+            });
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(240, 100);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("transform", cv));
+    CHECK(EXPECT_PIXEL(cv, 15, 15, Colors::primary));      // as is
+    CHECK(EXPECT_PIXEL(cv, 70, 30, Colors::primary));      // zoomed
+    CHECK(EXPECT_PIXEL(cv, 91, 51, Colors::text));         // its clip: 90..106
+    CHECK(EXPECT_PIXEL(cv, 88, 46, Colors::surface));      // outside of it
+    std::printf("ok: transform golden\n");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
@@ -629,6 +677,7 @@ int main(int argc, char** argv) {
     test_slider_golden();
     test_scrollrow_golden();
     test_draw_area_golden();
+    test_transform_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);

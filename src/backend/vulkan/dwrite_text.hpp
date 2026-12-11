@@ -79,10 +79,11 @@ public:
     // of line height).
     Size measure(std::string_view text, const Font& font);
 
-    // Lays the text out with its layout box at (x, y) DIPs, like
-    // D2DCanvas::drawText, and appends one PlacedGlyph per glyph.
-    bool layout(std::string_view text, const Font& font, float x, float y,
-                std::vector<PlacedGlyph>& out);
+    // Lays the text out with its layout box at `at` (DIPs), like
+    // D2DCanvas::drawText, scales the result and moves it by `offset` DIPs, and
+    // appends one PlacedGlyph per glyph, rasterized at the scaled size.
+    bool layout(std::string_view text, const Font& font, Point at, float scale,
+                Point offset, std::vector<PlacedGlyph>& out);
 
     // Rasterizes the glyph a PlacedGlyph key refers to.
     bool rasterize(std::uint64_t key, GlyphBitmap& out);

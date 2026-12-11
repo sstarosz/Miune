@@ -2,12 +2,14 @@
 #pragma once
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "miune/core/color.hpp"
+#include "miune/core/geometry.hpp"
 #include "miune/core/layout.hpp"
 
 namespace miune { inline namespace v1 {
@@ -55,12 +57,6 @@ private:
     }
 };
 
-// A point in canvas coordinates (DIPs).
-struct Point {
-    float x = 0.f;
-    float y = 0.f;
-};
-
 // Minimal 2D drawing surface. Implemented by Direct2D on Win32, by a Vulkan
 // backend, and by a recording canvas in the headless tests.
 class Canvas {
@@ -92,6 +88,43 @@ public:
     virtual void strokeRoundedRect(const Rect& r, float radius, float strokeWidth, Color c) = 0;
     virtual void drawText(std::string_view text, const Font& font, Color c, int x, int y) = 0;
 
+    // ---- fractional coordinates -------------------------------------------
+    // The same calls at positions between whole DIPs. A canvas that only
+    // implements the ones above draws at the nearest whole DIP.
+    virtual void pushClip(const RectF& r) { pushClip(r.rounded()); }
+    virtual void fillRect(const RectF& r, Color c) { fillRect(r.rounded(), c); }
+    virtual void fillRoundedRect(const RectF& r, float radius, Color c) {
+        fillRoundedRect(r.rounded(), radius, c);
+    }
+    virtual void strokeRoundedRect(const RectF& r, float radius, float strokeWidth,
+                                   Color c) {
+        strokeRoundedRect(r.rounded(), radius, strokeWidth, c);
+    }
+    virtual void drawText(std::string_view text, const Font& font, Color c, Point at) {
+        drawText(text, font, c, static_cast<int>(std::lround(at.x)),
+                 static_cast<int>(std::lround(at.y)));
+    }
+
+    // ---- transform --------------------------------------------------------
+    // Everything drawn until the matching popTransform() goes through `m`,
+    // and then through the transforms pushed before it. Line widths, corner
+    // radii and text are scaled as well. A clip is always an upright rect: the
+    // bounding box of the transformed one; it is fixed when it is pushed. A
+    // popTransform() without a push is ignored.
+    void pushTransform(const Affine2D& m) {
+        outerTransforms_.push_back(transform_);
+        transform_ = transform_ * m;
+        transformChanged();
+    }
+    void popTransform() {
+        if (outerTransforms_.empty()) return;
+        transform_ = outerTransforms_.back();
+        outerTransforms_.pop_back();
+        transformChanged();
+    }
+    // All pushed transforms combined: from drawing coordinates to the canvas.
+    const Affine2D& transform() const { return transform_; }
+
     // ---- extended primitives (maps, plots, scans) ------------------------
     // Draw a bitmap scaled/rotated into the destination rect. rotation is in
     // degrees around the pivot (pivotX/pivotY are fractions of dest: 0.5 =
@@ -104,6 +137,11 @@ public:
         (void)rotationDegrees;
         (void)pivotX;
         (void)pivotY;
+    }
+    virtual void drawImage(const Image& img, const RectF& dest,
+                           float rotationDegrees = 0.f, float pivotX = 0.5f,
+                           float pivotY = 0.5f) {
+        drawImage(img, dest.rounded(), rotationDegrees, pivotX, pivotY);
     }
     // A connected polyline (list of at least two points) with square caps.
     virtual void drawPolyline(const std::vector<Point>& pts, Color c,
@@ -119,6 +157,21 @@ public:
         (void)c;
         (void)radius;
     }
+
+protected:
+    // Called when transform() has changed, for a backend that has to pass it
+    // on. A backend that ignores the transform draws as if there were none.
+    virtual void transformChanged() {}
+    // Forgets transforms left pushed; a backend calls it in beginFrame().
+    void resetTransform() {
+        outerTransforms_.clear();
+        transform_ = {};
+        transformChanged();
+    }
+
+private:
+    Affine2D transform_;
+    std::vector<Affine2D> outerTransforms_;   // to go back to, oldest first
 };
 
 } // namespace v1

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -50,6 +51,7 @@ public:
         ++frames;
         std::fill(pixels.begin(), pixels.end(), 0u);
         clips_.clear();
+        resetTransform();
     }
     void endFrame() override {}
 
@@ -59,10 +61,26 @@ public:
         return Size{static_cast<int>(text.size()) * 7, 14};
     }
 
-    void pushClip(const Rect& r) override {
-        ops.push_back("clip " + std::to_string(r.x) + "," + std::to_string(r.y) +
-                      " " + std::to_string(r.w) + "x" + std::to_string(r.h));
-        clips_.push_back(r);
+    // The whole-DIP calls draw what the fractional ones do.
+    void pushClip(const Rect& r) override { pushClip(RectF(r)); }
+    void fillRect(const Rect& r, Color c) override { fillRect(RectF(r), c); }
+    void fillRoundedRect(const Rect& r, float rad, Color c) override {
+        fillRoundedRect(RectF(r), rad, c);
+    }
+    void strokeRoundedRect(const Rect& r, float rad, float strokeWidth, Color c) override {
+        strokeRoundedRect(RectF(r), rad, strokeWidth, c);
+    }
+    void drawText(std::string_view text, const Font& f, Color c, int x, int y) override {
+        drawText(text, f, c, Point{static_cast<float>(x), static_cast<float>(y)});
+    }
+    void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+                   float pivotX = 0.5f, float pivotY = 0.5f) override {
+        drawImage(img, RectF(dest), rotationDegrees, pivotX, pivotY);
+    }
+
+    void pushClip(const RectF& r) override {
+        ops.push_back("clip " + str(r));
+        clips_.push_back(transform().bounds(r).rounded());
     }
     void popClip() override {
         ops.push_back("unclip");
@@ -74,141 +92,80 @@ public:
         return pixels[static_cast<size_t>(y) * static_cast<size_t>(width) + x];
     }
 
-    void fillRect(const Rect& r, Color c) override {
-        ops.push_back("fillRect " + std::to_string(r.x) + "," +
-                      std::to_string(r.y) + " " + std::to_string(r.w) + "x" +
-                      std::to_string(r.h) + " #" + hex(c));
-        for (int y = r.y; y < r.bottom(); ++y)
-            for (int x = r.x; x < r.right(); ++x) setPixel(x, y, c);
+    void fillRect(const RectF& r, Color c) override {
+        ops.push_back("fillRect " + str(r) + " #" + hex(c));
+        paint(r, transform(), [&](Point) { return &c; });
     }
 
-    void fillRoundedRect(const Rect& r, float rad, Color c) override {
-        ops.push_back("fillRound " + std::to_string(r.x) + "," +
-                      std::to_string(r.y) + " " + std::to_string(r.w) + "x" +
-                      std::to_string(r.h) + " r" + std::to_string((int)rad) +
+    void fillRoundedRect(const RectF& r, float rad, Color c) override {
+        ops.push_back("fillRound " + str(r) + " r" + std::to_string((int)rad) +
                       " #" + hex(c));
-        for (int y = r.y; y < r.bottom(); ++y)
-            for (int x = r.x; x < r.right(); ++x)
-                if (insideRounded(x, y, r, rad)) setPixel(x, y, c);
+        paint(r, transform(),
+              [&](Point p) { return insideRounded(p, r, rad) ? &c : nullptr; });
     }
 
-    void strokeRoundedRect(const Rect& r, float rad, float strokeWidth, Color c) override {
-        ops.push_back("strokeRound " + std::to_string(r.x) + "," +
-                      std::to_string(r.y) + " " + std::to_string(r.w) + "x" +
-                      std::to_string(r.h) + " r" + std::to_string((int)rad) +
+    void strokeRoundedRect(const RectF& r, float rad, float strokeWidth, Color c) override {
+        ops.push_back("strokeRound " + str(r) + " r" + std::to_string((int)rad) +
                       " w" + std::to_string((int)strokeWidth) + " #" + hex(c));
-        Rect inner{r.x + static_cast<int>(strokeWidth),
-                   r.y + static_cast<int>(strokeWidth),
-                   r.w - static_cast<int>(2 * strokeWidth),
-                   r.h - static_cast<int>(2 * strokeWidth)};
-        for (int y = r.y; y < r.bottom(); ++y)
-            for (int x = r.x; x < r.right(); ++x)
-                if (insideRounded(x, y, r, rad) && !insideRounded(x, y, inner, rad))
-                    setPixel(x, y, c);
+        const RectF inner{r.x + std::floor(strokeWidth), r.y + std::floor(strokeWidth),
+                          r.w - std::floor(2.f * strokeWidth),
+                          r.h - std::floor(2.f * strokeWidth)};
+        paint(r, transform(), [&](Point p) {
+            return insideRounded(p, r, rad) && !insideRounded(p, inner, rad) ? &c : nullptr;
+        });
     }
 
-    void drawText(std::string_view text, const Font&, Color c, int x, int y) override {
-        ops.push_back("text[" + std::string(text) + "]@" + std::to_string(x) +
-                      "," + std::to_string(y) + " #" + hex(c));
+    void drawText(std::string_view text, const Font&, Color c, Point at) override {
+        ops.push_back("text[" + std::string(text) + "]@" + num(at.x) + "," +
+                      num(at.y) + " #" + hex(c));
         // Glyph cell is 7x14 (matches measureText); the 5x7 glyph is centered.
         constexpr int kCellW = 7, kCellH = 14, kGlyphH = 7;
-        int cx = x;
-        for (char ch : text) {
-            const uint8_t* rows = fontGlyph(ch);
-            if (rows) {
-                for (int row = 0; row < kGlyphH; ++row) {
-                    for (int col = 0; col < 5; ++col) {
-                        if (rows[row] & (1u << col))
-                            setPixel(cx + col, y + row + (kCellH - kGlyphH) / 2, c);
-                    }
-                }
-            }
-            cx += kCellW;
-        }
+        const RectF box{at.x, at.y + (kCellH - kGlyphH) / 2,
+                        kCellW * static_cast<int>(text.size()), kGlyphH};
+        paint(box, transform(), [&](Point p) -> const Color* {
+            const int col = static_cast<int>(p.x - box.x);
+            const int row = static_cast<int>(p.y - box.y);
+            const uint8_t* rows = fontGlyph(text[static_cast<size_t>(col / kCellW)]);
+            if (!rows || col % kCellW >= 5) return nullptr;
+            return rows[row] & (1u << (col % kCellW)) ? &c : nullptr;
+        });
     }
 
-    void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override {
         ops.push_back("image[" + std::to_string(img.width()) + "x" +
-                      std::to_string(img.height()) + "]@" +
-                      std::to_string(dest.x) + "," + std::to_string(dest.y) +
-                      " " + std::to_string(dest.w) + "x" + std::to_string(dest.h) +
+                      std::to_string(img.height()) + "]@" + str(dest) +
                       " rot" + std::to_string((int)rotationDegrees));
         const int iw = img.width(), ih = img.height();
-        if (iw <= 0 || ih <= 0 || dest.w <= 0 || dest.h <= 0) return;
+        if (iw <= 0 || ih <= 0 || dest.empty()) return;
         const auto& rgba = img.rgba();
-        // Bounding box of the (possibly rotated) quad.
-        const float cx = static_cast<float>(dest.x) + dest.w * pivotX;
-        const float cy = static_cast<float>(dest.y) + dest.h * pivotY;
-        const float ang = rotationDegrees * 3.14159265f / 180.f;
-        const float c = std::cos(ang), s = std::sin(ang);
-        int minX = dest.x, minY = dest.y, maxX = dest.right(), maxY = dest.bottom();
+        Affine2D m = transform();
         if (rotationDegrees != 0.f) {
-            // Rotate all four corners around the pivot.
-            const float px[4] = {static_cast<float>(dest.x),
-                                 static_cast<float>(dest.right()),
-                                 static_cast<float>(dest.right()),
-                                 static_cast<float>(dest.x)};
-            const float py[4] = {static_cast<float>(dest.y),
-                                 static_cast<float>(dest.y),
-                                 static_cast<float>(dest.bottom()),
-                                 static_cast<float>(dest.bottom())};
-            minX = maxX = static_cast<int>(px[0]);
-            minY = maxY = static_cast<int>(py[0]);
-            for (int i = 0; i < 4; ++i) {
-                const float dx = px[i] - cx, dy = py[i] - cy;
-                const float rx = c * dx - s * dy + cx;
-                const float ry = s * dx + c * dy + cy;
-                minX = std::min(minX, static_cast<int>(rx));
-                minY = std::min(minY, static_cast<int>(ry));
-                maxX = std::max(maxX, static_cast<int>(rx) + 1);
-                maxY = std::max(maxY, static_cast<int>(ry) + 1);
-            }
+            m = m * Affine2D::rotate(rotationDegrees, {dest.x + dest.w * pivotX,
+                                                       dest.y + dest.h * pivotY});
         }
-        for (int y = minY; y < maxY; ++y) {
-            for (int x = minX; x < maxX; ++x) {
-                // Inverse transform pixel center into the unrotated dest.
-                const float fx = x + 0.5f, fy = y + 0.5f;
-                float lx = fx, ly = fy;
-                if (rotationDegrees != 0.f) {
-                    const float dx = fx - cx, dy = fy - cy;
-                    lx = c * dx + s * dy + cx;   // inverse rotation
-                    ly = -s * dx + c * dy + cy;
-                }
-                const float u = (lx - dest.x) / static_cast<float>(dest.w);
-                const float v = (ly - dest.y) / static_cast<float>(dest.h);
-                if (u < 0.f || u >= 1.f || v < 0.f || v >= 1.f) continue;
-                // Bilinear sample (matching the GPU's linear filter).
-                const float tx = u * iw - 0.5f, ty = v * ih - 0.5f;
-                const int ix = static_cast<int>(std::floor(tx));
-                const int iy = static_cast<int>(std::floor(ty));
-                const float ax = tx - ix, ay = ty - iy;
-                const int x0 = std::clamp(ix, 0, iw - 1);
-                const int y0 = std::clamp(iy, 0, ih - 1);
-                const int x1 = std::clamp(ix + 1, 0, iw - 1);
-                const int y1 = std::clamp(iy + 1, 0, ih - 1);
-                const auto* p00 = &rgba[(static_cast<size_t>(y0) * iw + x0) * 4];
-                const auto* p10 = &rgba[(static_cast<size_t>(y0) * iw + x1) * 4];
-                const auto* p01 = &rgba[(static_cast<size_t>(y1) * iw + x0) * 4];
-                const auto* p11 = &rgba[(static_cast<size_t>(y1) * iw + x1) * 4];
-                Color col;
-                auto lerpRow = [&](int ch, const uint8_t* r0, const uint8_t* r1) {
-                    const float top = r0[ch] * (1.f - ax) + r1[ch] * ax;
-                    return top;
-                };
-                const float r = lerpRow(0, p00, p10) * (1.f - ay) +
-                                lerpRow(0, p01, p11) * ay;
-                const float g = lerpRow(1, p00, p10) * (1.f - ay) +
-                                lerpRow(1, p01, p11) * ay;
-                const float b = lerpRow(2, p00, p10) * (1.f - ay) +
-                                lerpRow(2, p01, p11) * ay;
-                col.r = static_cast<uint8_t>(r + 0.5f);
-                col.g = static_cast<uint8_t>(g + 0.5f);
-                col.b = static_cast<uint8_t>(b + 0.5f);
-                col.a = 255;   // opaque image; premultiplied = straight
-                setPixel(x, y, col);
-            }
-        }
+        Color col;
+        paint(dest, m, [&](Point p) {
+            // Bilinear sample (matching the GPU's linear filter).
+            const float tx = (p.x - dest.x) / dest.w * iw - 0.5f;
+            const float ty = (p.y - dest.y) / dest.h * ih - 0.5f;
+            const int ix = static_cast<int>(std::floor(tx));
+            const int iy = static_cast<int>(std::floor(ty));
+            const float ax = tx - ix, ay = ty - iy;
+            auto texel = [&](int x, int y, int ch) {
+                return static_cast<float>(
+                    rgba[(static_cast<size_t>(std::clamp(y, 0, ih - 1)) * iw +
+                          std::clamp(x, 0, iw - 1)) * 4 + ch]);
+            };
+            auto sample = [&](int ch) {
+                const float top = texel(ix, iy, ch) * (1.f - ax) + texel(ix + 1, iy, ch) * ax;
+                const float bottom = texel(ix, iy + 1, ch) * (1.f - ax) +
+                                     texel(ix + 1, iy + 1, ch) * ax;
+                return static_cast<uint8_t>(top * (1.f - ay) + bottom * ay + 0.5f);
+            };
+            col = Color{sample(0), sample(1), sample(2), 255};   // opaque image
+            return &col;
+        });
     }
 
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) override {
@@ -222,43 +179,27 @@ public:
             const float dx = b.x - a.x, dy = b.y - a.y;
             const float len = std::sqrt(dx * dx + dy * dy);
             if (len < 1e-4f) continue;
-            const float nx = -dy / len * half, ny = dx / len * half;
-            // The segment quad (same construction as the Vulkan backend).
-            const int x0 = static_cast<int>(std::min(a.x, b.x) - std::fabs(nx)) - 1;
-            const int y0 = static_cast<int>(std::min(a.y, b.y) - std::fabs(ny)) - 1;
-            const int x1 = static_cast<int>(std::max(a.x, b.x) + std::fabs(nx)) + 2;
-            const int y1 = static_cast<int>(std::max(a.y, b.y) + std::fabs(ny)) + 2;
-            for (int y = y0; y < y1; ++y) {
-                for (int x = x0; x < x1; ++x) {
-                    const float fx = x + 0.5f, fy = y + 0.5f;
-                    // Signed distance to the segment.
-                    const float t = std::clamp(((fx - a.x) * dx + (fy - a.y) * dy) /
-                                                   (len * len),
-                                               0.f, 1.f);
-                    const float px = a.x + t * dx, py = a.y + t * dy;
-                    const float ddx = fx - px, ddy = fy - py;
-                    if (ddx * ddx + ddy * ddy <= half * half)
-                        setPixel(x, y, c);
-                }
-            }
+            const RectF box{std::min(a.x, b.x) - half, std::min(a.y, b.y) - half,
+                            std::fabs(dx) + width, std::fabs(dy) + width};
+            paint(box, transform(), [&](Point p) {
+                // Distance to the segment.
+                const float t = std::clamp(
+                    ((p.x - a.x) * dx + (p.y - a.y) * dy) / (len * len), 0.f, 1.f);
+                const float ddx = p.x - (a.x + t * dx), ddy = p.y - (a.y + t * dy);
+                return ddx * ddx + ddy * ddy <= half * half ? &c : nullptr;
+            });
         }
     }
 
     void drawPoints(const std::vector<Point>& pts, Color c, float radius) override {
         ops.push_back("points[" + std::to_string(pts.size()) + "] r" +
                       std::to_string((int)radius) + " #" + hex(c));
-        const float r2 = radius * radius;
-        for (const Point& p : pts) {
-            const int x0 = static_cast<int>(p.x - radius) - 1;
-            const int y0 = static_cast<int>(p.y - radius) - 1;
-            const int x1 = static_cast<int>(p.x + radius) + 2;
-            const int y1 = static_cast<int>(p.y + radius) + 2;
-            for (int y = y0; y < y1; ++y) {
-                for (int x = x0; x < x1; ++x) {
-                    const float dx = (x + 0.5f) - p.x, dy = (y + 0.5f) - p.y;
-                    if (dx * dx + dy * dy <= r2) setPixel(x, y, c);
-                }
-            }
+        for (const Point& o : pts) {
+            paint({o.x - radius, o.y - radius, radius * 2.f, radius * 2.f}, transform(),
+                  [&](Point p) {
+                      const float dx = p.x - o.x, dy = p.y - o.y;
+                      return dx * dx + dy * dy <= radius * radius ? &c : nullptr;
+                  });
         }
     }
 
@@ -269,6 +210,32 @@ public:
     }
 
 private:
+    // "1.5" / "2": whole numbers without decimals, as the goldens' paint logs.
+    static std::string num(float v) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "%g", v);
+        return buf;
+    }
+    static std::string str(const RectF& r) {
+        return num(r.x) + "," + num(r.y) + " " + num(r.w) + "x" + num(r.h);
+    }
+
+    // Colors the pixels whose center lies in `r` transformed by `m`.
+    // color(p) gets that center in the coordinates of r; nullptr = leave it.
+    template <typename F>
+    void paint(const RectF& r, const Affine2D& m, F&& color) {
+        if (m.determinant() == 0.f) return;
+        const Affine2D back = m.inverse();
+        const RectF box = m.bounds(r).intersected(RectF{0, 0, width, height});
+        for (int y = static_cast<int>(box.y); y < static_cast<int>(std::ceil(box.bottom())); ++y) {
+            for (int x = static_cast<int>(box.x); x < static_cast<int>(std::ceil(box.right())); ++x) {
+                const Point p = back.apply({x + 0.5f, y + 0.5f});
+                if (!r.contains(p)) continue;
+                if (const Color* c = color(p)) setPixel(x, y, *c);
+            }
+        }
+    }
+
     std::vector<Rect> clips_;   // clip stack (pixels outside any clip are dropped)
 
     bool clipped(int x, int y) const {
@@ -278,16 +245,11 @@ private:
         return true;
     }
 
-    static bool insideRounded(int px, int py, const Rect& r, float rad) {
-        const float x = px + 0.5f, y = py + 0.5f;
-        if (x < r.x || x >= r.right() || y < r.y || y >= r.bottom()) return false;
+    static bool insideRounded(Point p, const RectF& r, float rad) {
+        if (!r.contains(p)) return false;
         if (rad <= 0.f) return true;
-        const float cx = std::clamp(x, static_cast<float>(r.x) + rad,
-                                    static_cast<float>(r.right()) - rad);
-        const float cy = std::clamp(y, static_cast<float>(r.y) + rad,
-                                    static_cast<float>(r.bottom()) - rad);
-        const float dx = x - cx;
-        const float dy = y - cy;
+        const float dx = p.x - std::clamp(p.x, r.x + rad, r.right() - rad);
+        const float dy = p.y - std::clamp(p.y, r.y + rad, r.bottom() - rad);
         return dx * dx + dy * dy <= rad * rad;
     }
 

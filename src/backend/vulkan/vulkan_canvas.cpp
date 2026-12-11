@@ -75,24 +75,36 @@ constexpr int kGlyphPageSize = 256;
 constexpr int kMaxImagePages = 16;      // RGBA pages for drawImage
 constexpr int kImagePageSize = 256;
 constexpr float kImagePageBase = 256.f; // page ids >= this = the image array
-constexpr std::size_t kVertexBufferSize = 4u * 1024 * 1024;   // ~52k vertices
+constexpr std::size_t kVertexBufferSize = 4u * 1024 * 1024;   // ~65k vertices
 constexpr int kFramesInFlight = 2;
+// Glyphs are rasterized up to this em size (they must fit a page) and drawn
+// enlarged beyond it.
+constexpr float kMaxGlyphEm = 160.f;
 
-// One batched vertex (80 bytes). Every primitive fills the same layout;
+// One batched vertex (64 bytes). Every primitive fills the same layout;
 // the fragment shader picks the code path from the shape flags.
 struct alignas(4) Vertex {
-    float posX, posY;        // corner position, DIP
-    float rectX, rectY;      // rect origin, DIP
-    float rectW, rectH;      // rect size, DIP
+    float posX, posY;        // corner position on the canvas, DIP
+    float localX, localY;    // the same corner relative to the rect's origin
+    float rectW, rectH;      // rect size
     float u, v;              // atlas UV (textured quads)
     float r, g, b, a;        // color
-    float radius;            // corner radius, DIP
-    float stroke;            // stroke width, DIP
+    float radius;            // corner radius
+    float stroke;            // stroke width
     float flags;             // kShapeFlag*
     float page;              // atlas page (textured quads)
-    float rot;               // rotation (radians) around the pivot
-    float pivotX, pivotY;    // pivot as fractions of the rect
-    float pad;
+};
+
+// What to draw for one quad. The rect, radius and stroke are in the quad's own
+// coordinates, which toCanvas maps to the canvas (DIPs).
+struct Quad {
+    RectF rect;
+    Affine2D toCanvas;
+    float radius = 0.f;
+    float stroke = 0.f;
+    std::uint32_t flags = 0;
+    float u0 = 0.f, v0 = 0.f, u1 = 1.f, v1 = 1.f;
+    float page = 0.f;
 };
 
 struct Batch {
@@ -236,9 +248,9 @@ struct VulkanCanvas::Impl {
 
     // frame recording state
     std::vector<Batch> batches;
-    std::vector<Rect> clipStack;
+    std::vector<RectF> clipStack;   // canvas DIPs, transforms applied
     int emptyClipLevels = 0;
-    Rect currentClip;      // intersection of the clip stack
+    RectF currentClip;     // intersection of the clip stack
     bool frameActive = false;
 
     // text: DirectWrite shapes and rasterizes (the same engine as the
@@ -257,6 +269,10 @@ struct VulkanCanvas::Impl {
     std::array<int, kMaxGlyphPages> shelfX{};
     std::array<int, kMaxGlyphPages> shelfY{};
     std::array<int, kMaxGlyphPages> shelfH{};
+    // The submit each page was last drawn in; a full atlas reuses the page that
+    // has been unused the longest.
+    std::array<std::uint64_t, kMaxGlyphPages> pageUsed{};
+    std::uint64_t submits = kFramesInFlight;   // of finished frames
     std::vector<detail::PlacedGlyph> placed;   // scratch for drawText
 
     // ---- lifecycle ----
@@ -272,23 +288,15 @@ struct VulkanCanvas::Impl {
 
     // ---- helpers ----
     int recordAndSubmit();
-    VkRect2D scissorFor(const Rect& r) const;
-    void addQuad(const Rect& r, float radius, float stroke, std::uint32_t flags,
-                 float u0, float v0, float u1, float v1, float page, Color c,
-                 float rot = 0.f, float pivotX = 0.5f, float pivotY = 0.5f);
-    // Float-rect variant used by text: glyph quads must stay pixel-aligned
-    // (integer-DIP positions × dpiScale would land texels between pixels and
-    // LINEAR filtering would smear them).
-    bool addQuadF(float x, float y, float w, float h, float radius, float stroke,
-                  std::uint32_t flags, float u0, float v0, float u1, float v1,
-                  float page, Color c);
+    VkRect2D scissorFor(const RectF& r) const;
+    void addQuad(const Quad& q, Color c);
     void newBatch();
     const ImageSlot* imageSlot(const Image& img);
-    void rotateLastQuad(float rot, float pivotX, float pivotY);
 
     // ---- text ----
     const Glyph* glyphFor(std::uint64_t key);
     bool packGlyph(const detail::GlyphBitmap& bmp, Glyph& g);
+    bool freeGlyphPage();
 };
 
 // ---------------------------------------------------------------------------
@@ -760,18 +768,17 @@ bool VulkanCanvas::Impl::createPipeline() {
                                                   VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription attrs[] = {
         {0, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, posX)},
-        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, rectX)},
+        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, localX)},
         {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, rectW)},
         {3, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(Vertex, u)},
         {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, r)},
         {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, radius)},
-        {6, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(Vertex, rot)},
     };
     VkPipelineVertexInputStateCreateInfo vi{};
     vi.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vi.vertexBindingDescriptionCount = 1;
     vi.pVertexBindingDescriptions = &bind;
-    vi.vertexAttributeDescriptionCount = 7;
+    vi.vertexAttributeDescriptionCount = 6;
     vi.pVertexAttributeDescriptions = attrs;
 
     VkPipelineInputAssemblyStateCreateInfo ia{};
@@ -1079,17 +1086,18 @@ void VulkanCanvas::beginFrame() {
         impl_->imageCursorX.fill(0);
         impl_->imageCursorY.fill(0);
     }
-    const float inv = 1.f / std::max(1.f, impl_->dpiScale);
-    impl_->currentClip = Rect{0, 0,
-                              static_cast<int>(impl_->extent.width * inv),
-                              static_cast<int>(impl_->extent.height * inv)};
+    impl_->currentClip = RectF{0, 0, impl_->extent.width / impl_->dpiScale,
+                               impl_->extent.height / impl_->dpiScale};
+    resetTransform();
     impl_->frameActive = true;
 }
 
 void VulkanCanvas::endFrame() {
     if (!impl_ || !impl_->initialized || !impl_->frameActive) return;
     impl_->frameActive = false;
-    impl_->frameIndex = impl_->recordAndSubmit();
+    const int next = impl_->recordAndSubmit();
+    if (next != impl_->frameIndex) ++impl_->submits;
+    impl_->frameIndex = next;
 }
 
 // Records the accumulated batches, renders the composition target, blits it
@@ -1329,69 +1337,63 @@ int VulkanCanvas::Impl::recordAndSubmit() {
 // Drawing primitives
 // ---------------------------------------------------------------------------
 
-VkRect2D VulkanCanvas::Impl::scissorFor(const Rect& r) const {
-    const int x0 = std::max(0, static_cast<int>(r.x * dpiScale));
-    const int y0 = std::max(0, static_cast<int>(r.y * dpiScale));
-    const int x1 = std::min<int>(extent.width,
-                                 static_cast<int>(r.right() * dpiScale) + 1);
-    const int y1 = std::min<int>(extent.height,
-                                 static_cast<int>(r.bottom() * dpiScale) + 1);
+// Every pixel the rect touches. Rounding errors of a transform do not count
+// as touching the next one.
+VkRect2D VulkanCanvas::Impl::scissorFor(const RectF& r) const {
+    constexpr float kSlack = 0.01f;
+    const float w = static_cast<float>(extent.width), h = static_cast<float>(extent.height);
+    auto low = [&](float v, float limit) {
+        return static_cast<int>(std::clamp(std::floor(v * dpiScale + kSlack), 0.f, limit));
+    };
+    auto high = [&](float v, float limit) {
+        return static_cast<int>(std::clamp(std::ceil(v * dpiScale - kSlack), 0.f, limit));
+    };
+    const int x0 = low(r.x, w), y0 = low(r.y, h);
+    const int x1 = high(r.right(), w), y1 = high(r.bottom(), h);
     return {{x0, y0},
             {static_cast<std::uint32_t>(std::max(0, x1 - x0)),
              static_cast<std::uint32_t>(std::max(0, y1 - y0))}};
 }
 
-void VulkanCanvas::Impl::addQuad(const Rect& r, float radius, float stroke,
-                                 std::uint32_t flags, float u0, float v0,
-                                 float u1, float v1, float page, Color c,
-                                 float rot, float pivotX, float pivotY) {
-    if (!addQuadF(static_cast<float>(r.x), static_cast<float>(r.y),
-                  static_cast<float>(r.w), static_cast<float>(r.h), radius,
-                  stroke, flags, u0, v0, u1, v1, page, c))
-        return;
-    if (rot != 0.f) rotateLastQuad(rot, pivotX, pivotY);
-}
-
-// Rotates the quad addQuadF just wrote (radians, pivot as a fraction of it).
-void VulkanCanvas::Impl::rotateLastQuad(float rot, float pivotX, float pivotY) {
-    FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
-    Vertex* v = fr.vertices + fr.vertexCount - 6;
-    for (int i = 0; i < 6; ++i) {
-        v[i].rot = rot;
-        v[i].pivotX = pivotX;
-        v[i].pivotY = pivotY;
-    }
-}
-
-bool VulkanCanvas::Impl::addQuadF(float x, float y, float w, float h,
-                                  float radius, float stroke,
-                                  std::uint32_t flags, float u0, float v0,
-                                  float u1, float v1, float page, Color c) {
-    if (!frameActive || emptyClipLevels > 0) return false;
+void VulkanCanvas::Impl::addQuad(const Quad& q, Color c) {
+    if (!frameActive || emptyClipLevels > 0) return;
+    const Affine2D& m = q.toCanvas;
+    const float det = std::abs(m.determinant());
+    if (!(det > 0.f) || !std::isfinite(det)) return;   // flattened: nothing to see
     FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
     if (static_cast<std::size_t>(fr.vertexCount) + 6 >
         kVertexBufferSize / sizeof(Vertex)) {
         std::fprintf(stderr, "[vulkan] vertex buffer overflow — frame dropped\n");
-        return false;
+        return;
+    }
+    // Shapes are antialiased by the shader: the quad reaches half a pixel
+    // further on each side, so the outer half of the soft edge is drawn too.
+    float padX = 0.f, padY = 0.f;
+    if ((q.flags & kShapeFlagTextured) == 0) {
+        const float half = 0.5f / dpiScale / det;
+        padX = half * std::sqrt(m.c * m.c + m.d * m.d);
+        padY = half * std::sqrt(m.a * m.a + m.b * m.b);
     }
     const float cr = c.r / 255.f, cg = c.g / 255.f, cb = c.b / 255.f,
                 ca = c.a / 255.f;
-    const float fl = static_cast<float>(flags);
-    const Vertex quad[6] = {
-        {x, y, x, y, w, h, u0, v0, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
-        {x + w, y, x, y, w, h, u1, v0, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
-        {x + w, y + h, x, y, w, h, u1, v1, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
-        {x, y, x, y, w, h, u0, v0, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
-        {x + w, y + h, x, y, w, h, u1, v1, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
-        {x, y + h, x, y, w, h, u0, v1, cr, cg, cb, ca, radius, stroke, fl, page, 0.f, 0.5f, 0.5f, 0},
+    const float fl = static_cast<float>(q.flags);
+    auto corner = [&](bool right, bool bottom) {
+        const float lx = right ? q.rect.w + padX : -padX;
+        const float ly = bottom ? q.rect.h + padY : -padY;
+        const Point p = m.apply({q.rect.x + lx, q.rect.y + ly});
+        return Vertex{p.x, p.y, lx, ly, q.rect.w, q.rect.h,
+                      right ? q.u1 : q.u0, bottom ? q.v1 : q.v0,
+                      cr, cg, cb, ca, q.radius, q.stroke, fl, q.page};
     };
+    const Vertex tl = corner(false, false), tr = corner(true, false);
+    const Vertex bl = corner(false, true), br = corner(true, true);
+    const Vertex quad[6] = {tl, tr, br, tl, br, bl};
     std::memcpy(fr.vertices + fr.vertexCount, quad, sizeof(quad));
     if (batches.empty()) {
         batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
     }
     fr.vertexCount += 6;
     batches.back().vertexCount += 6;
-    return true;
 }
 
 void VulkanCanvas::Impl::newBatch() {
@@ -1400,36 +1402,52 @@ void VulkanCanvas::Impl::newBatch() {
     batches.push_back({fr.vertexCount, 0, scissorFor(currentClip)});
 }
 
-void VulkanCanvas::fillRect(const Rect& r, Color c) {
-    if (impl_) impl_->addQuad(r, 0.f, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c);
+void VulkanCanvas::fillRect(const RectF& r, Color c) { fillRoundedRect(r, 0.f, c); }
+
+void VulkanCanvas::fillRoundedRect(const RectF& r, float radius, Color c) {
+    if (!impl_ || r.empty()) return;
+    Quad q;
+    q.rect = r;
+    q.toCanvas = transform();
+    q.radius = std::min({radius, r.w * 0.5f, r.h * 0.5f});
+    impl_->addQuad(q, c);
 }
 
-void VulkanCanvas::fillRoundedRect(const Rect& r, float radius, Color c) {
-    if (impl_) impl_->addQuad(r, radius, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c);
-}
-
-void VulkanCanvas::strokeRoundedRect(const Rect& r, float radius, float strokeWidth,
+void VulkanCanvas::strokeRoundedRect(const RectF& r, float radius, float strokeWidth,
                                      Color c) {
-    if (!impl_) return;
+    if (!impl_ || strokeWidth <= 0.f) return;
     // The stroke is CENTERED on the edge (like D2D): expand the rect by half
     // the width and offset the radius outward so the ring hugs the bounds.
     const float half = strokeWidth * 0.5f;
-    const Rect outer{static_cast<int>(r.x - half), static_cast<int>(r.y - half),
-                     static_cast<int>(r.w + strokeWidth),
-                     static_cast<int>(r.h + strokeWidth)};
-    impl_->addQuad(outer, radius + half, strokeWidth, kShapeFlagStroke, 0.f, 0.f,
-                   1.f, 1.f, 0.f, c);
+    Quad q;
+    q.rect = RectF{r.x - half, r.y - half, r.w + strokeWidth, r.h + strokeWidth};
+    q.toCanvas = transform();
+    q.radius = std::min({radius + half, q.rect.w * 0.5f, q.rect.h * 0.5f});
+    q.stroke = strokeWidth;
+    q.flags = kShapeFlagStroke;
+    impl_->addQuad(q, c);
 }
 
-void VulkanCanvas::drawImage(const Image& img, const Rect& dest,
+void VulkanCanvas::drawImage(const Image& img, const RectF& dest,
                              float rotationDegrees, float pivotX, float pivotY) {
     if (!impl_ || !impl_->frameActive || img.empty()) return;
     const Impl::ImageSlot* slot = impl_->imageSlot(img);
     if (!slot) return;
-    const float page = kImagePageBase + static_cast<float>(slot->page);
-    impl_->addQuad(dest, 0.f, 0.f, kShapeFlagTextured, slot->u0, slot->v0,
-                   slot->u1, slot->v1, page, Color{255, 255, 255, 255},
-                   rotationDegrees * 3.14159265f / 180.f, pivotX, pivotY);
+    Quad q;
+    q.rect = dest;
+    q.toCanvas = transform();
+    if (rotationDegrees != 0.f) {
+        q.toCanvas = q.toCanvas *
+                     Affine2D::rotate(rotationDegrees, {dest.x + dest.w * pivotX,
+                                                        dest.y + dest.h * pivotY});
+    }
+    q.flags = kShapeFlagTextured;
+    q.u0 = slot->u0;
+    q.v0 = slot->v0;
+    q.u1 = slot->u1;
+    q.v1 = slot->v1;
+    q.page = kImagePageBase + static_cast<float>(slot->page);
+    impl_->addQuad(q, Color{255, 255, 255, 255});
 }
 
 void VulkanCanvas::drawPolyline(const std::vector<Point>& pts, Color c,
@@ -1441,48 +1459,45 @@ void VulkanCanvas::drawPolyline(const std::vector<Point>& pts, Color c,
         const Point& b = pts[i];
         const float dx = b.x - a.x, dy = b.y - a.y;
         const float len = std::sqrt(dx * dx + dy * dy);
-        if (len < 1e-4f) continue;
-        // A horizontal quad of the segment's length, rotated into place. Inner
-        // ends reach half a width further so the corners between segments
-        // are filled; the two line ends stay flat, like Direct2D's.
-        const float x0 = a.x - (i > 1 ? half * dx / len : 0.f);
-        const float y0 = a.y - (i > 1 ? half * dy / len : 0.f);
-        const bool last = i + 1 == pts.size();
-        const float x1 = b.x + (last ? 0.f : half * dx / len);
-        const float y1 = b.y + (last ? 0.f : half * dy / len);
-        const float l = std::sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
-        if (impl_->addQuadF((x0 + x1 - l) * 0.5f, (y0 + y1 - width) * 0.5f, l,
-                            width, 0.f, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c)) {
-            impl_->rotateLastQuad(std::atan2(dy, dx), 0.5f, 0.5f);
-        }
+        if (!(len > 0.f)) continue;
+        // A quad along the segment. Inner ends reach half a width further so
+        // the corners between segments are filled; the two line ends stay
+        // flat, like Direct2D's.
+        const float ux = dx / len, uy = dy / len;
+        const float before = i > 1 ? half : 0.f;
+        const float after = i + 1 < pts.size() ? half : 0.f;
+        Quad q;
+        q.rect = RectF{-before, -half, before + len + after, width};
+        q.toCanvas = transform() * Affine2D{ux, uy, -uy, ux, a.x, a.y};
+        impl_->addQuad(q, c);
     }
 }
 
 void VulkanCanvas::drawPoints(const std::vector<Point>& pts, Color c,
                               float radius) {
     if (!impl_) return;
+    Quad q;
+    q.toCanvas = transform();
+    q.radius = radius;
     for (const Point& p : pts) {
-        impl_->addQuadF(p.x - radius, p.y - radius, radius * 2.f, radius * 2.f,
-                        radius, 0.f, 0, 0.f, 0.f, 1.f, 1.f, 0.f, c);
+        q.rect = RectF{p.x - radius, p.y - radius, radius * 2.f, radius * 2.f};
+        impl_->addQuad(q, c);
     }
 }
 
-void VulkanCanvas::pushClip(const Rect& r) {
+void VulkanCanvas::pushClip(const RectF& r) {
     if (!impl_ || !impl_->frameActive) return;
     if (impl_->emptyClipLevels > 0) {
         ++impl_->emptyClipLevels;
         return;
     }
-    const Rect cur = impl_->currentClip;
-    const int x0 = std::max(cur.x, r.x), y0 = std::max(cur.y, r.y);
-    const int x1 = std::min(cur.right(), r.right());
-    const int y1 = std::min(cur.bottom(), r.bottom());
-    const Rect inter{x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0)};
-    if (inter.w <= 0 || inter.h <= 0) {
+    const RectF cur = impl_->currentClip;
+    const RectF inter = cur.intersected(transform().bounds(r));
+    if (inter.empty()) {
         // Empty intersection: remember the clip to restore, then suppress
         // all drawing until the matching pop.
         impl_->clipStack.push_back(cur);
-        impl_->currentClip = Rect{};
+        impl_->currentClip = RectF{};
         impl_->emptyClipLevels = 1;
         impl_->newBatch();
         return;
@@ -1525,47 +1540,90 @@ Size VulkanCanvas::measureText(std::string_view text, const Font& font) {
 }
 
 void VulkanCanvas::drawText(std::string_view text, const Font& font, Color c,
-                            int x, int y) {
+                            Point at) {
     if (!impl_ || !impl_->frameActive || !impl_->dwrite.ok()) return;
+    const Affine2D& m = transform();
+    const float dpi = impl_->dpiScale;
+    const float em = font.size * dpi;   // physical px, before the transform
+    float scale = m.scaleFactor();
+    if (!(em * scale >= 1.f) || !std::isfinite(scale)) return;   // too small to see
+    const bool upright = m.b == 0.f && m.c == 0.f && m.a == m.d && m.a > 0.f &&
+                         em * scale <= kMaxGlyphEm;
     auto& placed = impl_->placed;
     placed.clear();
-    if (!impl_->dwrite.layout(text, font, static_cast<float>(x),
-                              static_cast<float>(y), placed)) {
-        return;
+    Quad q;
+    if (upright) {
+        // Only moved and scaled: glyphs are rasterized at their final size and
+        // placed on whole physical pixels, texels 1:1. LINEAR sampling then
+        // hits texel centers exactly, so the coverage DirectWrite produced is
+        // drawn unchanged.
+        if (!impl_->dwrite.layout(text, font, at, m.a, {m.tx, m.ty}, placed)) return;
+        q.toCanvas = Affine2D::scale(1.f / dpi);
+    } else {
+        // Laid out upright at about the final size, then the glyph images are
+        // transformed (and filtered), as grayscale coverage.
+        scale = std::min(scale, kMaxGlyphEm / em);
+        if (!impl_->dwrite.layout(text, font, at, scale, {}, placed)) return;
+        q.toCanvas = m * Affine2D::scale(1.f / (dpi * scale));
     }
-    const float inv = 1.f / std::max(0.25f, impl_->dpiScale);
     for (const auto& pg : placed) {
         const Impl::Glyph* g = impl_->glyphFor(pg.key);
         if (!g || g->w == 0) continue;
-        // Integer physical pixels, texels 1:1: LINEAR sampling hits texel
-        // centers exactly, so the coverage DirectWrite produced is drawn
-        // unchanged.
-        impl_->addQuadF(static_cast<float>(pg.x + g->left) * inv,
-                        static_cast<float>(pg.y + g->top) * inv,
-                        static_cast<float>(g->w) * inv, static_cast<float>(g->h) * inv,
-                        0.f, 0.f,
-                        kShapeFlagTextured | (g->clearType ? kShapeFlagClearType : 0u),
-                        g->u0, g->v0, g->u1, g->v1, static_cast<float>(g->page), c);
+        q.rect = RectF{pg.x + g->left, pg.y + g->top, g->w, g->h};
+        q.flags = kShapeFlagTextured | (upright && g->clearType ? kShapeFlagClearType : 0u);
+        q.u0 = g->u0;
+        q.v0 = g->v0;
+        q.u1 = g->u1;
+        q.v1 = g->v1;
+        if (!upright) {
+            // Include the empty texel around the glyph, for soft edges.
+            constexpr float kTexel = 1.f / kGlyphPageSize;
+            q.rect = RectF{q.rect.x - 1.f, q.rect.y - 1.f, q.rect.w + 2.f, q.rect.h + 2.f};
+            q.u0 -= kTexel;
+            q.v0 -= kTexel;
+            q.u1 += kTexel;
+            q.v1 += kTexel;
+        }
+        q.page = static_cast<float>(g->page);
+        impl_->addQuad(q, c);
     }
 }
 
 const VulkanCanvas::Impl::Glyph* VulkanCanvas::Impl::glyphFor(std::uint64_t key) {
     auto it = glyphs.find(key);
-    if (it != glyphs.end()) return &it->second;
+    if (it != glyphs.end()) {
+        pageUsed[static_cast<std::size_t>(it->second.page)] = submits;
+        return &it->second;
+    }
     detail::GlyphBitmap bmp;
     if (!dwrite.rasterize(key, bmp)) return nullptr;
     Glyph g{};
-    if (bmp.width > 0 && !packGlyph(bmp, g)) {
-        return nullptr;   // atlas full: skip the glyph (not cached, retried later)
+    if (bmp.width + 2 > kGlyphPageSize || bmp.height + 2 > kGlyphPageSize) return nullptr;
+    if (bmp.width > 0 && !packGlyph(bmp, g) && !(freeGlyphPage() && packGlyph(bmp, g))) {
+        return nullptr;   // one frame fills the atlas: skip the glyph (retried later)
     }
     return &glyphs.emplace(key, g).first->second;
+}
+
+// Empties the glyph page that has been unused the longest. Pages of this frame
+// and of one the GPU may still be drawing are kept; false when that is all.
+bool VulkanCanvas::Impl::freeGlyphPage() {
+    const auto oldest = std::min_element(pageUsed.begin(), pageUsed.end());
+    if (*oldest + kFramesInFlight > submits) return false;
+    const int page = static_cast<int>(oldest - pageUsed.begin());
+    const auto pi = static_cast<std::size_t>(page);
+    std::erase_if(glyphs, [page](const auto& e) {
+        return e.second.w > 0 && e.second.page == page;
+    });
+    std::fill(atlasPagesData[pi].begin(), atlasPagesData[pi].end(), std::uint8_t{0});
+    shelfX[pi] = shelfY[pi] = shelfH[pi] = 0;
+    return true;
 }
 
 // Shelf packing with 1px padding: glyphs fill a row left to right; a glyph
 // that doesn't fit starts a new shelf below; a full page moves to the next.
 bool VulkanCanvas::Impl::packGlyph(const detail::GlyphBitmap& bmp, Glyph& g) {
     const int bw = bmp.width, bh = bmp.height;
-    if (bw + 2 > kGlyphPageSize || bh + 2 > kGlyphPageSize) return false;
     for (int p = 0; p < kMaxGlyphPages; ++p) {
         const auto pi = static_cast<std::size_t>(p);
         int x = shelfX[pi], y = shelfY[pi];
@@ -1606,6 +1664,7 @@ bool VulkanCanvas::Impl::packGlyph(const detail::GlyphBitmap& bmp, Glyph& g) {
         g.w = bw;
         g.h = bh;
         g.clearType = bmp.clearType;
+        pageUsed[pi] = submits;
         return true;
     }
     return false;
@@ -1644,12 +1703,19 @@ const VulkanCanvas::Impl::ImageSlot* VulkanCanvas::Impl::imageSlot(const Image& 
     }
     const auto& rgba = img.rgba();
     const std::size_t stride = static_cast<std::size_t>(kImagePageSize) * 4;
-    for (int y = 0; y < ih; ++y) {
-        std::memcpy(&imagePagesData[static_cast<std::size_t>(page)]
-                                   [static_cast<std::size_t>(py + y) * stride +
-                                    static_cast<std::size_t>(px) * 4],
-                    &rgba[static_cast<std::size_t>(y) * iw * 4],
-                    static_cast<std::size_t>(iw) * 4);
+    // The edge pixels are repeated into the padding around the image: an
+    // enlarged image is filtered with its own edge, not with empty pixels.
+    for (int y = -1; y <= ih; ++y) {
+        if (py + y >= kImagePageSize) break;
+        const std::uint8_t* src =
+            &rgba[static_cast<std::size_t>(std::clamp(y, 0, ih - 1)) * iw * 4];
+        std::uint8_t* dst = &imagePagesData[static_cast<std::size_t>(page)]
+                                           [static_cast<std::size_t>(py + y) * stride +
+                                            static_cast<std::size_t>(px) * 4];
+        std::memcpy(dst, src, static_cast<std::size_t>(iw) * 4);
+        std::memcpy(dst - 4, src, 4);
+        if (px + iw < kImagePageSize)
+            std::memcpy(dst + iw * 4, src + (iw - 1) * 4, 4);
     }
     imageCursorX[static_cast<std::size_t>(page)] = px + iw + 1;
     imageCursorY[static_cast<std::size_t>(page)] =
