@@ -172,10 +172,12 @@ inline const char* inflateZlib(const std::uint8_t* data, std::size_t size,
     Huffman lit, dist;
     bool last = false;
     while (!last) {
-        std::uint32_t hdr = 0;
-        if (!br.bits(3, hdr)) return "the compressed data ends early";
-        last = hdr & 1u;
-        const std::uint32_t type = hdr >> 1;
+        // The last-block bit, then the block type. Read one at a time:
+        // MSVC 19.52 /O2 got the type wrong when both came from one read.
+        std::uint32_t lastBit = 0, type = 0;
+        if (!br.bits(1, lastBit) || !br.bits(2, type)) return "the compressed data ends early";
+        last = lastBit != 0;
+        if (type == 3) return "the compressed data has a bad block type";
         if (type == 0) {   // stored
             br.alignToByte();
             std::uint32_t len = 0, nlen = 0;
@@ -198,7 +200,7 @@ inline const char* inflateZlib(const std::uint8_t* data, std::size_t size,
             for (int i = 0; i < 30; ++i) lengths[288 + i] = 5;
             lit.build(lengths, 288);
             dist.build(lengths + 288, 30);
-        } else if (type == 2) {   // dynamic codes
+        } else {   // dynamic codes
             std::uint32_t hlit = 0, hdist = 0, hclen = 0;
             if (!br.bits(5, hlit) || !br.bits(5, hdist) || !br.bits(4, hclen))
                 return "the compressed data ends early";
@@ -246,8 +248,6 @@ inline const char* inflateZlib(const std::uint8_t* data, std::size_t size,
             if (!lit.build(lengths, static_cast<int>(hlit)) ||
                 !dist.build(lengths + hlit, static_cast<int>(hdist)))
                 return "the compressed data has a bad code";
-        } else {
-            return "the compressed data has a bad block type";
         }
         // The codes of a fixed or dynamic block.
         while (true) {
