@@ -663,13 +663,14 @@ struct TextFieldNode : Node {
         return true;
     }
 
-    bool handleKeyDown(int keyCode, int mods, Composer&) override {
+    bool handleKeyDown(const KeyEvent& ev, Composer&) override {
+        const Key keyCode = ev.key;
         std::string cur = value.get();
         const size_t pos = static_cast<size_t>(
             std::clamp(caret, 0, static_cast<int>(cur.size())));
-        const bool shift = (mods & Key::ModShift) != 0;
-        const bool ctrl = (mods & Key::ModCtrl) != 0;
-        const bool alt = (mods & Key::ModAlt) != 0;
+        const bool shift = ev.shift();
+        const bool ctrl = ev.ctrl();
+        const bool alt = ev.alt();
 
         // Ctrl+A selects all — but NOT when Alt is held too: Windows reports
         // AltGr as Ctrl+Alt, so AltGr+a (e.g. Polish ą/Ą) would otherwise
@@ -1031,7 +1032,8 @@ struct TextAreaNode : Node {
         return true;
     }
 
-    bool handleKeyDown(int keyCode, int mods, Composer& comp) override {
+    bool handleKeyDown(const KeyEvent& ev, Composer& comp) override {
+        const Key keyCode = ev.key;
         std::string cur = value.get();
         // Keep the line table fresh even if a key arrives before the next
         // layout pass (e.g. a burst of WM_CHARs).
@@ -1040,9 +1042,9 @@ struct TextAreaNode : Node {
         }
         const size_t pos = static_cast<size_t>(
             std::clamp(caret, 0, static_cast<int>(cur.size())));
-        const bool shift = (mods & Key::ModShift) != 0;
-        const bool ctrl = (mods & Key::ModCtrl) != 0;
-        const bool alt = (mods & Key::ModAlt) != 0;
+        const bool shift = ev.shift();
+        const bool ctrl = ev.ctrl();
+        const bool alt = ev.alt();
 
         if (ctrl && !alt && keyCode == Key::A) {   // select all
             selAnchor = 0;
@@ -1744,13 +1746,12 @@ struct SliderNode : Node {
         value->set(valueFromX(x));   // drag scrubs the value
     }
 
-    bool handleKeyDown(int keyCode, int mods, Composer&) override {
-        (void)mods;
+    bool handleKeyDown(const KeyEvent& e, Composer&) override {
         const float span = maxV - minV;
         const float stepSize = steps > 0
                                    ? span / static_cast<float>(steps + 1)
                                    : span / 20.f;
-        switch (keyCode) {
+        switch (e.key) {
             case Key::Left:
             case Key::Down:
                 value->set(std::clamp(value.get() - stepSize,

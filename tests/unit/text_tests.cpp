@@ -576,21 +576,21 @@ static void test_shift_arrows_and_select_all() {
     comp.update();
 
     comp.handleKeyDown(Key::Home);                       // caret 0
-    comp.handleKeyDown(Key::Right, Key::ModShift);       // select "h"
-    comp.handleKeyDown(Key::Right, Key::ModShift);       // select "he"
+    comp.handleKeyDown(Key::Right, Mods::Shift);       // select "h"
+    comp.handleKeyDown(Key::Right, Mods::Shift);       // select "he"
     CHECK(tf->selStart() == 0 && tf->selEnd() == 2);
     comp.handleKeyDown(Key::Backspace);                  // delete the selection
     CHECK(v.get() == "llo");
     CHECK(!tf->hasSelection());
 
-    comp.handleKeyDown(Key::A, Key::ModCtrl);            // select all
+    comp.handleKeyDown(Key::A, Mods::Ctrl);            // select all
     CHECK(tf->selStart() == 0 && tf->selEnd() == 3);
     comp.handleText("z");                                // replace all
     CHECK(v.get() == "z");
 
     // A plain click collapses the selection to a caret.
     comp.handleKeyDown(Key::Home);
-    comp.handleKeyDown(Key::Right, Key::ModShift);       // select "z"
+    comp.handleKeyDown(Key::Right, Mods::Shift);       // select "z"
     CHECK(tf->hasSelection());
     const int textX = tf->bounds.x + tf->mod.padLeft() + TextFieldNode::kPadH;
     comp.handleMouseDown(textX + 7, tf->bounds.y + tf->bounds.h / 2);  // caret 1
@@ -622,7 +622,7 @@ static void test_altgr_does_not_select_all() {
     CHECK(v.get() == "hello");
 
     // AltGr+a = Ctrl+Alt + VK_A: character input, must NOT select all.
-    comp.handleKeyDown(Key::A, Key::ModCtrl | Key::ModAlt);
+    comp.handleKeyDown(Key::A, Mods::Ctrl | Mods::Alt);
     CHECK(!tf->hasSelection());
     comp.handleText("\xC4\x85");            // ą (2-byte UTF-8)
     CHECK(v.get() == "hello\xC4\x85");      // appended, not replacing
@@ -630,7 +630,7 @@ static void test_altgr_does_not_select_all() {
 
     // Genuine Ctrl+A (no Alt): select-all still works, per the Polish
     // standard, even with multibyte text present.
-    comp.handleKeyDown(Key::A, Key::ModCtrl);
+    comp.handleKeyDown(Key::A, Mods::Ctrl);
     CHECK(tf->selStart() == 0 && tf->selEnd() == (int)v.get().size());
     comp.handleText("\xC4\x84");            // Ą replaces the selection
     CHECK(v.get() == "\xC4\x84");

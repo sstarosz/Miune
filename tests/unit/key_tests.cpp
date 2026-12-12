@@ -2,8 +2,10 @@
 // Modifier::shortcut, and how the Composer routes a key press to them.
 
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "miune/core/canvas.hpp"
@@ -73,17 +75,34 @@ struct Scene {
         return s;
     }
     // A key press as the host reports it.
-    bool press(int key, int mods = 0, char32_t ch = 0, bool repeat = false) {
+    bool press(Key key, Mods mods = {}, char32_t ch = 0, bool repeat = false) {
         return comp.handleKeyDown(key, mods, ch, repeat);
     }
-    bool type(char c, int mods = 0) {
-        // The key code of a letter is its capital; a digit or a sign its own.
-        const int key = (c >= 'a' && c <= 'z') ? c - 'a' + 'A' : c;
+    bool type(char c, Mods mods = {}) {
+        // The key code of a letter is its capital; a digit its own.
+        const Key key = static_cast<Key>((c >= 'a' && c <= 'z') ? c - 'a' + 'A' : c);
         return press(key, mods, static_cast<char32_t>(c));
     }
 };
 
-constexpr int Shift = Key::ModShift, Ctrl = Key::ModCtrl, Alt = Key::ModAlt;
+constexpr Mods Shift = Mods::Shift, Ctrl = Mods::Ctrl, Alt = Mods::Alt;
+// Keys without a name in Key (Win32 VK_OEM_PLUS, VK_OEM_MINUS, VK_ADD, VK_SUBTRACT).
+constexpr Key OemPlus = static_cast<Key>(0xBB), OemMinus = static_cast<Key>(0xBD);
+constexpr Key PadPlus = static_cast<Key>(0x6B), PadMinus = static_cast<Key>(0x6D);
+
+// Keys, modifiers and characters do not mix: none of these compile.
+static_assert(!std::is_convertible_v<int, Key>);
+static_assert(!std::is_convertible_v<int, Mods>);
+static_assert(!std::is_convertible_v<char, Char>);
+static_assert(!std::is_convertible_v<Key, int>);
+template <typename K>
+concept ShortcutKey = requires(Modifier m, K k) { m.shortcut(k, std::function<void()>{}); };
+template <typename M>
+concept ShortcutMods =
+    requires(Modifier m, M mods) { m.shortcut(Key::S, mods, std::function<void()>{}); };
+static_assert(ShortcutKey<Key> && ShortcutKey<Char>);
+static_assert(!ShortcutKey<int> && !ShortcutKey<char> && !ShortcutKey<const char*>);
+static_assert(ShortcutMods<Mods> && !ShortcutMods<int>);
 
 void test_key_codes() {
     int f5 = 0, ctrlF5 = 0;
@@ -100,7 +119,7 @@ void test_key_codes() {
     CHECK(!s.press(Key::F5, Shift));   // mods must be exact
     CHECK(!s.press(Key::F6));
     // A held key is used but does not repeat the shortcut.
-    CHECK(s.press(Key::F5, 0, 0, /*repeat=*/true));
+    CHECK(s.press(Key::F5, {}, 0, /*repeat=*/true));
     CHECK(f5 == 1);
     std::printf("ok: key code shortcuts\n");
 }
@@ -109,34 +128,34 @@ void test_characters() {
     int plus = 0, minus = 0, save = 0, bigS = 0, at = 0;
     Scene s(elementRoot([&]() -> Element {
         return Column(Modifier{}
-                          .shortcut('+', [&] { ++plus; })
-                          .shortcut(U'-', [&] { ++minus; })
-                          .shortcut('s', Ctrl, [&] { ++save; })
-                          .shortcut('S', Ctrl | Shift, [&] { ++bigS; })
-                          .shortcut('@', Ctrl, [&] { ++at; }),
+                          .shortcut(Char{'+'}, [&] { ++plus; })
+                          .shortcut(Char{U'-'}, [&] { ++minus; })
+                          .shortcut(Char{'s'}, Ctrl, [&] { ++save; })
+                          .shortcut(Char{'S'}, Ctrl | Shift, [&] { ++bigS; })
+                          .shortcut(Char{'@'}, Ctrl, [&] { ++at; }),
                       Text("x"));
     }));
     // '+' is Shift+= on a US layout and its own key on the keypad: both type
     // '+', so both match. Shift does not count for a sign.
-    CHECK(s.press(0xBB, Shift, U'+'));
-    CHECK(s.press(0x6B, 0, U'+'));
+    CHECK(s.press(OemPlus, Shift, U'+'));
+    CHECK(s.press(PadPlus, {}, U'+'));
     CHECK(plus == 2);
-    CHECK(!s.press(0xBB, 0, U'='));
-    CHECK(s.press(0xBD, 0, U'-'));
+    CHECK(!s.press(OemPlus, {}, U'='));
+    CHECK(s.press(OemMinus, {}, U'-'));
     CHECK(minus == 1);
     // A sign still needs its Ctrl and Alt.
-    CHECK(!s.press(0xBB, Ctrl | Shift, U'+'));
-    CHECK(s.press('2', Ctrl | Shift, U'@'));
+    CHECK(!s.press(OemPlus, Ctrl | Shift, U'+'));
+    CHECK(s.press(Key::D2, Ctrl | Shift, U'@'));
     CHECK(at == 1);
     // Letters match either case; Shift counts.
-    CHECK(s.press('S', Ctrl, U's'));
+    CHECK(s.press(Key::S, Ctrl, U's'));
     CHECK(save == 1 && bigS == 0);
-    CHECK(s.press('S', Ctrl | Shift, U'S'));
+    CHECK(s.press(Key::S, Ctrl | Shift, U'S'));
     CHECK(save == 1 && bigS == 1);
-    CHECK(s.press('S', Ctrl, U'S'));   // Caps Lock on
+    CHECK(s.press(Key::S, Ctrl, U'S'));   // Caps Lock on
     CHECK(save == 2);
     CHECK(!s.type('s'));               // no Ctrl
-    CHECK(!s.press('S', Ctrl | Alt, U's'));
+    CHECK(!s.press(Key::S, Ctrl | Alt, U's'));
     CHECK(save == 2);
     // A key that types nothing never matches a character.
     CHECK(!s.press(Key::F1));
@@ -148,25 +167,25 @@ void test_text_field_keeps_typing() {
     State<std::string> text = mutableStateOf(std::string());
     Scene s(elementRoot([&, text]() -> Element {
         return Column(Modifier{}
-                          .shortcut(' ', [&] { ++space; })
-                          .shortcut('a', [&] { ++letters; })
-                          .shortcut('a', Ctrl | Alt, [&] { ++letters; })
-                          .shortcut('s', Ctrl, [&] { ++save; })
+                          .shortcut(Char{' '}, [&] { ++space; })
+                          .shortcut(Char{'a'}, [&] { ++letters; })
+                          .shortcut(Char{'a'}, Ctrl | Alt, [&] { ++letters; })
+                          .shortcut(Char{'s'}, Ctrl, [&] { ++save; })
                           .shortcut(Key::F2, [&] { ++f2; }),
                       TextField(text, Modifier{}.width(200)));
     }));
-    CHECK(s.press(Key::Space, 0, U' '));   // nothing focused: a shortcut
+    CHECK(s.press(Key::Space, {}, U' '));   // nothing focused: a shortcut
     CHECK(space == 1);
     CHECK(s.press(Key::Tab));
     CHECK(s.comp.focusedNode() != nullptr);
     // Keys that type go to the field (the host sends their text next).
-    CHECK(!s.press(Key::Space, 0, U' '));
+    CHECK(!s.press(Key::Space, {}, U' '));
     CHECK(!s.type('a'));
-    CHECK(!s.press('A', Shift, U'A'));
-    CHECK(!s.press('A', Ctrl | Alt, U'a'));   // AltGr types, e.g. Polish ą
+    CHECK(!s.press(Key::A, Shift, U'A'));
+    CHECK(!s.press(Key::A, Ctrl | Alt, U'a'));   // AltGr types, e.g. Polish ą
     CHECK(space == 1 && letters == 0);
     // The rest still reach the shortcuts.
-    CHECK(s.press('S', Ctrl, U's'));
+    CHECK(s.press(Key::S, Ctrl, U's'));
     CHECK(s.press(Key::F2));
     CHECK(save == 1 && f2 == 1);
     // Editing keys stay the field's own.
@@ -180,14 +199,14 @@ void test_focused_button_first() {
     int clicks = 0, space = 0, plus = 0;
     Scene s(elementRoot([&]() -> Element {
         return Column(Modifier{}
-                          .shortcut(' ', [&] { ++space; })
-                          .shortcut('+', [&] { ++plus; }),
+                          .shortcut(Char{' '}, [&] { ++space; })
+                          .shortcut(Char{'+'}, [&] { ++plus; }),
                       Button("b", Modifier{}.clickable([&] { ++clicks; })));
     }));
     CHECK(s.press(Key::Tab));
-    CHECK(s.press(Key::Space, 0, U' '));
+    CHECK(s.press(Key::Space, {}, U' '));
     CHECK(clicks == 1 && space == 0);   // Space clicks the focused button
-    CHECK(s.press(0x6B, 0, U'+'));
+    CHECK(s.press(PadPlus, {}, U'+'));
     CHECK(plus == 1);
     std::printf("ok: a focused button takes Space first\n");
 }
@@ -196,7 +215,7 @@ void test_order() {
     std::string log;
     auto handler = [&log](const char* name, bool use) {
         return [&log, name, use](const KeyEvent& e) {
-            if (e.key != 'X') return false;
+            if (e.key != Key::X) return false;
             log += name;
             return use;
         };
@@ -211,18 +230,18 @@ void test_order() {
                       Box(Modifier{}.onKey(handler("last ", false)), Text("c")));
     }));
     // Nothing focused: the last element in the tree first.
-    CHECK(s.press('X'));
+    CHECK(s.press(Key::X));
     CHECK(log == "last button box ");
     // Focused: the button and what holds it first, innermost first.
     log.clear();
     s.press(Key::Tab);
-    CHECK(s.press('X'));
+    CHECK(s.press(Key::X));
     CHECK(log == "button box ");
     // Nobody uses it: every handler is asked once.
     log.clear();
     innerUses = false;
     s.frame();
-    CHECK(!s.press('X'));
+    CHECK(!s.press(Key::X));
     CHECK(log == "button box root last first ");
     std::printf("ok: handlers run innermost first\n");
 }
@@ -236,7 +255,7 @@ void test_several_handlers() {
                           .onKey([&](const KeyEvent&) { log += "3"; return true; }),
                       Text("x"));
     }));
-    CHECK(s.press('Q'));
+    CHECK(s.press(Key::Q));
     CHECK(log == "12");
     std::printf("ok: several handlers on one element\n");
 }
@@ -278,22 +297,22 @@ void test_state_and_recomposition() {
     Scene s(elementRoot([speed, playing]() -> Element {
         const int sp = speed.get();
         return Column(Modifier{}
-                          .shortcut(' ', [playing] { playing = !playing.get(); })
+                          .shortcut(Char{' '}, [playing] { playing = !playing.get(); })
                           // Captures this composition's value: a stale
                           // handler would keep doubling 1.
-                          .shortcut('+', [speed, sp] { speed = sp * 2; })
-                          .shortcut('-', [speed, sp] { speed = sp > 1 ? sp / 2 : 1; }),
+                          .shortcut(Char{'+'}, [speed, sp] { speed = sp * 2; })
+                          .shortcut(Char{'-'}, [speed, sp] { speed = sp > 1 ? sp / 2 : 1; }),
                       Text(playing.get() ? "playing" : "paused"),
                       Text(std::to_string(sp) + "x"));
     }));
     CHECK(s.frame() == "idle");
-    CHECK(s.press(Key::Space, 0, U' '));
+    CHECK(s.press(Key::Space, {}, U' '));
     CHECK(s.frame() == " playing 1x");
-    s.press(0x6B, 0, U'+');
+    s.press(PadPlus, {}, U'+');
     CHECK(s.frame() == " playing 2x");
-    s.press(0x6B, 0, U'+');
+    s.press(PadPlus, {}, U'+');
     CHECK(s.frame() == " playing 4x");
-    s.press(0x6D, 0, U'-');
+    s.press(PadMinus, {}, U'-');
     CHECK(s.frame() == " playing 2x");
     std::printf("ok: shortcuts write State\n");
 }
@@ -303,7 +322,7 @@ void test_removed_and_added() {
     State<bool> shown = mutableStateOf(true);
     Scene s(elementRoot([&, shown]() -> Element {
         return Column(If(shown.get(),
-                         Box(Modifier{}.shortcut('k', [&] { ++count; }), Text("k"))),
+                         Box(Modifier{}.shortcut(Char{'k'}, [&] { ++count; }), Text("k"))),
                       Text("x"));
     }));
     CHECK(s.type('k'));
@@ -320,8 +339,8 @@ void test_removed_and_added() {
 void test_handler_throws() {
     int after = 0;
     Scene s(elementRoot([&]() -> Element {
-        return Column(Modifier{}.shortcut('t', [] { throw std::runtime_error("boom"); }),
-                      Box(Modifier{}.shortcut('u', [&] { ++after; }), Text("x")));
+        return Column(Modifier{}.shortcut(Char{'t'}, [] { throw std::runtime_error("boom"); }),
+                      Box(Modifier{}.shortcut(Char{'u'}, [&] { ++after; }), Text("x")));
     }));
     CHECK(s.type('t'));   // reported, and counted as used
     CHECK(s.errors.size() == 1);
@@ -340,7 +359,7 @@ void test_popup_escape() {
                       Dropdown(sel, {"a", "b"}));
     }));
     s.press(Key::Tab);
-    s.press(Key::Space, 0, U' ');
+    s.press(Key::Space, {}, U' ');
     CHECK(s.comp.popupNode() != nullptr);
     CHECK(s.press(Key::Escape));   // closes the list, not the shortcut
     CHECK(s.comp.popupNode() == nullptr && escapes == 0);
@@ -361,14 +380,14 @@ void test_classic_api() {
 }
 
 void test_match_rules() {
-    auto ev = [](char32_t ch, int mods) { return KeyEvent{0, mods, ch, false}; };
-    CHECK(detail::matchesChar(ev(U'a', 0), U'A', 0));
-    CHECK(!detail::matchesChar(ev(U'a', Shift), U'a', 0));
-    CHECK(detail::matchesChar(ev(U'?', Shift), U'?', 0));
-    CHECK(detail::matchesChar(ev(U'?', 0), U'?', Shift));
-    CHECK(!detail::matchesChar(ev(U'?', Alt), U'?', 0));
-    CHECK(!detail::matchesChar(ev(0, 0), 0, 0));
-    CHECK(detail::matchesChar(ev(U'\u017C', 0), U'\u017C', 0));
+    auto ev = [](char32_t ch, Mods mods) { return KeyEvent{Key::None, mods, ch, false}; };
+    CHECK(detail::matchesChar(ev(U'a', {}), Char{U'A'}, {}));
+    CHECK(!detail::matchesChar(ev(U'a', Shift), Char{U'a'}, {}));
+    CHECK(detail::matchesChar(ev(U'?', Shift), Char{U'?'}, {}));
+    CHECK(detail::matchesChar(ev(U'?', {}), Char{U'?'}, Shift));
+    CHECK(!detail::matchesChar(ev(U'?', Alt), Char{U'?'}, {}));
+    CHECK(!detail::matchesChar(ev(0, {}), Char{U'\0'}, {}));
+    CHECK(detail::matchesChar(ev(U'\u017C', {}), Char{U'\u017C'}, {}));
     KeyEvent e{Key::Space, Shift | Alt, U' ', false};
     CHECK(e.shift() && e.alt() && !e.ctrl());
     std::printf("ok: matching rules\n");

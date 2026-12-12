@@ -46,11 +46,10 @@ While the version is 0.x, a minor release may break the API.
   `Composer::openPopup()`, and learns where it is hovered and clicked through
   `onHover` and `onClick`.
 - **Keyboard shortcuts:** `Modifier::shortcut(key, fn)` and the general
-  `Modifier::onKey(handler)`. A shortcut names a key code (`Key::F5`) or the
-  character a key types (`'+'`, `'s'` with `Key::ModCtrl`). Keys go to the
-  focused widget first, and a focused text field keeps the keys that type.
-  Alt keys and F10 reach them too. `Key` has `PageUp`, `PageDown`, `Insert`
-  and `F1`..`F12`, and moved to `miune/core/key.hpp`.
+  `Modifier::onKey(handler)`. A shortcut names a key (`Key::F5`,
+  `Key::S` with `Mods::Ctrl`) or the character a key types (`Char{'+'}`).
+  Keys go to the focused widget first, and a focused text field keeps the keys
+  that type. Alt keys and F10 reach them too.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.
@@ -69,8 +68,15 @@ While the version is 0.x, a minor release may break the API.
 - The Vulkan canvas renders with 4x multisampling, which takes more GPU memory.
 - `drawPolyline` cuts off a corner whose point would be longer than 4 line
   widths, where Direct2D drew a spike. Corners are pointed on Vulkan too.
-- `Composer::handleKeyDown` returns whether the key was used, and takes the
-  typed character and the repeat flag as optional arguments.
+- **Strong key types** in `miune/core/key.hpp`: `Key` is an `enum class` (with
+  all letters, digits `D0`..`D9`, `F1`..`F12`, `PageUp`, `PageDown` and
+  `Insert`), and the modifier keys are a `Mods` type (`Mods::Shift | Mods::Ctrl`)
+  instead of an `int` bitmask. `Key::ModShift` & co. are now `Mods::Shift` & co.
+  `PointerEvent::mods` and the `mods` of the `Composer` mouse functions are
+  `Mods` too.
+- `Node::handleKeyDown` takes a `KeyEvent`. `Composer::handleKeyDown` takes a
+  `KeyEvent` or a `Key` with optional `Mods`, character and repeat flag, and
+  returns whether the key was used.
 
 ### Fixed
 

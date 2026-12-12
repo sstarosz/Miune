@@ -152,8 +152,8 @@ Element SectionCard(SectionPtr s, int idx) {
         Modifier{}.fillMaxWidth().key("card-" + std::to_string(idx))
                   .background(Colors::surface).cornerRadius(8).padding(10)
                   // Keys that change the card's own content.
-                  .shortcut('x', [s] { s->extra = !s->extra; })
-                  .shortcut('+', [s] { s->counter = s->counter + 1; }),
+                  .shortcut(Char{'x'}, [s] { s->extra = !s->extra; })
+                  .shortcut(Char{'+'}, [s] { s->counter = s->counter + 1; }),
         Row(
             Modifier{}.fillMaxWidth(),
             Text("Card " + std::to_string(idx)),
@@ -365,15 +365,15 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         } else if (act < 92 && comp.rootNode()) {
             // Tab focus traversal + keyboard activation churn.
             comp.handleKeyDown(Key::Tab,
-                               rng.chance(30) ? Key::ModShift : 0);
+                               rng.chance(30) ? Mods::Shift : Mods::None);
             if (rng.chance(40))
                 comp.handleKeyDown(rng.chance(50) ? Key::Enter : Key::Space);
             // Shortcut keys, and ones that only a focused widget may take.
             if (rng.chance(40)) {
                 const char keys[] = "x+q";
                 const char c = keys[rng.range(0, 3)];
-                comp.handleKeyDown(c == '+' ? 0x6B : c - 'a' + 'A',
-                                   rng.chance(20) ? Key::ModCtrl : 0,
+                comp.handleKeyDown(static_cast<Key>(c == '+' ? 0x6B : c - 'a' + 'A'),
+                                   rng.chance(20) ? Mods::Ctrl : Mods::None,
                                    static_cast<char32_t>(c), rng.chance(10));
             }
             if (rng.chance(10)) comp.handleKeyDown(Key::Escape);

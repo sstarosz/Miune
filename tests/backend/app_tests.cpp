@@ -281,7 +281,7 @@ void keyTests() {
                 return Column(Modifier{}
                                   .fillMaxWidth()
                                   .fillMaxHeight()
-                                  .shortcut('k', [] { ++g_kHits; })
+                                  .shortcut(Char{'k'}, [] { ++g_kHits; })
                                   .shortcut(Key::F2, [] { ++g_f2Hits; })
                                   .shortcut(Key::F10, [] { ++g_f10Hits; }),
                               TextField(text, Modifier{}.width(200)));

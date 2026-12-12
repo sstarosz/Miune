@@ -167,7 +167,7 @@ static void test_tab_cycles_in_order() {
     CHECK(comp.focusedNode() == order[2]);
     comp.handleKeyDown(Key::Tab);                 // wraps to the first
     CHECK(comp.focusedNode() == order[0]);
-    comp.handleKeyDown(Key::Tab, Key::ModShift);  // reverse
+    comp.handleKeyDown(Key::Tab, Mods::Shift);  // reverse
     CHECK(comp.focusedNode() == order[2]);
     std::printf("ok: Tab cycles focus in draw order and wraps\n");
 }

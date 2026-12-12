@@ -141,7 +141,7 @@ void test_keyboard() {
         CHECK(sel.get() == -1);
         s.comp.handleKeyDown(Key::Tab);
         CHECK(s.comp.focusedNode() == s.comp.rootNode() && sel.get() == -1);
-        const std::pair<int, int> steps[] = {{Key::Down, 0}, {Key::Right, 1}, {Key::Down, 2},
+        const std::pair<Key, int> steps[] = {{Key::Down, 0}, {Key::Right, 1}, {Key::Down, 2},
                                              {Key::Down, 2}, {Key::Left, 1},  {Key::Home, 0},
                                              {Key::Up, 0},   {Key::End, 2}};
         for (auto [key, expected] : steps) {

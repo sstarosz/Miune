@@ -309,24 +309,29 @@ root of a screen and it works in the whole window:
 static Element Player(State<bool> playing, State<double> speed) {
     return Column(Modifier{}
                       .fillMaxWidth().fillMaxHeight()
-                      .shortcut(' ', [playing] { playing = !playing.get(); })
-                      .shortcut('+', [speed] { speed = speed.get() * 2; })
-                      .shortcut('-', [speed] { speed = speed.get() / 2; })
-                      .shortcut('s', Key::ModCtrl, [] { /* save */ })
+                      .shortcut(Key::Space, [playing] { playing = !playing.get(); })
+                      .shortcut(Char{'+'}, [speed] { speed = speed.get() * 2; })
+                      .shortcut(Char{'-'}, [speed] { speed = speed.get() / 2; })
+                      .shortcut(Key::S, Mods::Ctrl, [] { /* save */ })
                       .shortcut(Key::F5, [] { /* reload */ }),
                   Text(playing ? "Playing" : "Paused"));
 }
 ```
 
-- **Characters or keys:** with a character (`'+'`, `'s'`) the key must type
-  it with the current keyboard layout. So `'+'` is Shift+= on a US keyboard and
-  also the `+` on the keypad. Letters match either case, and Shift must be as
-  given. Other characters ignore Shift. With a key code (`Key::F5`,
-  `Key::Space`, `Key::Left`) Shift, Ctrl and Alt must be exactly as given.
+- **Keys:** with a `Key` (`Key::F5`, `Key::Space`, `Key::S`, `Key::D1`) Shift,
+  Ctrl and Alt must be exactly the given `Mods` (`Mods::Ctrl | Mods::Shift`).
+  Keys without a name are `static_cast<Key>(vk)` with the Win32 key code.
+- **Characters:** with a `Char` (`Char{'+'}`) the key must type that character
+  with the current keyboard layout. So `Char{'+'}` is Shift+= on a US keyboard
+  and also the `+` on the keypad. Letters match either case, and Shift must be
+  as given. Other characters ignore Shift.
+- **Strong types:** `Key`, `Mods` and `Char` are distinct types. A plain
+  number or `'s'` is not a key, so `shortcut('s', fn)` does not compile.
 - **Held keys** do not repeat a shortcut.
 - **`Modifier::onKey(f)`** is the general form. `f` gets a `KeyEvent` with
   `key`, `mods`, `ch` (the character the key types without Ctrl and Alt) and
-  `repeat`, and returns `true` when it used the key.
+  `repeat`, and returns `true` when it used the key. `e.mods.has(Mods::Shift)`
+  or `e.shift()` tells if Shift is held.
 - **Who gets a key:** an open dropdown list first (`Escape` closes it), then
   the focused widget (a text field takes its editing keys, the arrows move a
   slider), and `Enter` and `Space` click a focused button. Then the handlers:
@@ -601,7 +606,7 @@ static Element Marker(State<Point> at, State<float> radius) {
 - **Events:** `Press`, `Release`, `Click`, `Drag` (moved with a button held), `Move`
   (moved without one), `Leave`, `Wheel`, and `Cancel` when the window loses the
   mouse during a press. Each has the position `x`, `y`, the element's `size`
-  and the held modifier keys `mods` (`Key::ModShift`, `ModCtrl`, `ModAlt`).
+  and the held modifier keys `mods` (`e.mods.has(Mods::Ctrl)`).
 - **Click or drag:** a press ends in either a `Click` or `Drag`s, never both, so
   one button can select and pan. It becomes a drag after moving 4 DIPs.
   `clicks` is 2 for a double click (which comes after a `Click` with 1).

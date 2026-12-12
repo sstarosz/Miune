@@ -29,14 +29,16 @@ std::wstring utf8ToWide(const std::string& s) {
     return out;
 }
 
-// The held modifier keys as Key::Mods. AltGr is Ctrl+Alt on Windows; it is
-// reported as ModAlt too, so handlers can tell a Ctrl shortcut from AltGr
+// The held modifier keys. AltGr is Ctrl+Alt on Windows; it is reported as
+// Mods::Alt too, so handlers can tell a Ctrl shortcut from AltGr
 // character input (e.g. the Polish ą = AltGr+a must NOT become Ctrl+A
 // select-all).
-int heldModifiers() {
-    return ((GetKeyState(VK_SHIFT) & 0x8000) ? Key::ModShift : 0) |
-           ((GetKeyState(VK_CONTROL) & 0x8000) ? Key::ModCtrl : 0) |
-           ((GetKeyState(VK_MENU) & 0x8000) ? Key::ModAlt : 0);
+Mods heldModifiers() {
+    Mods m;
+    if (GetKeyState(VK_SHIFT) & 0x8000) m |= Mods::Shift;
+    if (GetKeyState(VK_CONTROL) & 0x8000) m |= Mods::Ctrl;
+    if (GetKeyState(VK_MENU) & 0x8000) m |= Mods::Alt;
+    return m;
 }
 
 // The character a key types with the current layout and Shift, but without
@@ -261,7 +263,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SYSKEYDOWN: {   // SYS: with Alt held, or F10
             const bool repeat = (lp & (1 << 30)) != 0;
             const bool used =
-                composer_.handleKeyDown(static_cast<int>(wp), heldModifiers(),
+                composer_.handleKeyDown(static_cast<Key>(wp), heldModifiers(),
                                         keyChar(wp, lp), repeat);
             if (used) dropKeyChars(hwnd_);
             invalidateIfNeeded();
@@ -369,7 +371,7 @@ void App::onMouse(UINT msg, int px, int py) {
     }
     const int x = toDipX(px);
     const int y = toDipY(py);
-    const int mods = heldModifiers();
+    const Mods mods = heldModifiers();
     const auto down = [&](PointerButton b) {
         heldButtons_ |= static_cast<int>(b);
         SetCapture(hwnd_);

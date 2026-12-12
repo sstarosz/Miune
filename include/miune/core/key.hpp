@@ -1,15 +1,17 @@
 // Miune — keyboard keys and key events (Modifier::onKey, Modifier::shortcut).
 #pragma once
 
+#include <cstdint>
+
 namespace miune { inline namespace v1 {
 
-// Keyboard key codes passed to Composer::handleKeyDown. The values match the
-// Win32 VK_* codes for these keys (which coincide with the ASCII codes for
-// the printable ones), so a host loop can pass wParam straight through.
-// Keys not listed here use their VK_* value: letters 'A'..'Z' and digits
-// '0'..'9' are their ASCII codes.
-namespace Key {
-enum : int {
+// A key on the keyboard. The values are the Win32 virtual-key codes, so a
+// host can cast wParam: static_cast<Key>(wp). Keys not named here are still
+// keys, e.g. static_cast<Key>(0xBB) (VK_OEM_PLUS). Letters and digits are the
+// key, not the character it types: Key::S with Mods::Ctrl is Ctrl+S on any
+// layout. To match what a key types ('+', '?'), use Char.
+enum class Key : int {
+    None = 0,
     Backspace = 0x08,
     Tab = 0x09,
     Enter = 0x0D,
@@ -25,8 +27,43 @@ enum : int {
     Down = 0x28,
     Insert = 0x2D,
     Delete = 0x2E,
-    A = 0x41,   // Ctrl+A = select all (the key code, not the letter)
-    F1 = 0x70,  // F1..F12 are F1 + 0..11
+    D0 = '0',
+    D1 = '1',
+    D2 = '2',
+    D3 = '3',
+    D4 = '4',
+    D5 = '5',
+    D6 = '6',
+    D7 = '7',
+    D8 = '8',
+    D9 = '9',
+    A = 'A',
+    B = 'B',
+    C = 'C',
+    D = 'D',
+    E = 'E',
+    F = 'F',
+    G = 'G',
+    H = 'H',
+    I = 'I',
+    J = 'J',
+    K = 'K',
+    L = 'L',
+    M = 'M',
+    N = 'N',
+    O = 'O',
+    P = 'P',
+    Q = 'Q',
+    R = 'R',
+    S = 'S',
+    T = 'T',
+    U = 'U',
+    V = 'V',
+    W = 'W',
+    X = 'X',
+    Y = 'Y',
+    Z = 'Z',
+    F1 = 0x70,
     F2 = 0x71,
     F3 = 0x72,
     F4 = 0x73,
@@ -40,33 +77,58 @@ enum : int {
     F12 = 0x7B,
 };
 
-// Modifier-key bitmask passed as the second argument of
-// Composer::handleKeyDown (and Node::handleKeyDown). Windows reports AltGr
-// as Ctrl+Alt — handlers must not treat Ctrl shortcuts as pressed when
-// ModAlt is also set.
-enum Mods : int {
-    ModShift = 1,
-    ModCtrl = 2,
-    ModAlt = 4,
+// The held modifier keys: Mods::Shift, Mods::Ctrl, Mods::Alt, combined
+// with |. Windows reports AltGr as Ctrl+Alt, so a Ctrl shortcut must not
+// fire when Alt is held too.
+//
+//   if (e.mods == (Mods::Ctrl | Mods::Shift)) ...
+//   if (e.mods.has(Mods::Shift)) ...
+struct Mods {
+    static const Mods None, Shift, Ctrl, Alt;
+
+    constexpr Mods() = default;
+    // True when every key in m is held.
+    constexpr bool has(Mods m) const { return (bits & m.bits) == m.bits; }
+    constexpr bool empty() const { return bits == 0; }
+    constexpr Mods operator|(Mods m) const { return Mods(bits | m.bits); }
+    constexpr Mods operator&(Mods m) const { return Mods(bits & m.bits); }
+    constexpr Mods without(Mods m) const { return Mods(bits & ~m.bits); }
+    constexpr Mods& operator|=(Mods m) { bits = static_cast<std::uint8_t>(bits | m.bits); return *this; }
+    constexpr bool operator==(const Mods&) const = default;
+
+private:
+    constexpr explicit Mods(int b) : bits(static_cast<std::uint8_t>(b)) {}
+    std::uint8_t bits = 0;
 };
-} // namespace Key
+inline constexpr Mods Mods::None{};
+inline constexpr Mods Mods::Shift{1};
+inline constexpr Mods Mods::Ctrl{2};
+inline constexpr Mods Mods::Alt{4};
+
+// A character a key types, for Modifier::shortcut: Char{'+'} is the key
+// that types '+' with the current layout (Shift+= on a US keyboard, and the
+// + on the keypad).
+struct Char {
+    constexpr explicit Char(char32_t c) : ch(c) {}
+    constexpr explicit Char(char c) : ch(static_cast<unsigned char>(c)) {}
+    char32_t ch;
+};
 
 // One key press, as Modifier::onKey sees it.
 //
-// key is the key code (Key::*, or the VK_* value). mods is a Key::Mods
-// bitmask. ch is the character the key types with the current layout and
-// Shift, but without Ctrl or Alt: '+' for Shift+= on a US layout, 's' for
-// Ctrl+S, 0 for keys that type nothing (arrows, F1, Enter). repeat is true
-// when the key is held and the system repeats it.
+// ch is the character the key types with the current layout and Shift, but
+// without Ctrl or Alt: '+' for Shift+= on a US layout, 's' for Ctrl+S, 0 for
+// keys that type nothing (arrows, F1, Enter). repeat is true when the key is
+// held and the system repeats it.
 struct KeyEvent {
-    int key = 0;
-    int mods = 0;
+    Key key = Key::None;
+    Mods mods;
     char32_t ch = 0;
     bool repeat = false;
 
-    bool shift() const { return (mods & Key::ModShift) != 0; }
-    bool ctrl() const { return (mods & Key::ModCtrl) != 0; }
-    bool alt() const { return (mods & Key::ModAlt) != 0; }
+    bool shift() const { return mods.has(Mods::Shift); }
+    bool ctrl() const { return mods.has(Mods::Ctrl); }
+    bool alt() const { return mods.has(Mods::Alt); }
 };
 
 namespace detail {
@@ -82,13 +144,12 @@ inline bool isAsciiLetter(char32_t c) {
 // and Shift must be as asked. Other characters ignore Shift, since Shift is
 // often how they are typed ('+' is Shift+= on a US layout). Ctrl and Alt
 // must always be as asked.
-inline bool matchesChar(const KeyEvent& e, char32_t want, int mods) {
-    if (e.ch == 0 || want == 0) return false;
-    if (isAsciiLetter(want)) {
-        return lowerAscii(e.ch) == lowerAscii(want) && e.mods == mods;
+inline bool matchesChar(const KeyEvent& e, Char want, Mods mods) {
+    if (e.ch == 0 || want.ch == 0) return false;
+    if (isAsciiLetter(want.ch)) {
+        return lowerAscii(e.ch) == lowerAscii(want.ch) && e.mods == mods;
     }
-    const int ignore = Key::ModShift;
-    return e.ch == want && (e.mods & ~ignore) == (mods & ~ignore);
+    return e.ch == want.ch && e.mods.without(Mods::Shift) == mods.without(Mods::Shift);
 }
 } // namespace detail
 

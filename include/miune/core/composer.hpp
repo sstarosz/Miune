@@ -220,17 +220,17 @@ public:
     bool needsRepaint() const { return repaintPending_ || needsRecompose(); }
 
     // ---- input (logical DIP coordinates) --------------------------------
-    // mods is a bitmask of Key::Mod* flags, passed on in PointerEvents. The
+    // mods are the held modifier keys, passed on in PointerEvents. The
     // host must keep reporting moves outside of the window while a button is
     // held (mouse capture).
-    void handleMouseMove(int x, int y, int mods = 0);
+    void handleMouseMove(int x, int y, Mods mods = {});
     void handleMouseLeave();
     // timeMs: when the press happened, on any steady clock. Without it, no
     // two clicks count as a double click.
     void handleMouseDown(int x, int y, PointerButton button = PointerButton::Left,
-                         int mods = 0, long long timeMs = -1);
+                         Mods mods = {}, long long timeMs = -1);
     void handleMouseUp(int x, int y, PointerButton button = PointerButton::Left,
-                       int mods = 0);
+                       Mods mods = {});
     // The host lost the mouse while a button was held, so its release will not
     // be reported: end any press or drag without a click.
     void handleMouseCancel();
@@ -245,7 +245,7 @@ public:
     // Shift+wheel); otherwise onScroll.
     // No-op when there is none under the point.
     void handleMouseWheel(int x, int y, float notches, bool horizontal = false,
-                          int mods = 0);
+                          Mods mods = {});
 
     // ---- keyboard / focus ------------------------------------------------
     // Route text/keyboard input to the focused node (a TextField; see Key).
@@ -258,9 +258,9 @@ public:
     // KeyEvent), 0 if none; repeat marks a held key. Returns true when the
     // key was used; a host may then drop the character message it makes.
     void handleText(std::string_view text);
-    bool handleKeyDown(int key, int mods = 0, char32_t ch = 0, bool repeat = false);
-    bool handleKeyDown(const KeyEvent& e) {
-        return handleKeyDown(e.key, e.mods, e.ch, e.repeat);
+    bool handleKeyDown(const KeyEvent& e);
+    bool handleKeyDown(Key key, Mods mods = {}, char32_t ch = 0, bool repeat = false) {
+        return handleKeyDown(KeyEvent{key, mods, ch, repeat});
     }
     void clearFocus();
     Node* focusedNode() const { return focusedNode_; }
@@ -470,8 +470,8 @@ private:
     void collectKeyNodes(Group& g, Node* target, std::vector<Node*>& all,
                          std::vector<Node*>& stack, std::vector<Node*>& path);
     bool runKeyHandlers(const KeyEvent& e);
-    bool sendPointer(Node& n, PointerEvent e, int x, int y, int mods);
-    void setPointerHover(Node* n, int x, int y, int mods);
+    bool sendPointer(Node& n, PointerEvent e, int x, int y, Mods mods);
+    void setPointerHover(Node* n, int x, int y, Mods mods);
     void countClick(Node* n, PointerButton button, int x, int y, long long timeMs);
     void collectWheelTargets(Group& g, int x, int y, std::vector<Node*>& out);
     void findScrollbarGroup(Group& g, int x, int y, Node*& best);
@@ -1165,7 +1165,8 @@ inline void Composer::handleText(std::string_view text) {
     }
 }
 
-inline bool Composer::handleKeyDown(int key, int mods, char32_t ch, bool repeat) {
+inline bool Composer::handleKeyDown(const KeyEvent& e) {
+    const Key key = e.key;
     if (key == Key::Escape && popupNode_) {
         closePopup();
         return true;
@@ -1173,7 +1174,7 @@ inline bool Composer::handleKeyDown(int key, int mods, char32_t ch, bool repeat)
     // Editing keys go to the focused widget first (e.g. Enter inserts a
     // newline in a TextArea). Tab and Escape are the Composer's own.
     if (focusedNode_ && key != Key::Tab && key != Key::Escape &&
-        focusedNode_->handleKeyDown(key, mods, *this)) {
+        focusedNode_->handleKeyDown(e, *this)) {
         damageNode(*focusedNode_);
         return true;
     }
@@ -1193,14 +1194,14 @@ inline bool Composer::handleKeyDown(int key, int mods, char32_t ch, bool repeat)
     }
     // A key that types into a focused text field is its, not a shortcut's.
     // AltGr (Ctrl+Alt) types too.
-    const int ctrlAlt = mods & (Key::ModCtrl | Key::ModAlt);
-    if (focusedNode_ && focusedNode_->takesText() && ch >= 0x20 && ch != 0x7F &&
-        (ctrlAlt == 0 || ctrlAlt == (Key::ModCtrl | Key::ModAlt))) {
+    const Mods ctrlAlt = e.mods & (Mods::Ctrl | Mods::Alt);
+    if (focusedNode_ && focusedNode_->takesText() && e.ch >= 0x20 && e.ch != 0x7F &&
+        (ctrlAlt.empty() || ctrlAlt == (Mods::Ctrl | Mods::Alt))) {
         return false;
     }
-    if (runKeyHandlers(KeyEvent{key, mods, ch, repeat})) return true;
+    if (runKeyHandlers(e)) return true;
     if (key == Key::Tab) {
-        focusNext((mods & Key::ModShift) != 0);
+        focusNext(e.shift());
         return true;
     }
     if (key == Key::Escape && focusedNode_) {
@@ -1549,7 +1550,7 @@ inline void Composer::refreshHoverIfNeeded() {
 
 // Calls the node's pointerInput handler. Returns false when it declined the
 // event (or there is no handler).
-inline bool Composer::sendPointer(Node& n, PointerEvent e, int x, int y, int mods) {
+inline bool Composer::sendPointer(Node& n, PointerEvent e, int x, int y, Mods mods) {
     if (!n.mod.pointerInput_ || !n.mod.pointerInput_->onEvent) return false;
     const Rect area = n.innerBounds();
     e.x = static_cast<float>(x - area.x);
@@ -1566,7 +1567,7 @@ inline bool Composer::sendPointer(Node& n, PointerEvent e, int x, int y, int mod
 }
 
 // Moves the hover of pointerInput elements to n (nullptr: to none).
-inline void Composer::setPointerHover(Node* n, int x, int y, int mods) {
+inline void Composer::setPointerHover(Node* n, int x, int y, Mods mods) {
     if (pointerHover_ == n) return;
     Node* old = pointerHover_;
     pointerHover_ = n;
@@ -1589,7 +1590,7 @@ inline void Composer::countClick(Node* n, PointerButton button, int x, int y,
     clickTimeMs_ = timeMs;
 }
 
-inline void Composer::handleMouseMove(int x, int y, int mods) {
+inline void Composer::handleMouseMove(int x, int y, Mods mods) {
     lastMouseX_ = x;
     lastMouseY_ = y;
     mouseInside_ = true;
@@ -1656,10 +1657,10 @@ inline void Composer::handleMouseLeave() {
         hoverNode_ = nullptr;
         repaintPending_ = true;
     }
-    if (!pointerNode_) setPointerHover(nullptr, lastMouseX_, lastMouseY_, 0);
+    if (!pointerNode_) setPointerHover(nullptr, lastMouseX_, lastMouseY_, Mods::None);
 }
 
-inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mods,
+inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods mods,
                                       long long timeMs) {
     const bool left = button == PointerButton::Left;
     const PointerEvent press{.type = PointerEventType::Press, .button = button};
@@ -1727,7 +1728,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mo
     if (focusedNode_) clearFocus();   // clicking anywhere else drops focus
 }
 
-inline void Composer::handleMouseUp(int x, int y, PointerButton button, int mods) {
+inline void Composer::handleMouseUp(int x, int y, PointerButton button, Mods mods) {
     const bool left = button == PointerButton::Left;
     if (left) mouseDown_ = false;
     if (pointerNode_) {
@@ -1793,8 +1794,8 @@ inline void Composer::handleMouseCancel() {
         pointerNode_ = nullptr;
         pointerButtons_ = 0;
         clickCount_ = 0;
-        sendPointer(*n, {.type = PointerEventType::Cancel}, pointerX_, pointerY_, 0);
-        setPointerHover(nullptr, pointerX_, pointerY_, 0);
+        sendPointer(*n, {.type = PointerEventType::Cancel}, pointerX_, pointerY_, Mods::None);
+        setPointerHover(nullptr, pointerX_, pointerY_, Mods::None);
     }
     if (scrollbarNode_) {
         scrollbarNode_->scrollbarDragEnd();
@@ -1848,7 +1849,7 @@ inline void Composer::findScrollbarGroup(Group& g, int x, int y, Node*& best) {
 }
 
 inline void Composer::handleMouseWheel(int x, int y, float notches,
-                                       bool horizontal, int mods) {
+                                       bool horizontal, Mods mods) {
     if (!root_ || notches == 0.f) return;
     const PointerEvent wheel{.type = PointerEventType::Wheel, .wheel = notches,
                              .horizontal = horizontal};

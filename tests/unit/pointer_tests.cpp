@@ -102,7 +102,7 @@ struct Scene {
 static void test_press_drag_release() {
     Log log;
     Size size;
-    int mods = -1;
+    Mods mods = Mods::Shift | Mods::Ctrl | Mods::Alt;
     Scene s(elementRoot([&]() -> Element {
         return Column(
             Modifier{}.padding(10, 20),
@@ -115,12 +115,12 @@ static void test_press_drag_release() {
                      [](DrawScope&) {}));
     }));
     // The area starts at (15, 25): column padding + its own.
-    s.comp.handleMouseDown(25, 45, L, Key::ModCtrl);
+    s.comp.handleMouseDown(25, 45, L, Mods::Ctrl);
     CHECK((take(log) == Log{"press L 10,20"}));
     CHECK(size.w == 90 && size.h == 40);
-    CHECK(mods == Key::ModCtrl);
-    s.comp.handleMouseMove(30, 44, Key::ModShift);
-    CHECK(mods == Key::ModShift);
+    CHECK(mods == Mods::Ctrl);
+    s.comp.handleMouseMove(30, 44, Mods::Shift);
+    CHECK(mods == Mods::Shift);
     s.comp.handleMouseMove(30, 44);    // no movement: no event
     s.comp.handleMouseMove(300, 5);    // past the edges: still captured
     s.comp.handleMouseLeave();         // ... even out of the window
@@ -200,7 +200,7 @@ static void test_double_click() {
                    Box(Modifier{}.size(50, 50).pointerInput(h)));
     }));
     auto click = [&](int x, long long t, PointerButton b = L) {
-        s.comp.handleMouseDown(x, 10, b, 0, t);
+        s.comp.handleMouseDown(x, 10, b, Mods::None, t);
         s.comp.handleMouseUp(x, 10, b);
     };
     auto counts = [&](std::vector<int> want) {
@@ -221,7 +221,7 @@ static void test_double_click() {
     click(10, -1); click(10, -1);                      // the host has no clock
     CHECK(counts({1, 1}));
     click(10, 8000);
-    s.comp.handleMouseDown(10, 10, L, 0, 8100);        // a drag in between
+    s.comp.handleMouseDown(10, 10, L, Mods::None, 8100);        // a drag in between
     s.comp.handleMouseMove(20, 10);
     s.comp.handleMouseMove(10, 10);
     s.comp.handleMouseUp(10, 10);
@@ -308,7 +308,7 @@ static void test_wheel() {
             Spacer(Modifier{}.size(100, 400)));
     }));
     auto* sc = static_cast<ScrollColumnNode*>(s.comp.rootNode());
-    s.comp.handleMouseWheel(10, 10, 0.5f, false, Key::ModCtrl);   // over the button
+    s.comp.handleMouseWheel(10, 10, 0.5f, false, Mods::Ctrl);   // over the button
     s.comp.handleMouseWheel(60, 10, -2.f, true);
     CHECK((take(taken) == Log{"wheel 0.5 10,10", "wheel h-2 60,10"}));
     CHECK(sc->scrollY == 0);

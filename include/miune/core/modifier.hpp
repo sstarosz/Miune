@@ -109,41 +109,34 @@ struct Modifier {
         if (f) onKey_.push_back(std::move(f));
         return *this;
     }
-    // A key that calls f. With a key code (Key::Space, Key::F5, 'S'), the
-    // held Shift, Ctrl and Alt must be exactly mods. With a character
-    // ('+', '-', 's'), the key must type that character: letters match
+    // A key that calls f. With a Key (Key::Space, Key::F5, Key::S), the held
+    // Shift, Ctrl and Alt must be exactly mods. With a Char (Char{'+'}), the
+    // key must type that character with the current layout: letters match
     // either case and Shift must be as given, other characters ignore Shift.
     // A held key does not repeat a shortcut.
     //
-    //   Modifier{}.shortcut(' ', [&] { playing = !playing.get(); })
-    //             .shortcut('+', [&] { speed = speed.get() * 2; })
-    //             .shortcut('s', Key::ModCtrl, save)
-    Modifier& shortcut(int code, int mods, std::function<void()> f) {
-        return onKey([code, mods, f = std::move(f)](const KeyEvent& e) {
-            if (e.key != code || e.mods != mods) return false;
+    //   Modifier{}.shortcut(Key::Space, [&] { playing = !playing.get(); })
+    //             .shortcut(Char{'+'}, [&] { speed = speed.get() * 2; })
+    //             .shortcut(Key::S, Mods::Ctrl, save)
+    Modifier& shortcut(Key key, Mods mods, std::function<void()> f) {
+        return onKey([key, mods, f = std::move(f)](const KeyEvent& e) {
+            if (e.key != key || e.mods != mods) return false;
             if (!e.repeat && f) f();
             return true;
         });
     }
-    Modifier& shortcut(int code, std::function<void()> f) {
-        return shortcut(code, 0, std::move(f));
+    Modifier& shortcut(Key key, std::function<void()> f) {
+        return shortcut(key, Mods::None, std::move(f));
     }
-    Modifier& shortcut(char32_t ch, int mods, std::function<void()> f) {
+    Modifier& shortcut(Char ch, Mods mods, std::function<void()> f) {
         return onKey([ch, mods, f = std::move(f)](const KeyEvent& e) {
             if (!detail::matchesChar(e, ch, mods)) return false;
             if (!e.repeat && f) f();
             return true;
         });
     }
-    Modifier& shortcut(char32_t ch, std::function<void()> f) {
-        return shortcut(ch, 0, std::move(f));
-    }
-    Modifier& shortcut(char ch, int mods, std::function<void()> f) {
-        return shortcut(static_cast<char32_t>(static_cast<unsigned char>(ch)), mods,
-                        std::move(f));
-    }
-    Modifier& shortcut(char ch, std::function<void()> f) {
-        return shortcut(ch, 0, std::move(f));
+    Modifier& shortcut(Char ch, std::function<void()> f) {
+        return shortcut(ch, Mods::None, std::move(f));
     }
     Modifier& align(Align a) { align_ = a; return *this; }
     Modifier& weight(float w) { weight_ = w; return *this; }
