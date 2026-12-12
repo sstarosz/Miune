@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
 
 namespace miune { inline namespace v1 {
@@ -42,7 +43,7 @@ struct PointerEvent {
     // first one pressed when there are several).
     PointerButton button = PointerButton::None;
     int clicks = 0;   // Click: 1, 2 for a double click (after a 1), and so on
-    int mods = 0;   // held modifier keys, a bitmask of Key::Mod*
+    Mods mods;      // held modifier keys
     // Wheel: notches turned, positive = up (left when horizontal). Touchpads
     // send fractions. Shift+wheel arrives as horizontal.
     float wheel = 0.f;

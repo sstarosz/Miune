@@ -92,15 +92,16 @@ public:
 
     // ---- focus / keyboard (implemented by focusable widgets) -------------
     // The Composer routes keyboard input to the focused node; the default
-    // implementations ignore it. Key codes follow Composer::Key (Win32
-    // VK_* / ASCII values); mods is a bitmask of Key::Mod* flags; comp is
-    // the routing Composer (for text measurement). Return true from the
-    // handlers when the input was consumed (a repaint is scheduled).
+    // implementations ignore it. comp is the routing Composer (for text
+    // measurement). Return true from the handlers when the input was
+    // consumed (a repaint is scheduled).
     virtual bool isFocusable() const { return false; }
+    // True for widgets that type text (TextField, TextArea). While one is
+    // focused, keys that type a character are not offered to onKey handlers.
+    virtual bool takesText() const { return false; }
     virtual bool handleTextInput(std::string_view /*text*/) { return false; }
-    virtual bool handleKeyDown(int keyCode, int mods, Composer& comp) {
-        (void)keyCode;
-        (void)mods;
+    virtual bool handleKeyDown(const KeyEvent& e, Composer& comp) {
+        (void)e;
         (void)comp;
         return false;
     }

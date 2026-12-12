@@ -93,8 +93,8 @@ struct ChoiceNode : Node {
         const int i = optionAt(x, y);
         if (i == optionAt(pressX_, pressY_)) choose(i);
     }
-    bool handleKeyDown(int k, int, Composer&) override {
-        const int to = moved(selected(), k);
+    bool handleKeyDown(const KeyEvent& e, Composer&) override {
+        const int to = moved(selected(), e.key);
         choose(to);
         return to >= 0;
     }
@@ -103,7 +103,7 @@ protected:
     const Font& font() const { return theme.body; }
 
     // Where a key leads from option i; -1 when it is not one that moves.
-    int moved(int i, int k) const {
+    int moved(int i, Key k) const {
         const int last = count() - 1;
         switch (k) {
             case Key::Left:
@@ -355,10 +355,10 @@ struct DropdownNode : ChoiceNode {
         choose(i);
         comp.closePopup();
     }
-    bool handleKeyDown(int k, int mods, Composer& comp) override {
-        const bool enter = k == Key::Enter || k == Key::Space;
+    bool handleKeyDown(const KeyEvent& e, Composer& comp) override {
+        const bool enter = e.key == Key::Enter || e.key == Key::Space;
         if (comp.popupNode() != this) {
-            if (!enter) return ChoiceNode::handleKeyDown(k, mods, comp);
+            if (!enter) return ChoiceNode::handleKeyDown(e, comp);
             open(comp);
             return true;
         }
@@ -367,7 +367,7 @@ struct DropdownNode : ChoiceNode {
             comp.closePopup();
             return true;
         }
-        const int to = moved(current_, k);
+        const int to = moved(current_, e.key);
         if (to < 0) return false;
         current_ = to;
         reveal(to);
