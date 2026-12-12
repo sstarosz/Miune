@@ -1,0 +1,157 @@
+# Writes png_fixtures.hpp: small PNG files for png_tests.cpp.
+#
+# Each image is 13 x 7 pixels (odd, so interlace passes and packed rows are
+# partly filled) whose samples come from sampleValue(), which png_tests.cpp
+# computes too. The files cover every color type and bit depth, transparency,
+# interlacing, all five row filters, and stored, fixed and dynamic deflate
+# blocks. Run it from this directory: python make_png_fixtures.py
+import struct
+import zlib
+
+W, H = 13, 7
+
+
+def sample_value(x, y, c, depth):
+    if depth == 16:
+        return (x * 4099 + y * 9311 + c * 5303 + 777) % 65536
+    return (x * 37 + y * 91 + c * 53 + 11) % (1 << depth)
+
+
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+PALETTE_SIZE = {1: 2, 2: 3, 4: 11, 8: 200}   # fewer entries than indexes allow
+
+
+def palette(n):
+    return [((i * 29) % 256, (i * 71) % 256, (i * 113) % 256) for i in range(n)]
+
+
+def chunk(kind, data):
+    body = kind + data
+    return struct.pack('>I', len(data)) + body + struct.pack('>I', zlib.crc32(body))
+
+
+def pack_row(samples, depth):
+    if depth == 8:
+        return bytes(samples)
+    if depth == 16:
+        return b''.join(struct.pack('>H', s) for s in samples)
+    out, acc, bits = bytearray(), 0, 0
+    for s in samples:
+        acc = (acc << depth) | s
+        bits += depth
+        if bits == 8:
+            out.append(acc)
+            acc, bits = 0, 0
+    if bits:
+        out.append(acc << (8 - bits))
+    return bytes(out)
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def filter_rows(rows, bpp):
+    out, prev = bytearray(), None
+    for i, row in enumerate(rows):
+        f = i % 5
+        up = prev if prev is not None else bytes(len(row))
+        res = bytearray(len(row))
+        for k in range(len(row)):
+            left = row[k - bpp] if k >= bpp else 0
+            ul = up[k - bpp] if k >= bpp else 0
+            pred = [0, left, up[k], (left + up[k]) // 2, paeth(left, up[k], ul)][f]
+            res[k] = (row[k] - pred) & 255
+        out.append(f)
+        out += res
+        prev = row
+    return bytes(out)
+
+
+def sample_of(x, y, c, ct, depth):
+    if ct == 3:
+        return sample_value(x, y, 0, depth) % PALETTE_SIZE[depth]
+    return sample_value(x, y, c, depth)
+
+
+ADAM7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+
+
+def raw_data(ct, depth, interlace, w, h):
+    ch = CHANNELS[ct]
+    bpp = max(1, ch * depth // 8)
+    passes = ADAM7 if interlace else [(0, 0, 1, 1)]
+    out = b''
+    for x0, y0, dx, dy in passes:
+        xs = list(range(x0, w, dx))
+        ys = list(range(y0, h, dy))
+        if not xs or not ys:
+            continue
+        rows = [pack_row([sample_of(x, y, c, ct, depth) for x in xs for c in range(ch)], depth) for y in ys]
+        out += filter_rows(rows, bpp)
+    return out
+
+
+def png(ct, depth, interlace=0, trns=False, level=9, split=False, w=W, h=H):
+    out = b'\x89PNG\r\n\x1a\n'
+    out += chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, depth, ct, 0, 0, interlace))
+    out += chunk(b'tEXt', b'Comment\x00an ancillary chunk to skip')
+    if ct == 3:
+        n = PALETTE_SIZE[depth]
+        out += chunk(b'PLTE', b''.join(bytes(c) for c in palette(n)))
+        if trns:
+            out += chunk(b'tRNS', bytes((i * 50) % 256 for i in range(min(n, 5))))
+    elif trns and ct == 0:
+        out += chunk(b'tRNS', struct.pack('>H', sample_value(0, 0, 0, depth)))
+    elif trns and ct == 2:
+        out += chunk(b'tRNS', struct.pack('>HHH', *[sample_value(0, 0, c, depth) for c in range(3)]))
+    z = zlib.compress(raw_data(ct, depth, interlace, w, h), level)
+    if split:
+        for i in range(0, len(z), 7):
+            out += chunk(b'IDAT', z[i:i + 7])
+    else:
+        out += chunk(b'IDAT', z)
+    return out + chunk(b'IEND', b'')
+
+
+cases = []
+for ct, depths in [(0, [1, 2, 4, 8, 16]), (2, [8, 16]), (3, [1, 2, 4, 8]), (4, [8, 16]), (6, [8, 16])]:
+    for d in depths:
+        for il in (0, 1):
+            cases.append((f'ct{ct}_d{d}_i{il}', ct, d, il, False, 9, False, W, H))
+        if ct in (0, 2, 3):
+            cases.append((f'ct{ct}_d{d}_trns', ct, d, 0, True, 9, False, W, H))
+cases += [
+    ('stored', 6, 8, 0, False, 0, False, W, H),
+    ('stored_palette', 3, 8, 0, False, 0, False, W, H),
+    ('fixed', 2, 8, 1, False, 1, False, W, H),
+    ('split_idat', 6, 16, 1, True, 9, True, W, H),
+    ('one_pixel_interlaced', 6, 8, 1, False, 9, False, 1, 1),
+    ('one_row', 0, 1, 1, False, 9, False, 9, 1),
+    ('one_column', 3, 2, 1, True, 9, False, 1, 9),
+    ('large_rgba', 6, 8, 1, False, 9, False, 61, 47),
+    ('large_rgb16_trns', 2, 16, 0, True, 9, False, 40, 30),
+    ('large_gray4', 0, 4, 0, False, 9, False, 77, 33),
+]
+
+
+def write():
+    with open('png_fixtures.hpp', 'w', newline='\n') as f:
+        f.write('// Generated by make_png_fixtures.py; do not edit.\n#pragma once\n\n#include <cstdint>\n#include <vector>\n\n')
+        f.write('struct PngFixture {\n    const char* name;\n    int colorType, depth, interlace;\n    bool trns;\n'
+                '    int w, h;\n    std::vector<std::uint8_t> bytes;\n};\n\n')
+        f.write('inline const std::vector<PngFixture>& pngFixtures() {\n    static const std::vector<PngFixture> all = {\n')
+        for name, ct, d, il, trns, level, split, w, h in cases:
+            data = png(ct, d, il, trns, level, split, w, h)
+            hexes = ','.join(str(b) for b in data)
+            f.write(f'        {{"{name}", {ct}, {d}, {il}, {"true" if trns else "false"}, {w}, {h}, {{{hexes}}}}},\n')
+        f.write('    };\n    return all;\n}\n')
+
+
+if __name__ == '__main__':
+    write()
+    print(len(cases), 'fixtures')

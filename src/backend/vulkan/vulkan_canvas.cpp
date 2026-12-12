@@ -88,6 +88,11 @@ constexpr int kGlyphPageSize = 256;
 constexpr int kMaxImagePages = 16;      // RGBA pages for drawImage
 constexpr int kImagePageSize = 256;
 constexpr float kImagePageBase = 256.f; // page ids >= this = the image array
+// Images larger than a page get a texture of their own. Up to this many at
+// once, and while they take less GPU memory than the budget (an image that
+// is drawn always gets one; older ones make room).
+constexpr std::uint32_t kMaxBigImages = 256;
+constexpr VkDeviceSize kBigImageBudget = 512u * 1024 * 1024;
 constexpr VkDeviceSize kVertexBufferSize = 4u * 1024 * 1024;   // ~65k vertices; grows
 constexpr int kFramesInFlight = 2;
 constexpr VkSampleCountFlagBits kSamples = VK_SAMPLE_COUNT_4_BIT;   // every GPU has 4
@@ -129,6 +134,7 @@ struct Batch {
     std::uint32_t vertexCount = 0;   // of a mesh: its indices
     VkRect2D scissor{};
     VkPipeline pipeline = VK_NULL_HANDLE;   // unless it is the one for shapes
+    VkDescriptorSet set = VK_NULL_HANDLE;   // unless it is the shared one
     VkBuffer meshBuf = VK_NULL_HANDLE;   // set for a mesh
     VkDeviceSize meshVertices = 0;       // offsets into meshBuf
     VkDeviceSize meshIndices = 0;
@@ -158,6 +164,21 @@ struct Upload {
     VkBuffer dst = VK_NULL_HANDLE;
     VkDeviceSize offset = 0;
     std::uint64_t submit = 0;   // that copies it
+};
+
+// An image too large for the image pages: a texture of its own, with a
+// descriptor set that has it in place of the pages (as layer 0).
+struct BigImage {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory mem = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    VkDeviceSize bytes = 0;
+    std::uint32_t w = 0, h = 0;               // of the texture
+    std::weak_ptr<const void> lifetime;        // of the Bitmap's pixels
+    std::uint64_t lastUsed = 0;                // submit
+    Upload upload;                             // its pixels, until copied
+    bool uploaded = false;
 };
 
 // A unit of draw state for the current frame.
@@ -286,6 +307,12 @@ struct VulkanCanvas::Impl {
     int imagePagesUsed = 0;
     bool imagesNeedsUpload = false;
 
+    // images too large for the pages, by contentId
+    std::unordered_map<std::uint64_t, BigImage> bigImages;
+    VkDescriptorPool bigImagePool = VK_NULL_HANDLE;
+    VkDeviceSize bigImageBytes = 0;
+    std::uint32_t maxTextureSide = 4096;   // the device's limit
+
     // command pool + frame resources
     VkCommandPool commandPool = VK_NULL_HANDLE;
     std::array<FrameResources, kFramesInFlight> frames{};
@@ -362,7 +389,11 @@ struct VulkanCanvas::Impl {
     void freeUnusedMeshes();
     void freeUpload(const Upload& u);
     void destroySampleImage();
-    const ImageSlot* imageSlot(const Image& img);
+    const ImageSlot* imageSlot(const Bitmap& img);
+    BigImage* bigImage(const Bitmap& img);
+    void freeBigImage(BigImage& b);
+    bool evictBigImage();
+    void freeUnusedBigImages();
 
     // ---- text ----
     const Glyph* glyphFor(std::uint64_t key);
@@ -506,6 +537,14 @@ void VulkanCanvas::Impl::destroyAll() {
     }
     for (const Upload& u : uploads) freeUpload(u);
     for (const Upload& u : oldUploads) freeUpload(u);
+    for (auto& [id, b] : bigImages) {
+        b.set = VK_NULL_HANDLE;   // the pool goes as a whole
+        freeBigImage(b);
+    }
+    bigImages.clear();
+    bigImageBytes = 0;
+    if (bigImagePool) vkDestroyDescriptorPool(device, bigImagePool, nullptr);
+    bigImagePool = VK_NULL_HANDLE;
     destroySampleImage();
     if (pipelineLayout) vkDestroyPipelineLayout(device, pipelineLayout, nullptr);
     if (setLayout) vkDestroyDescriptorSetLayout(device, setLayout, nullptr);
@@ -617,6 +656,11 @@ bool VulkanCanvas::Impl::pickDevice() {
             gpu = d;
             break;
         }
+    }
+    {
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(gpu, &props);
+        maxTextureSide = std::max<std::uint32_t>(props.limits.maxImageDimension2D, 1);
     }
 
     std::uint32_t qfCount = 0;
@@ -1067,6 +1111,13 @@ bool VulkanCanvas::Impl::createPipeline() {
     da.pSetLayouts = &setLayout;
     VK_CHECK(vkAllocateDescriptorSets(device, &da, &descriptorSet),
              "descriptor set");
+    // One set for each image with a texture of its own.
+    ps[0].descriptorCount = kMaxBigImages;
+    ps[1].descriptorCount = kMaxBigImages;
+    dp.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+    dp.maxSets = kMaxBigImages;
+    VK_CHECK(vkCreateDescriptorPool(device, &dp, nullptr, &bigImagePool),
+             "image descriptor pool");
 
     VkSamplerCreateInfo sc{};
     sc.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -1228,6 +1279,7 @@ void VulkanCanvas::beginFrame() {
     impl_->clipStack.clear();
     impl_->emptyClipLevels = 0;
     impl_->freeUnusedMeshes();
+    impl_->freeUnusedBigImages();
     if (impl_->imageArrayFull) {
         impl_->imageArrayFull = false;
         impl_->imageSlots.clear();
@@ -1322,6 +1374,35 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
                              VK_PIPELINE_STAGE_VERTEX_INPUT_BIT, 0, 1, &b, 0, nullptr, 0,
                              nullptr);
+    }
+
+    // Images with textures of their own: whole, then ready for the shader.
+    for (auto& [id, b] : bigImages) {
+        if (b.uploaded || !b.upload.staging) continue;
+        VkImageMemoryBarrier ib{};
+        ib.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        ib.srcAccessMask = 0;
+        ib.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        ib.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        ib.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        ib.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ib.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        ib.image = b.image;
+        ib.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &ib);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {b.w, b.h, 1};
+        vkCmdCopyBufferToImage(fr.cmd, b.upload.staging, b.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        ib.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        ib.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        ib.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr,
+                             1, &ib);
     }
 
     // Upload new glyph atlas + image pages (inline, before the render pass).
@@ -1437,8 +1518,14 @@ int VulkanCanvas::Impl::recordAndSubmit() {
                             pipelineLayout, 0, 1, &descriptorSet, 0, nullptr);
     const VkDeviceSize zero = 0;
     VkPipeline bound = VK_NULL_HANDLE;
+    VkDescriptorSet boundSet = descriptorSet;
     for (const Batch& b : batches) {
         if (b.vertexCount == 0) continue;
+        if (const VkDescriptorSet set = b.set ? b.set : descriptorSet; set != boundSet) {
+            vkCmdBindDescriptorSets(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    pipelineLayout, 0, 1, &set, 0, nullptr);
+            boundSet = set;
+        }
         const VkPipeline needed = b.pipeline ? b.pipeline : pipeline;
         if (bound != needed) {
             vkCmdBindPipeline(fr.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, needed);
@@ -1529,6 +1616,13 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         oldUploads.push_back(u);
     }
     uploads.clear();
+    for (auto& [id, b] : bigImages) {
+        if (b.uploaded || !b.upload.staging) continue;
+        b.upload.submit = submits;
+        oldUploads.push_back(b.upload);
+        b.upload = {};
+        b.uploaded = true;
+    }
 
     VkPresentInfoKHR pi{};
     pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1663,9 +1757,33 @@ void VulkanCanvas::strokeRoundedRect(const RectF& r, float radius, float strokeW
     impl_->addQuad(q, c);
 }
 
-void VulkanCanvas::drawImage(const Image& img, const RectF& dest,
+void VulkanCanvas::drawImage(const Bitmap& img, const RectF& dest,
                              float rotationDegrees, float pivotX, float pivotY) {
     if (!impl_ || !impl_->frameActive || img.empty()) return;
+    if (img.width() > kImagePageSize - 2 || img.height() > kImagePageSize - 2) {
+        // Too large for a page: drawn with its own texture, in a batch of its
+        // own.
+        BigImage* big = impl_->bigImage(img);
+        if (!big || impl_->emptyClipLevels > 0) return;
+        Quad q;
+        q.rect = dest;
+        q.toCanvas = transform();
+        if (rotationDegrees != 0.f) {
+            q.toCanvas = q.toCanvas *
+                         Affine2D::rotate(rotationDegrees, {dest.x + dest.w * pivotX,
+                                                            dest.y + dest.h * pivotY});
+        }
+        q.flags = kShapeFlagTextured;
+        q.page = kImagePageBase;
+        Batch b{static_cast<std::uint32_t>(impl_->vertices.size()), 0,
+                impl_->scissorFor(impl_->currentClip)};
+        b.set = big->set;
+        impl_->batches.push_back(b);
+        impl_->addQuad(q, Color{255, 255, 255, 255});
+        impl_->batches.push_back({static_cast<std::uint32_t>(impl_->vertices.size()), 0,
+                                  impl_->scissorFor(impl_->currentClip)});
+        return;
+    }
     const Impl::ImageSlot* slot = impl_->imageSlot(img);
     if (!slot) return;
     Quad q;
@@ -2214,7 +2332,7 @@ bool VulkanCanvas::Impl::packGlyph(const detail::GlyphBitmap& bmp, Glyph& g) {
 
 // Packs an image into the RGBA page array (lazily, on first draw) and
 // returns its slot; the page is uploaded at the next frame's submit.
-const VulkanCanvas::Impl::ImageSlot* VulkanCanvas::Impl::imageSlot(const Image& img) {
+const VulkanCanvas::Impl::ImageSlot* VulkanCanvas::Impl::imageSlot(const Bitmap& img) {
     auto it = imageSlots.find(img.contentId());
     if (it != imageSlots.end()) return &it->second;
     const int iw = img.width(), ih = img.height();
@@ -2271,6 +2389,164 @@ const VulkanCanvas::Impl::ImageSlot* VulkanCanvas::Impl::imageSlot(const Image& 
     slot.u1 = static_cast<float>(px + iw) / kImagePageSize;
     slot.v1 = static_cast<float>(py + ih) / kImagePageSize;
     return &(imageSlots[img.contentId()] = slot);
+}
+
+// The texture of an image too large for the pages, made and filled (with the
+// next submit) when it is first drawn. An image larger than the device allows
+// is shrunk by a whole factor, each texel the average of its block.
+BigImage* VulkanCanvas::Impl::bigImage(const Bitmap& img) {
+    if (auto it = bigImages.find(img.contentId()); it != bigImages.end()) {
+        it->second.lastUsed = submits;
+        return &it->second;
+    }
+    const std::uint32_t iw = static_cast<std::uint32_t>(img.width());
+    const std::uint32_t ih = static_cast<std::uint32_t>(img.height());
+    const std::uint32_t k = (std::max(iw, ih) + maxTextureSide - 1) / maxTextureSide;
+    BigImage b;
+    b.w = std::max<std::uint32_t>(1, iw / k);
+    b.h = std::max<std::uint32_t>(1, ih / k);
+    b.bytes = VkDeviceSize{b.w} * b.h * 4;
+    while ((bigImageBytes + b.bytes > kBigImageBudget || bigImages.size() >= kMaxBigImages) &&
+           evictBigImage()) {
+    }
+
+    // Its pixels, on their way.
+    b.upload.size = b.bytes;
+    if (!createBuffer(b.bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                      b.upload.staging, b.upload.mem))
+        return nullptr;
+    void* to = nullptr;
+    if (vkMapMemory(device, b.upload.mem, 0, b.bytes, 0, &to) != VK_SUCCESS) {
+        freeUpload(b.upload);
+        return nullptr;
+    }
+    const std::uint8_t* src = img.rgba().data();
+    if (k == 1) {
+        std::memcpy(to, src, static_cast<std::size_t>(b.bytes));
+    } else {
+        auto* dst = static_cast<std::uint8_t*>(to);
+        for (std::uint32_t y = 0; y < b.h; ++y) {
+            for (std::uint32_t x = 0; x < b.w; ++x) {
+                std::uint32_t sum[4] = {};
+                for (std::uint32_t dy = 0; dy < k; ++dy) {
+                    const std::uint8_t* row =
+                        src + (std::size_t{y * k + dy} * iw + std::size_t{x} * k) * 4;
+                    for (std::uint32_t dx = 0; dx < k * 4; ++dx) sum[dx % 4] += row[dx];
+                }
+                for (int c = 0; c < 4; ++c)
+                    *dst++ = static_cast<std::uint8_t>(sum[c] / (k * k));
+            }
+        }
+    }
+    vkUnmapMemory(device, b.upload.mem);
+
+    // The texture: one layer, seen as an array like the pages it stands for.
+    VkImageCreateInfo ii{};
+    ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    ii.imageType = VK_IMAGE_TYPE_2D;
+    ii.format = VK_FORMAT_R8G8B8A8_UNORM;
+    ii.extent = {b.w, b.h, 1};
+    ii.mipLevels = 1;
+    ii.arrayLayers = 1;
+    ii.samples = VK_SAMPLE_COUNT_1_BIT;
+    ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+    ii.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    bool ok = vkCreateImage(device, &ii, nullptr, &b.image) == VK_SUCCESS;
+    if (ok) {
+        VkMemoryRequirements req{};
+        vkGetImageMemoryRequirements(device, b.image, &req);
+        VkMemoryAllocateInfo ai{};
+        ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex =
+            findMemoryType(gpu, req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        ok = vkAllocateMemory(device, &ai, nullptr, &b.mem) == VK_SUCCESS &&
+             vkBindImageMemory(device, b.image, b.mem, 0) == VK_SUCCESS;
+    }
+    if (ok) {
+        VkImageViewCreateInfo vi{};
+        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        vi.image = b.image;
+        vi.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+        vi.format = VK_FORMAT_R8G8B8A8_UNORM;
+        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        ok = vkCreateImageView(device, &vi, nullptr, &b.view) == VK_SUCCESS;
+    }
+    if (ok) {
+        VkDescriptorSetAllocateInfo da{};
+        da.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        da.descriptorPool = bigImagePool;
+        da.descriptorSetCount = 1;
+        da.pSetLayouts = &setLayout;
+        ok = vkAllocateDescriptorSets(device, &da, &b.set) == VK_SUCCESS;
+    }
+    if (!ok) {
+        freeUpload(b.upload);
+        b.upload = {};
+        freeBigImage(b);
+        std::fprintf(stderr, "[vulkan] no texture for a %ux%u image\n", iw, ih);
+        return nullptr;
+    }
+    VkDescriptorImageInfo di[2]{};
+    di[0].sampler = sampler;
+    di[0].imageView = atlasView;
+    di[0].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    di[1].sampler = sampler;
+    di[1].imageView = b.view;
+    di[1].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    VkWriteDescriptorSet wd[2]{};
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        wd[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        wd[i].dstSet = b.set;
+        wd[i].dstBinding = i;
+        wd[i].descriptorCount = 1;
+        wd[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        wd[i].pImageInfo = &di[i];
+    }
+    vkUpdateDescriptorSets(device, 2, wd, 0, nullptr);
+
+    b.lifetime = img.lifetime();
+    b.lastUsed = submits;
+    bigImageBytes += b.bytes;
+    return &bigImages.emplace(img.contentId(), std::move(b)).first->second;
+}
+
+void VulkanCanvas::Impl::freeBigImage(BigImage& b) {
+    if (b.set) vkFreeDescriptorSets(device, bigImagePool, 1, &b.set);
+    if (b.view) vkDestroyImageView(device, b.view, nullptr);
+    if (b.image) vkDestroyImage(device, b.image, nullptr);
+    if (b.mem) vkFreeMemory(device, b.mem, nullptr);
+    if (b.upload.staging) freeUpload(b.upload);
+    b = {};
+}
+
+// Frees the texture that has gone undrawn the longest, unless a frame on the
+// GPU may still use it. False if there is none.
+bool VulkanCanvas::Impl::evictBigImage() {
+    auto oldest = bigImages.end();
+    for (auto it = bigImages.begin(); it != bigImages.end(); ++it) {
+        if (it->second.lastUsed + kFramesInFlight > submits) continue;
+        if (oldest == bigImages.end() || it->second.lastUsed < oldest->second.lastUsed)
+            oldest = it;
+    }
+    if (oldest == bigImages.end()) return false;
+    bigImageBytes -= oldest->second.bytes;
+    freeBigImage(oldest->second);
+    bigImages.erase(oldest);
+    return true;
+}
+
+// Frees the textures of images the app no longer has.
+void VulkanCanvas::Impl::freeUnusedBigImages() {
+    std::erase_if(bigImages, [this](auto& e) {
+        BigImage& b = e.second;
+        if (!b.lifetime.expired() || b.lastUsed + kFramesInFlight > submits) return false;
+        bigImageBytes -= b.bytes;
+        freeBigImage(b);
+        return true;
+    });
 }
 
 // Read back the composition target for tests/verification (RGBA, physical px).

@@ -20,7 +20,7 @@ class Node;
 enum class NodeKind : uint8_t {
     Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
     ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
-    SegmentedButtons, RadioGroup
+    SegmentedButtons, RadioGroup, Image
 };
 
 // A slot entry inside a group's child list: either a node or a nested group.

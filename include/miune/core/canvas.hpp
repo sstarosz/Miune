@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,35 +27,53 @@ struct Font {
     bool operator==(const Font&) const = default;
 };
 
-// A loaded bitmap image (raw RGBA pixels). Owned by the caller; backends
-// upload it lazily on first use. Small enough to copy around.
-class Image {
+// A bitmap image: width x height pixels, 4 bytes each, RGBA with straight
+// (not premultiplied) alpha, rows top to bottom. Copies share the pixels, so
+// a Bitmap is cheap to pass around and to keep in a composable; an edit
+// through rgba() copies them first if they are shared. Backends upload a
+// bitmap lazily when it is first drawn. Load one from a PNG with loadPng
+// (png.hpp).
+class Bitmap {
 public:
-    Image() = default;
-    Image(int w, int h, std::vector<std::uint8_t> rgba)
-        : w_(w), h_(h), rgba_(std::move(rgba)), contentId_(nextContentId()) {}
+    Bitmap() = default;
+    Bitmap(int w, int h, std::vector<std::uint8_t> rgba)
+        : w_(w), h_(h),
+          rgba_(std::make_shared<std::vector<std::uint8_t>>(std::move(rgba))),
+          contentId_(nextContentId()) {}
     int width() const { return w_; }
     int height() const { return h_; }
-    const std::vector<std::uint8_t>& rgba() const { return rgba_; }
+    const std::vector<std::uint8_t>& rgba() const {
+        static const std::vector<std::uint8_t> none;
+        return rgba_ ? *rgba_ : none;
+    }
     // Mutable access counts as a content change (see contentId): take the
-    // reference anew for each edit, and read through a const Image.
+    // reference anew for each edit, and read through a const Bitmap. Other
+    // copies keep the old pixels.
     std::vector<std::uint8_t>& rgba() {
+        if (!rgba_) {
+            rgba_ = std::make_shared<std::vector<std::uint8_t>>();
+        } else if (rgba_.use_count() > 1) {
+            rgba_ = std::make_shared<std::vector<std::uint8_t>>(*rgba_);
+        }
         contentId_ = nextContentId();
-        return rgba_;
+        return *rgba_;
     }
     // Identifies the pixels, not the object: copies share it and an edit
     // changes it. Backends key their GPU copies by it.
     std::uint64_t contentId() const { return contentId_; }
-    bool empty() const { return w_ <= 0 || h_ <= 0 || rgba_.empty(); }
+    // Expires when no Bitmap holds these pixels any more: a backend can drop
+    // its GPU copy then.
+    std::weak_ptr<const void> lifetime() const { return rgba_; }
+    bool empty() const { return w_ <= 0 || h_ <= 0 || !rgba_ || rgba_->empty(); }
 
 private:
     int w_ = 0;
     int h_ = 0;
-    std::vector<std::uint8_t> rgba_;
+    std::shared_ptr<std::vector<std::uint8_t>> rgba_;
     std::uint64_t contentId_ = 0;
 
     static std::uint64_t nextContentId() {
-        static std::atomic<std::uint64_t> next{0};   // images may load on threads
+        static std::atomic<std::uint64_t> next{0};   // bitmaps may load on threads
         return ++next;
     }
 };
@@ -131,7 +150,7 @@ public:
     // Draw a bitmap scaled/rotated into the destination rect. rotation is in
     // degrees around the pivot (pivotX/pivotY are fractions of dest: 0.5 =
     // center). Default no-ops so test canvases don't have to implement them.
-    virtual void drawImage(const Image& img, const Rect& dest,
+    virtual void drawImage(const Bitmap& img, const Rect& dest,
                            float rotationDegrees = 0.f, float pivotX = 0.5f,
                            float pivotY = 0.5f) {
         (void)img;
@@ -140,7 +159,7 @@ public:
         (void)pivotX;
         (void)pivotY;
     }
-    virtual void drawImage(const Image& img, const RectF& dest,
+    virtual void drawImage(const Bitmap& img, const RectF& dest,
                            float rotationDegrees = 0.f, float pivotX = 0.5f,
                            float pivotY = 0.5f) {
         drawImage(img, dest.rounded(), rotationDegrees, pivotX, pivotY);

@@ -170,7 +170,8 @@ references in handlers or sections, they run after the function has returned.
 | `Stroke(width, join, cap, pathEffect = dashPathEffect(floatArrayOf(8f, 4f), phase))` | `StrokeStyle{.width = w, .dash = {8, 4}, .join = .., .cap = .., .dashOffset = phase}` |
 | — (third-party chart libraries) | `LinePlot({series}, m, {.window = 60})` — axes, legend, autoscale, rolling window |
 | `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
-| `Card {}` / `Icon()` / `Image()` | — (roadmap) |
+| `Image(painterResource(..), contentScale = ContentScale.Crop)` | `Image(loadPng("a.png"), m, ContentScale::Crop)` |
+| `Card {}` / `Icon()` | — (roadmap) |
 
 ---
 
@@ -211,5 +212,5 @@ Both implement the same two-pass model:
 - `derivedStateOf`, `snapshotFlow`, `Animatable` / `animate*AsState`-style animation APIs
 - `CompositionLocal`, `rememberSaveable`, ViewModel-style state
 - Intrinsic measurement, `BoxWithConstraints`, `ConstraintLayout`
-- Image widget, gradients
+- Gradients, image formats other than PNG
 - D3D11/DXGI swap-chain backend

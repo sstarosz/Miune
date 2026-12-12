@@ -165,7 +165,7 @@ void D2DCanvas::drawText(std::string_view text, const Font& font, Color c, Point
 
 // ---- extended primitives ---------------------------------------------------
 
-void D2DCanvas::drawImage(const Image& img, const RectF& dest,
+void D2DCanvas::drawImage(const Bitmap& img, const RectF& dest,
                           float rotationDegrees, float pivotX, float pivotY) {
     if (!rt_ || img.empty()) return;
     ID2D1Bitmap* bmp = nullptr;

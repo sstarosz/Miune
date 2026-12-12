@@ -335,7 +335,7 @@ void degenerateTransforms() {
         report(false, "a Direct2D canvas on a hidden window");
         return;
     }
-    const Image img(1, 1, {255, 0, 0, 255});
+    const Bitmap img(1, 1, {255, 0, 0, 255});
     const Mesh mesh = Mesh::polygon({{0, 0}, {10, 0}, {0, 10}});
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
