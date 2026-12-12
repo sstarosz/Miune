@@ -23,41 +23,6 @@ enum class NodeKind : uint8_t {
     SegmentedButtons, RadioGroup
 };
 
-// A slot entry inside a group's child list: either a node or a nested group.
-// Nodes are owned by the entry (unique_ptr); groups are owned by the Composer
-// registry and referenced by raw pointer.
-struct SlotEntry {
-    enum class Kind : uint8_t { Node, Group } kind = Kind::Node;
-    std::unique_ptr<Node> node;  // valid when kind == Node
-    Group* group = nullptr;      // valid when kind == Group
-
-    SlotEntry() = default;
-    SlotEntry(SlotEntry&&) = default;
-    SlotEntry& operator=(SlotEntry&&) = default;
-    SlotEntry(const SlotEntry&) = delete;
-    SlotEntry& operator=(const SlotEntry&) = delete;
-
-    static SlotEntry makeNode(std::unique_ptr<Node> n) {
-        SlotEntry e;
-        e.kind = Kind::Node;
-        e.node = std::move(n);
-        return e;
-    }
-    static SlotEntry makeGroup(Group* g) {
-        SlotEntry e;
-        e.kind = Kind::Group;
-        e.group = g;
-        return e;
-    }
-};
-
-inline Node* entryNode(SlotEntry& e) {
-    return e.kind == SlotEntry::Kind::Node ? e.node.get() : nullptr;
-}
-inline const Node* entryNode(const SlotEntry& e) {
-    return e.kind == SlotEntry::Kind::Node ? e.node.get() : nullptr;
-}
-
 // Base class for every widget instance.
 class Node {
 public:
@@ -215,6 +180,44 @@ public:
     bool pressed = false;
     bool focused = false;   // the Composer's focused node (text fields)
 };
+
+// A slot entry inside a group's child list: either a node or a nested group.
+// Nodes are owned by the entry (unique_ptr); groups are owned by the Composer
+// registry and referenced by raw pointer.
+//
+// Defined after Node: in C++23 std::unique_ptr is constexpr, and the members
+// here need the complete type.
+struct SlotEntry {
+    enum class Kind : uint8_t { Node, Group } kind = Kind::Node;
+    std::unique_ptr<Node> node;  // valid when kind == Node
+    Group* group = nullptr;      // valid when kind == Group
+
+    SlotEntry() = default;
+    SlotEntry(SlotEntry&&) = default;
+    SlotEntry& operator=(SlotEntry&&) = default;
+    SlotEntry(const SlotEntry&) = delete;
+    SlotEntry& operator=(const SlotEntry&) = delete;
+
+    static SlotEntry makeNode(std::unique_ptr<Node> n) {
+        SlotEntry e;
+        e.kind = Kind::Node;
+        e.node = std::move(n);
+        return e;
+    }
+    static SlotEntry makeGroup(Group* g) {
+        SlotEntry e;
+        e.kind = Kind::Group;
+        e.group = g;
+        return e;
+    }
+};
+
+inline Node* entryNode(SlotEntry& e) {
+    return e.kind == SlotEntry::Kind::Node ? e.node.get() : nullptr;
+}
+inline const Node* entryNode(const SlotEntry& e) {
+    return e.kind == SlotEntry::Kind::Node ? e.node.get() : nullptr;
+}
 
 } // namespace v1
 } // namespace miune

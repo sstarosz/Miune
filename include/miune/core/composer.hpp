@@ -126,7 +126,7 @@ public:
                              // grows only with structural churn, never per pass
     };
 
-    explicit Composer(RootFn root) : rootFn_(std::move(root)) {}
+    explicit Composer(RootFn root);
 
     Composer(const Composer&) = delete;
     Composer& operator=(const Composer&) = delete;
@@ -954,6 +954,10 @@ inline void Composer::deactivateGroup(Group& g) {
     // window shifts; without recycling them the registry grows unboundedly.
     freeGroupSlots_.push_back(static_cast<size_t>(g.id));
 }
+
+// The constructor and destructor live here, where ComposeScope is complete:
+// both destroy scope_, and in C++23 std::unique_ptr is constexpr and needs that.
+inline Composer::Composer(RootFn root) : rootFn_(std::move(root)) {}
 
 inline Composer::~Composer() {
     if (detail::tlsCurrentComposer == this) detail::tlsCurrentComposer = nullptr;
