@@ -33,6 +33,7 @@
 #include <string>
 #include <vector>
 
+#include "miune/core/choice.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/effect.hpp"
 #include "miune/core/element.hpp"
@@ -130,6 +131,7 @@ struct Section {
     State<std::vector<Item>> items;        // order shuffled by the fuzzer
     State<std::string> text;               // typed into the TextField
     State<std::string> notes;              // typed into the TextArea
+    State<int> choice;                     // shared by the choice widgets
 };
 using SectionPtr = std::shared_ptr<Section>;
 
@@ -189,6 +191,11 @@ Element SectionCard(SectionPtr s, int idx) {
         TextField(s->text, Modifier{}.fillMaxWidth()),
         TextArea(s->notes, Modifier{}.fillMaxWidth().height(48)),
         Slider(s->volume, Modifier{}.fillMaxWidth()),
+        Row(SegmentedButtons(s->choice, {"a", "b", "c"}),
+            // Its options change, and one goes away, while the list is open.
+            Dropdown(s->choice, std::vector<std::string>(s->extra ? 20 : 2, "option")),
+            Box(Modifier{}.key("pick-" + std::to_string(idx)),
+                If(s->extra, Dropdown(s->choice, {"x", "y", "z"})))),
         Box(
             Modifier{}.key("bar-" + std::to_string(idx)).fillMaxWidth().height(6)
                       .background(Colors::trackOff).cornerRadius(3),
@@ -339,7 +346,17 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
             }
         } else if (act < 72) {
             // Random hover churn (hit-testing, hover state).
-            comp.handleMouseMove(rng.range(0, 900), rng.range(0, 700));
+            const int x = rng.range(0, 900), y = rng.range(0, 700);
+            comp.handleMouseMove(x, y);
+            // With a list open: somewhere into it, or beside it.
+            if (Node* p = comp.popupNode()) {
+                const int px = p->bounds.x + rng.range(-5, 60);
+                const int py = p->bounds.y + rng.range(-100, 130);
+                comp.handleMouseDown(px, py);
+                if (rng.chance(50)) comp.handleMouseMove(px, y);
+                if (rng.chance(50)) comp.update();
+                comp.handleMouseUp(px, py);
+            }
         } else if (act < 82) {
             dark = !dark;   // theme flip — recomposes themed sections
         } else if (act < 92 && comp.rootNode()) {

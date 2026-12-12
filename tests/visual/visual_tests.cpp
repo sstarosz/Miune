@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "miune/core/canvas.hpp"
+#include "miune/core/choice.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/element.hpp"
@@ -774,6 +775,38 @@ static void test_line_plot_golden() {
     std::printf("ok: line plot golden\n");
 }
 
+// ---------------------------------------------------------------------------
+// Choice widgets: one of each, and the open list of a dropdown over what comes
+// below it and past the edge of its scroll container.
+// ---------------------------------------------------------------------------
+static void test_choice_golden() {
+    RasterCanvas cv;
+    cv.resize(260, 220);
+    State<int> a = mutableStateOf(1), b = mutableStateOf(2);
+    Composer comp(elementRoot([a, b]() -> Element {
+        return Column(
+            Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background).padding(10),
+            SegmentedButtons(a, {"1x", "10x", "100x"}),
+            Spacer(Modifier{}.size(0, 10)),
+            ScrollColumn(Modifier{}.fillMaxWidth().height(40),
+                         Dropdown(b, {"Tug", "Ferry", "Tanker", "Trawler"})),
+            RadioGroup(a, {"Calm", "Windy", "Stormy"}));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(260, 220);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("choice", cv));
+    comp.handleMouseDown(20, 60);
+    comp.handleMouseUp(20, 60);
+    comp.handleKeyDown(Key::Up);
+    comp.update();
+    render(comp, cv);
+    CHECK(comp.popupNode() != nullptr);
+    CHECK(EXPECT_GOLDEN("choice_open", cv));
+    std::printf("ok: choice goldens (closed/open)\n");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
@@ -794,6 +827,7 @@ int main(int argc, char** argv) {
     test_transform_golden();
     test_polygon_golden();
     test_stroke_golden();
+    test_choice_golden();
     test_line_plot_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,

@@ -19,7 +19,8 @@ class Node;
 
 enum class NodeKind : uint8_t {
     Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
-    ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea
+    ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
+    SegmentedButtons, RadioGroup
 };
 
 // A slot entry inside a group's child list: either a node or a nested group.
@@ -117,6 +118,37 @@ public:
         (void)x;
         (void)y;
     }
+
+    // The pointer is at (x, y), over the node or its popup. Return true when
+    // the node looks different now (a repaint is scheduled). May be called
+    // again for the same point.
+    virtual bool onHover(Composer& comp, int x, int y) {
+        (void)comp;
+        (void)x;
+        (void)y;
+        return false;
+    }
+    // The left button was pressed on the node (see onFocus) and has come up
+    // again at (x, y), still over the node or its popup.
+    virtual void onClick(Composer& comp, int x, int y) {
+        (void)comp;
+        (void)x;
+        (void)y;
+    }
+
+    // ---- popup ------------------------------------------------------------
+    // What the node shows on top of everything else between
+    // Composer::openPopup(*this) and closePopup(): the list of a dropdown.
+    // It gets the same onFocus / onDrag / onHover / onClick / onScroll calls as
+    // the node itself.
+    //
+    // Where it goes in a window of this size, called after every layout. An
+    // empty rect closes it.
+    virtual Rect popupBounds(Size window) {
+        (void)window;
+        return {};
+    }
+    virtual void drawPopup(Canvas& cv) { (void)cv; }
 
     // ---- scroll containers ------------------------------------------------
     // A scroll container pushes a viewport clip around its content group's

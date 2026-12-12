@@ -59,17 +59,29 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
     }
 }
 
-static Element Plot(SharedState<Signal> signal) {
-    const Signal s = signal;
+static const double kWindows[] = {1.0, 2.0, Signal::kShown};   // seconds
+
+static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> window) {
+    Signal s = signal;
+    if (lines == 1) s.average = {};
+    if (lines == 2) s.samples = {};
     return LinePlot({s.samples, s.average},
                     Modifier{}.fillMaxWidth().weight(1.f).background(currentTheme().surface)
                         .border(currentTheme().border).cornerRadius(8).padding(12),
-                    {.window = Signal::kShown});
+                    {.window = kWindows[window]});
 }
 
 static Element Count(SharedState<Signal> signal) {
     return Text(std::to_string(signal.get().taken) + " samples", currentTheme().caption,
                 currentTheme().textSecondary);
+}
+
+static Element View(State<int> lines, State<int> window) {
+    return Row(
+        Modifier{}.fillMaxWidth(),
+        Dropdown(lines, {"Signal and average", "Signal", "Average"}),
+        Spacer(Modifier{}.weight(1.f)),
+        SegmentedButtons(window, {"1 s", "2 s", "5 s"}));
 }
 
 static Element Controls(SharedState<bool> paused) {
@@ -99,11 +111,15 @@ static Element Controls(SharedState<bool> paused) {
 }
 
 static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {
+    auto lines = rememberState(0);
+    auto window = rememberState(2);
     return Column(Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
                   Text("Live data", currentTheme().title),
                   Composable(Count, signal),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(Plot, signal),
+                  Composable(View, lines, window),
+                  Spacer(Modifier{}.size(0, 12)),
+                  Composable(Plot, signal, lines, window),
                   Spacer(Modifier{}.size(0, 12)),
                   Composable(Controls, paused));
 }
@@ -114,7 +130,7 @@ int main(int argc, char** argv) {
     const SharedState<bool> paused(false);
     std::atomic<bool> stop{false};
     std::thread worker([&] { Measure(signal, paused, stop); });
-    const int code = App(Modifier{}.title("Miune live data").size(760, 480)
+    const int code = App(Modifier{}.title("Miune live data").size(760, 520)
                              .backend(vulkan ? Backend::Vulkan : Backend::D2D),
                          elementRoot(MainScreen, signal, paused)).run();
     stop = true;

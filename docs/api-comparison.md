@@ -148,6 +148,9 @@ references in handlers or sections, they run after the function has returned.
 | `Button(onClick = { }) { Text("Go") }` | `Button("Go", Modifier{}.clickable(fn))` (label, not content) |
 | `Switch(checked = c, onCheckedChange = { })` | `Switch(c, Modifier{}.clickable(fn))` (controlled) |
 | `Slider(value, onValueChange, steps)` | `Slider(valueState, m, min, max, steps)` (controlled, snaps to steps) |
+| `ExposedDropdownMenuBox { ... DropdownMenuItem(...) }` | `Dropdown(indexState, {"A", "B"}, m)` (controlled by the index) |
+| `SingleChoiceSegmentedButtonRow { SegmentedButton(...) }` | `SegmentedButtons(indexState, {"A", "B"}, m)` |
+| `Column(Modifier.selectableGroup()) { RadioButton(...) }` | `RadioGroup(indexState, {"A", "B"}, m)` |
 | `BasicTextField(value, onValueChange)` | `TextField(value, m)` (controlled by a `State<std::string>`, UTF-8) |
 | multi-line text input | `TextArea(value, m)` — word-wrap, Enter, Up/Down, vertical scroll |
 | `Spacer(Modifier.size(8.dp))` | `Spacer(Modifier{}.size(8, 8))` |

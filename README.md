@@ -47,8 +47,8 @@ so an idle window costs **zero** GPU work.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
-  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `DrawArea` /
-  `LinePlot`.
+  `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `Dropdown` /
+  `SegmentedButtons` / `RadioGroup` / `DrawArea` / `LinePlot`.
 - **Input** — hit-testing from the layout tree, hover/press visual states,
   click callbacks, mouse-capture semantics, mouse-wheel scrolling, **Tab
   focus traversal** (Tab / Shift+Tab cycles focus through text widgets and
@@ -342,6 +342,32 @@ or dragging the track writes it, `Left`/`Right` arrows nudge by one step,
 ring around the thumb), and the owning section is subscribed to the value so
 drag changes recompose exactly that section. The demo's Volume card shows a
 live percentage label driven by the same state.
+
+## Choosing an option
+
+Three widgets pick one of several options. The index of the selected one lives
+in a `State<int>`, which they read and write:
+
+```cpp
+static Element Simulation() {
+    auto speed = rememberState(0);
+    auto ship = rememberState(-1);      // none yet
+    auto weather = rememberState(0);
+    return Column(
+        SegmentedButtons(speed, {"1x", "10x", "100x"}),
+        Dropdown(ship, {"Tug", "Ferry", "Tanker"}, Modifier{}.width(200)),
+        RadioGroup(weather, {"Calm", "Windy", "Stormy"}));
+}
+```
+
+- **Which one:** `SegmentedButtons` for a few short options, `RadioGroup` for a few
+  longer ones, `Dropdown` for many options or little room.
+- **The list of a dropdown** opens on top of everything else, below the box or
+  above it where there is more room, and scrolls when it is long. A press beside
+  it or `Escape` closes it.
+- **Keyboard:** each widget is one `Tab` stop. The arrows, `Home` and `End` select;
+  `Enter` or `Space` opens a dropdown and takes the marked option.
+- **No selection:** any number that is not an index, such as `-1`.
 
 ## Custom drawing
 
