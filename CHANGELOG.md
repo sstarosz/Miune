@@ -93,6 +93,9 @@ While the version is 0.x, a minor release may break the API.
 
 - The Vulkan canvas draws images larger than 254 pixels. It used to skip them.
   Images larger than the GPU allows are scaled down first.
+- The headers compile in a C++23 project. `miune/core/node.hpp` and
+  `composer.hpp` destroyed a `std::unique_ptr` of a type that was still
+  incomplete, which MSVC 14.52 and Clang reject there.
 - Content scrolled out of a `ScrollColumn`, `ScrollRow` or `LazyColumn` took the
   clicks of the widgets above or below the viewport.
 - A button held while the window lost the mouse (Alt+Tab, a dialog) stayed
