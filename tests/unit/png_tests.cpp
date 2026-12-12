@@ -353,7 +353,9 @@ void test_inflate_checks() {
     Bytes out;
     auto inflate = [&](Bytes z, std::size_t expected) {
         const char* e = inflateZlib(z.data(), z.size(), expected, out);
-        return std::string(e ? e : "ok");
+        std::string got = e ? e : "ok";
+        std::printf("  inflate of %zu bytes: %s\n", z.size(), got.c_str());
+        return got;
     };
     // An empty stored block, then the checksum of nothing.
     CHECK(inflate({0x78, 0x01, 0x01, 0x00, 0x00, 0xFF, 0xFF, 0, 0, 0, 1}, 0) == "ok");
