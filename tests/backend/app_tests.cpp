@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -258,6 +259,72 @@ void threadTests() {
     value = 1;
 }
 
+// Key messages reach shortcuts and text fields: the letter a key types, Alt
+// keys, the characters of a used key, and Escape.
+std::atomic<int> g_kHits{0}, g_f2Hits{0}, g_f10Hits{0};
+std::mutex g_fieldMutex;
+std::string g_field;   // the text field's text, as last composed
+
+std::string fieldText() {
+    std::lock_guard<std::mutex> lock(g_fieldMutex);
+    return g_field;
+}
+
+void keyTests() {
+    const State<std::string> text = mutableStateOf(std::string("-"));
+    App app(Modifier{}.title("Miune key test").size(320, 260),
+            elementRoot([text]() -> Element {
+                {
+                    std::lock_guard<std::mutex> lock(g_fieldMutex);
+                    g_field = text.get();
+                }
+                return Column(Modifier{}
+                                  .fillMaxWidth()
+                                  .fillMaxHeight()
+                                  .shortcut('k', [] { ++g_kHits; })
+                                  .shortcut(Key::F2, [] { ++g_f2Hits; })
+                                  .shortcut(Key::F10, [] { ++g_f10Hits; }),
+                              TextField(text, Modifier{}.width(200)));
+            }));
+    std::thread driver([&] {
+        if (waitFor([] { return fieldText() == "-"; })) {
+            const HWND hwnd = app.hwnd();
+            // (The window's message loop makes the WM_CHAR itself.)
+            PostMessageW(hwnd, WM_KEYDOWN, 'K', 0);
+            report(waitFor([] { return g_kHits == 1; }),
+                   "a letter key reaches its character shortcut");
+            PostMessageW(hwnd, WM_SYSKEYDOWN, VK_F10, 0);
+            report(waitFor([] { return g_f10Hits == 1; }), "F10 reaches its shortcut");
+            PostMessageW(hwnd, WM_KEYDOWN, VK_TAB, 0);
+            PostMessageW(hwnd, WM_KEYDOWN, VK_END, 0);
+            PostMessageW(hwnd, WM_KEYDOWN, 'K', 0);
+            report(waitFor([] { return fieldText() == "-k"; }) && g_kHits == 1,
+                   "a focused text field types the letter of a shortcut");
+            // Posted from the UI thread, so all three wait in the queue at
+            // once, as a WM_CHAR waits behind its key. F2 is used, so the 'z'
+            // behind it goes; the 'x' behind an unused key stays.
+            app.post([hwnd] {
+                PostMessageW(hwnd, WM_KEYDOWN, VK_F2, 0);
+                PostMessageW(hwnd, WM_CHAR, 'z', 0);
+                PostMessageW(hwnd, WM_KEYDOWN, 'X', 0);
+            });
+            report(waitFor([] { return fieldText() == "-kx"; }) && g_f2Hits == 1,
+                   "the characters of a used key are dropped");
+            PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            report(IsWindow(hwnd) != FALSE, "Escape in a focused field keeps the window");
+            PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+            report(waitFor([hwnd] { return !IsWindow(hwnd); }),
+                   "Escape with nothing focused closes the window");
+        } else {
+            report(false, "the key window paints its first frame");
+            PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        }
+    });
+    app.run();
+    driver.join();
+}
+
 // Transforms that flatten everything or are not numbers draw nothing; they
 // must not cost Direct2D its render target, which would repaint forever.
 void degenerateTransforms() {
@@ -313,6 +380,7 @@ int main() {
     report(code == 0 && g_failed == before, "a second App runs in the same process");
     pointerTests();
     threadTests();
+    keyTests();
     degenerateTransforms();
     return g_failed == 0 ? 0 : 1;
 }

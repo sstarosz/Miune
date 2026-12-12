@@ -150,7 +150,10 @@ Element SectionCard(SectionPtr s, int idx) {
     const int sentinel = remember<int>([] { return ++g_sentinelCounter; });
     return Column(
         Modifier{}.fillMaxWidth().key("card-" + std::to_string(idx))
-                  .background(Colors::surface).cornerRadius(8).padding(10),
+                  .background(Colors::surface).cornerRadius(8).padding(10)
+                  // Keys that change the card's own content.
+                  .shortcut('x', [s] { s->extra = !s->extra; })
+                  .shortcut('+', [s] { s->counter = s->counter + 1; }),
         Row(
             Modifier{}.fillMaxWidth(),
             Text("Card " + std::to_string(idx)),
@@ -365,6 +368,15 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
                                rng.chance(30) ? Key::ModShift : 0);
             if (rng.chance(40))
                 comp.handleKeyDown(rng.chance(50) ? Key::Enter : Key::Space);
+            // Shortcut keys, and ones that only a focused widget may take.
+            if (rng.chance(40)) {
+                const char keys[] = "x+q";
+                const char c = keys[rng.range(0, 3)];
+                comp.handleKeyDown(c == '+' ? 0x6B : c - 'a' + 'A',
+                                   rng.chance(20) ? Key::ModCtrl : 0,
+                                   static_cast<char32_t>(c), rng.chance(10));
+            }
+            if (rng.chance(10)) comp.handleKeyDown(Key::Escape);
             comp.update();
         } else if (act < 94 && comp.rootNode()) {
             // Mouse-wheel churn over the scroll containers.

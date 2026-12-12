@@ -113,9 +113,17 @@ static Element Controls(SharedState<bool> paused) {
 static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {
     auto lines = rememberState(0);
     auto window = rememberState(2);
-    return Column(Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
+    // Keys for the whole window: Space pauses, 1, 2 and 5 pick the window.
+    return Column(Modifier{}
+                      .fillMaxWidth().fillMaxHeight().padding(24)
+                      .shortcut(' ', [paused] { paused = !paused; })
+                      .shortcut('1', [window] { window = 0; })
+                      .shortcut('2', [window] { window = 1; })
+                      .shortcut('5', [window] { window = 2; }),
                   Text("Live data", currentTheme().title),
                   Composable(Count, signal),
+                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
+                       currentTheme().textSecondary),
                   Spacer(Modifier{}.size(0, 12)),
                   Composable(View, lines, window),
                   Spacer(Modifier{}.size(0, 12)),

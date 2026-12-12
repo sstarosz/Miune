@@ -97,6 +97,9 @@ public:
     // the routing Composer (for text measurement). Return true from the
     // handlers when the input was consumed (a repaint is scheduled).
     virtual bool isFocusable() const { return false; }
+    // True for widgets that type text (TextField, TextArea). While one is
+    // focused, keys that type a character are not offered to onKey handlers.
+    virtual bool takesText() const { return false; }
     virtual bool handleTextInput(std::string_view /*text*/) { return false; }
     virtual bool handleKeyDown(int keyCode, int mods, Composer& comp) {
         (void)keyCode;

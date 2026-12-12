@@ -43,7 +43,8 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `pointerInput`, `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
+  `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
+  `fillMaxHeight`, `key`.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
@@ -298,6 +299,44 @@ wrapping around; a focused text widget puts the caret at the end. `Enter`
 items — so the whole UI is operable without a mouse. Focused clickables draw
 a focus ring; text widgets show it in their border. Clicking a widget also
 focuses it; `Escape` drops focus.
+
+## Keyboard shortcuts
+
+`Modifier::shortcut(key, fn)` calls `fn` when a key is pressed. Put it on the
+root of a screen and it works in the whole window:
+
+```cpp
+static Element Player(State<bool> playing, State<double> speed) {
+    return Column(Modifier{}
+                      .fillMaxWidth().fillMaxHeight()
+                      .shortcut(' ', [playing] { playing = !playing.get(); })
+                      .shortcut('+', [speed] { speed = speed.get() * 2; })
+                      .shortcut('-', [speed] { speed = speed.get() / 2; })
+                      .shortcut('s', Key::ModCtrl, [] { /* save */ })
+                      .shortcut(Key::F5, [] { /* reload */ }),
+                  Text(playing ? "Playing" : "Paused"));
+}
+```
+
+- **Characters or keys:** with a character (`'+'`, `'s'`) the key must type
+  it with the current keyboard layout. So `'+'` is Shift+= on a US keyboard and
+  also the `+` on the keypad. Letters match either case, and Shift must be as
+  given. Other characters ignore Shift. With a key code (`Key::F5`,
+  `Key::Space`, `Key::Left`) Shift, Ctrl and Alt must be exactly as given.
+- **Held keys** do not repeat a shortcut.
+- **`Modifier::onKey(f)`** is the general form. `f` gets a `KeyEvent` with
+  `key`, `mods`, `ch` (the character the key types without Ctrl and Alt) and
+  `repeat`, and returns `true` when it used the key.
+- **Who gets a key:** an open dropdown list first (`Escape` closes it), then
+  the focused widget (a text field takes its editing keys, the arrows move a
+  slider), and `Enter` and `Space` click a focused button. Then the handlers:
+  first those of the focused element and the elements around it, innermost
+  first, then all others, the last in the tree first. A key nobody used moves
+  focus (`Tab`) or drops it (`Escape`). `Escape` with nothing focused closes
+  the window.
+- **Typing wins:** while a text field is focused, a key that types a character
+  goes to the field, not to a shortcut. `Ctrl+S` and `F5` still work.
+- The character of a used key is not typed anywhere.
 
 ## Scrolling
 
