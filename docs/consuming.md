@@ -9,28 +9,28 @@ give you the same targets:
 | `Miune::win32`  | Win32 window host (`App`, Direct2D canvas). Windows only.       |
 | `Miune::vulkan` | Vulkan canvas. Windows only; present when Miune was built with the Vulkan SDK. |
 
-Versioning: Miune follows SemVer. While it is 0.x, a minor bump (0.1 → 0.2) may
-break the API, so `find_package(Miune 0.1)` only accepts 0.1.x. Pin the
+Versioning: Miune follows SemVer. While it is 0.x, a minor bump (0.2 → 0.3) may
+break the API, so `find_package(Miune 0.2)` only accepts 0.2.x. Pin the
 version you build against.
 
 ## 1. Installed package (simplest)
 
 ```bat
 cd path\to\miune
-git checkout v0.1.0
+git checkout v0.2.0
 cmake --preset default
 cmake --build --preset default
-cmake --install build --config Release --prefix C:\dev\miune-0.1.0
+cmake --install build --config Release --prefix C:\dev\miune-0.2.0
 ```
 
 In your project:
 
 ```cmake
-find_package(Miune 0.1 REQUIRED)            # or: COMPONENTS win32 vulkan
+find_package(Miune 0.2 REQUIRED)            # or: COMPONENTS win32 vulkan
 target_link_libraries(app PRIVATE Miune::win32)
 ```
 
-Configure with `-DCMAKE_PREFIX_PATH=C:\dev\miune-0.1.0`. If the package was
+Configure with `-DCMAKE_PREFIX_PATH=C:\dev\miune-0.2.0`. If the package was
 built with Vulkan, the Vulkan SDK must be installed on the machine that builds
 your project too (the package config finds it).
 
@@ -40,7 +40,7 @@ Put a port in your project, for example `ports/miune/`, that fetches Miune at a
 fixed tag or commit with `vcpkg_from_git`, builds it with `vcpkg_cmake_configure`, and calls
 `vcpkg_cmake_config_fixup(PACKAGE_NAME Miune CONFIG_PATH lib/cmake/Miune)`.
 Then add `"miune"` to your `vcpkg.json` and point
-`VCPKG_OVERLAY_PORTS` at `ports/`. `find_package(Miune 0.1 REQUIRED)` works the
+`VCPKG_OVERLAY_PORTS` at `ports/`. `find_package(Miune 0.2 REQUIRED)` works the
 same as above.
 
 ## 3. add_subdirectory / FetchContent (co-developing both)

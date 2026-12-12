@@ -6,7 +6,7 @@ Vulkan one.
 
 <img src="docs/images/demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
 
-> **Status:** 0.1, an early release. Windows is the only windowed platform; the
+> **Status:** 0.2, an early release. Windows is the only windowed platform; the
 > core and its tests also build on Linux. The API may change between 0.x
 > versions.
 
@@ -719,7 +719,7 @@ enclosing frame has returned.
 See [docs/consuming.md](docs/consuming.md). In short:
 
 ```cmake
-find_package(Miune 0.1 REQUIRED)
+find_package(Miune 0.2 REQUIRED)
 target_link_libraries(app PRIVATE Miune::win32)   # windowed app (Windows)
 target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platform
 ```
