@@ -39,6 +39,12 @@ While the version is 0.x, a minor release may break the API.
   has fixed ends, and `PlotOptions::window` shows only the newest part of the
   data and rolls along. `PlotSeries::keepLast(span)` drops points that are too
   old to be seen.
+- **Choice widgets:** `Dropdown`, `SegmentedButtons` and `RadioGroup` pick one of
+  several options. The index of the selected one is in a `State<int>`. They work
+  with the mouse and the keyboard.
+- **Popups:** a custom `Node` can show something on top of the whole window with
+  `Composer::openPopup()`, and learns where it is hovered and clicked through
+  `onHover` and `onClick`.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.

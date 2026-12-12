@@ -243,6 +243,7 @@ public:
     // Draws the current tree. Call only after update() returned true.
     void draw(Canvas& cv) {
         if (root_) drawEntry(cv, *root_);
+        if (popupNode_) popupNode_->drawPopup(cv);
     }
 
     bool needsRecompose() const { return !compositionDone_ || recomposePending_; }
@@ -283,6 +284,16 @@ public:
     void handleKeyDown(int key, int mods = 0);
     void clearFocus();
     Node* focusedNode() const { return focusedNode_; }
+
+    // ---- popup -----------------------------------------------------------
+    // Show n's popup (Node::drawPopup) above everything else; there is only one
+    // at a time. While it is open the rest of the window does not react to the
+    // mouse: a press elsewhere only closes it. So do Escape and a change of
+    // focus, and it goes away with its node.
+    void openPopup(Node& n);
+    void closePopup();
+    // The node whose popup is open, or nullptr.
+    Node* popupNode() const { return popupNode_; }
 
     // Tab / Shift+Tab focus traversal: move focus to the next (or previous,
     // when reverse) focusable node in draw order — text widgets get the
@@ -402,6 +413,8 @@ private:
     Node* hoverNode_ = nullptr;
     Node* pressedNode_ = nullptr;
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
+    Node* popupNode_ = nullptr;     // its popup is open
+    Rect popupRect_{};              // ... and is here
     Node* scrollbarNode_ = nullptr; // a scroll container being bar-dragged
     Node* pointerNode_ = nullptr;   // has the pointer since a Press on it
     int pointerButtons_ = 0;        // buttons it saw pressed (PointerButton bits)
@@ -468,6 +481,8 @@ private:
     // a later handleMouseUp/refresh can never touch freed memory.
     void clearInteraction(Node* n);
     void focusNode(Node* n, int x, int y);
+    void placePopup();
+    void damageNode(const Node& n);   // the popup included
     void collectFocusable(Node& n, std::vector<Node*>& out);
     void collectFocusableGroup(Group& g, std::vector<Node*>& out);
     bool sendPointer(Node& n, PointerEvent e, int x, int y, int mods);
@@ -1088,6 +1103,7 @@ inline void Composer::clearInteraction(Node* n) {
     if (pressedNode_ == n) pressedNode_ = nullptr;
     if (hoverNode_ == n) hoverNode_ = nullptr;
     if (focusedNode_ == n) focusedNode_ = nullptr;
+    if (popupNode_ == n) closePopup();
     if (pointerHover_ == n) pointerHover_ = nullptr;
     if (clickNode_ == n) clickNode_ = nullptr;
     if (pointerNode_ == n) {
@@ -1100,11 +1116,41 @@ inline void Composer::clearInteraction(Node* n) {
     }
 }
 
+inline void Composer::damageNode(const Node& n) {
+    markDamage(n.bounds);
+    if (popupNode_ == &n) markDamage(popupRect_);
+    repaintPending_ = true;
+}
+
+inline void Composer::openPopup(Node& n) {
+    closePopup();
+    popupNode_ = &n;
+    placePopup();
+    repaintPending_ = true;
+}
+
+// Also called while the node is being destroyed: must not touch it.
+inline void Composer::closePopup() {
+    if (!popupNode_) return;
+    popupNode_ = nullptr;
+    markDamage(popupRect_);
+    popupRect_ = {};
+    repaintPending_ = true;
+}
+
+inline void Composer::placePopup() {
+    if (!popupNode_) return;
+    markDamage(popupRect_);
+    popupRect_ = popupNode_->popupBounds({viewportW_, viewportH_});
+    if (popupRect_.w <= 0 || popupRect_.h <= 0) closePopup();
+    else markDamage(popupRect_);
+}
+
 inline void Composer::focusNode(Node* n, int x, int y) {
+    if (popupNode_ != n) closePopup();
     if (focusedNode_ == n) {
         n->onFocus(*this, x, y);   // re-click: re-place the caret
-        markDamage(n->bounds);
-        repaintPending_ = true;
+        damageNode(*n);
         return;
     }
     if (focusedNode_) {
@@ -1119,6 +1165,7 @@ inline void Composer::focusNode(Node* n, int x, int y) {
 }
 
 inline void Composer::clearFocus() {
+    closePopup();
     if (!focusedNode_) return;
     focusedNode_->focused = false;
     markDamage(focusedNode_->bounds);
@@ -1134,6 +1181,10 @@ inline void Composer::handleText(std::string_view text) {
 }
 
 inline void Composer::handleKeyDown(int key, int mods) {
+    if (key == Key::Escape && popupNode_) {
+        closePopup();
+        return;
+    }
     if (key == Key::Escape) {
         clearFocus();   // first Escape drops focus; the host may close on the
         return;         // second one (when nothing is focused)
@@ -1145,8 +1196,7 @@ inline void Composer::handleKeyDown(int key, int mods) {
     // Editing keys go to the focused text widget first (e.g. Enter inserts a
     // newline in a TextArea).
     if (focusedNode_ && focusedNode_->handleKeyDown(key, mods, *this)) {
-        markDamage(focusedNode_->bounds);
-        repaintPending_ = true;
+        damageNode(*focusedNode_);
         return;
     }
     // Enter / Space activate a focused clickable (button, switch) — the
@@ -1299,6 +1349,7 @@ inline void Composer::layout() {
         findFirstNode(*root_, rootNode_);
         hitRegions_.clear();
         collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_});
+        placePopup();
         stats_.nodeCount = countNodesRoot(*root_);
         stats_.groupCount = static_cast<int>(groups_.size());
     }
@@ -1404,6 +1455,10 @@ inline void Composer::drawEntry(Canvas& cv, Group& g) {
 }
 
 inline Node* Composer::hitTest(int x, int y) {
+    if (popupNode_) {
+        return popupRect_.contains(x, y) || popupNode_->bounds.contains(x, y) ? popupNode_
+                                                                             : nullptr;
+    }
     for (auto it = hitRegions_.rbegin(); it != hitRegions_.rend(); ++it) {
         if (it->second.contains(x, y)) return it->first;
     }
@@ -1432,6 +1487,7 @@ inline void Composer::refreshHoverIfNeeded() {
         if (Node* n = hitTest(lastMouseX_, lastMouseY_)) {
             n->hovered = true;
             hoverNode_ = n;
+            if (n->onHover(*this, lastMouseX_, lastMouseY_)) damageNode(*n);
         }
     }
     // Damage the hover change (old and new areas) so hover styles repaint.
@@ -1529,13 +1585,14 @@ inline void Composer::handleMouseMove(int x, int y, int mods) {
         }
         repaintPending_ = true;
     }
+    // A press on another node keeps the pointer to itself.
+    if (n && (!mouseDown_ || pressedNode_ == n) && n->onHover(*this, x, y)) damageNode(*n);
     // Drag-to-select: while the left button is held on the focused node,
     // extend its selection to the pointer (the widget clamps outside its
     // bounds). Mouse capture is held from the press, so moves keep arriving.
     if (mouseDown_ && focusedNode_ && pressedNode_ == focusedNode_) {
         focusedNode_->onDrag(*this, x, y);
-        markDamage(focusedNode_->bounds);
-        repaintPending_ = true;
+        damageNode(*focusedNode_);
     }
     if (!mouseDown_) {   // a press elsewhere keeps the pointer to itself
         setPointerHover(n && n->mod.pointerInput_ ? n : nullptr, x, y, mods);
@@ -1568,6 +1625,16 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, int mo
         return;
     }
     if (!left && (pressedNode_ || scrollbarNode_)) return;   // busy with the left one
+    if (popupNode_) {
+        if (!popupRect_.contains(x, y)) {
+            closePopup();
+        } else if (left) {
+            pressedNode_ = popupNode_;
+            pressedNode_->pressed = true;
+            focusNode(pressedNode_, x, y);
+        }
+        return;
+    }
     // Scrollbars are drawn INSIDE the container and overlap its content, so
     // a press on one must grab the scrollbar before any content node.
     if (left && root_) {
@@ -1654,7 +1721,11 @@ inline void Composer::handleMouseUp(int x, int y, PointerButton button, int mods
         Node* n = pressedNode_;
         pressedNode_ = nullptr;
         n->pressed = false;
-        markDamage(n->bounds);
+        damageNode(*n);
+        if (n->bounds.contains(x, y) || (popupNode_ == n && popupRect_.contains(x, y))) {
+            n->onClick(*this, x, y);
+            damageNode(*n);
+        }
         if (n->mod.clickable_ && n->mod.clickable_->onClick &&
             n->bounds.contains(x, y)) {
             try {
@@ -1739,8 +1810,9 @@ inline void Composer::handleMouseWheel(int x, int y, float notches,
         return;
     }
     std::vector<Node*> targets;
-    collectWheelTargets(*root_, x, y, targets);
     Node* target = nullptr;
+    if (!popupNode_) collectWheelTargets(*root_, x, y, targets);
+    else if (!horizontal && popupRect_.contains(x, y)) target = popupNode_;
     for (auto it = targets.rbegin(); it != targets.rend() && !target; ++it) {
         if (sendPointer(**it, wheel, x, y, mods)) return;
         if ((*it)->isScrollContainer()) target = *it;
@@ -1757,7 +1829,7 @@ inline void Composer::handleMouseWheel(int x, int y, float notches,
     const bool moved =
         horizontal ? target->onHScroll(dips) : target->onScroll(dips);
     if (moved) {
-        markDamage(target->bounds);   // the whole viewport changed
+        damageNode(*target);      // the whole viewport changed
         layoutDone_ = false;      // re-place children at the new offsets
         repaintPending_ = true;
     }

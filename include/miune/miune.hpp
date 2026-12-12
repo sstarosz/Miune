@@ -7,6 +7,7 @@
 #include "miune/version.hpp"
 
 #include "miune/core/canvas.hpp"
+#include "miune/core/choice.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/draw_scope.hpp"
