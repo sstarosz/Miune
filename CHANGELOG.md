@@ -45,6 +45,12 @@ While the version is 0.x, a minor release may break the API.
 - **Popups:** a custom `Node` can show something on top of the whole window with
   `Composer::openPopup()`, and learns where it is hovered and clicked through
   `onHover` and `onClick`.
+- **Keyboard shortcuts:** `Modifier::shortcut(key, fn)` and the general
+  `Modifier::onKey(handler)`. A shortcut names a key code (`Key::F5`) or the
+  character a key types (`'+'`, `'s'` with `Key::ModCtrl`). Keys go to the
+  focused widget first, and a focused text field keeps the keys that type.
+  Alt keys and F10 reach them too. `Key` has `PageUp`, `PageDown`, `Insert`
+  and `F1`..`F12`, and moved to `miune/core/key.hpp`.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.
@@ -63,6 +69,8 @@ While the version is 0.x, a minor release may break the API.
 - The Vulkan canvas renders with 4x multisampling, which takes more GPU memory.
 - `drawPolyline` cuts off a corner whose point would be longer than 4 line
   widths, where Direct2D drew a spike. Corners are pointed on Vulkan too.
+- `Composer::handleKeyDown` returns whether the key was used, and takes the
+  typed character and the repeat flag as optional arguments.
 
 ### Fixed
 
@@ -70,6 +78,7 @@ While the version is 0.x, a minor release may break the API.
   clicks of the widgets above or below the viewport.
 - A button held while the window lost the mouse (Alt+Tab, a dialog) stayed
   pressed.
+- `Escape` closed the window even when it only meant to drop the focus.
 - At a fractional display scale, a widget that shrank could leave a thin line
   behind.
 - Vulkan: a translucent polyline was darker at its corners, and a frame with

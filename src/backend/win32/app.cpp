@@ -38,6 +38,39 @@ int heldModifiers() {
            ((GetKeyState(VK_CONTROL) & 0x8000) ? Key::ModCtrl : 0) |
            ((GetKeyState(VK_MENU) & 0x8000) ? Key::ModAlt : 0);
 }
+
+// The character a key types with the current layout and Shift, but without
+// Ctrl or Alt (KeyEvent::ch); 0 for keys that type nothing printable. Flag 4
+// keeps the keyboard state as it is, so a pending dead key still works.
+char32_t keyChar(WPARAM vk, LPARAM lp) {
+    BYTE state[256] = {};
+    if (!GetKeyboardState(state)) return 0;
+    for (int k : {VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU})
+        state[k] = 0;
+    const UINT scan = (static_cast<UINT>(lp) >> 16) & 0x1FF;
+    WCHAR buf[4] = {};
+    const int n = ToUnicodeEx(static_cast<UINT>(vk), scan, state, buf, 4, 4,
+                              GetKeyboardLayout(0));
+    if (n <= 0) return 0;
+    char32_t c = buf[0];
+    if (c >= 0xD800 && c <= 0xDBFF) {
+        if (n < 2 || buf[1] < 0xDC00 || buf[1] > 0xDFFF) return 0;
+        c = 0x10000 + ((c - 0xD800) << 10) + (static_cast<char32_t>(buf[1]) - 0xDC00);
+    }
+    if (c < 0x20 || c == 0x7F || (c >= 0xDC00 && c <= 0xDFFF)) return 0;
+    return c;
+}
+
+// Drop the character messages TranslateMessage made from a key that was
+// used, so a shortcut key does not also type. They are queued right behind
+// it, ahead of any later key.
+void dropKeyChars(HWND hwnd) {
+    MSG m;
+    while (PeekMessageW(&m, hwnd, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE) &&
+           (m.message == WM_CHAR || m.message == WM_SYSCHAR)) {
+        PeekMessageW(&m, hwnd, m.message, m.message, PM_REMOVE);
+    }
+}
 } // namespace
 
 App::App(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
@@ -224,13 +257,21 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             invalidateIfNeeded();
             scheduleEffectTimer();
             return 0;
-        case WM_KEYDOWN: {
-            composer_.handleKeyDown(static_cast<int>(wp), heldModifiers());
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN: {   // SYS: with Alt held, or F10
+            const bool repeat = (lp & (1 << 30)) != 0;
+            const bool used =
+                composer_.handleKeyDown(static_cast<int>(wp), heldModifiers(),
+                                        keyChar(wp, lp), repeat);
+            if (used) dropKeyChars(hwnd_);
             invalidateIfNeeded();
-            // Escape first drops focus (if any); only a second Escape — with
-            // nothing focused — closes the window.
-            if (wp == VK_ESCAPE && !composer_.focusedNode())
+            if (used) return 0;
+            // Escape first drops focus (if any); only an Escape nothing used,
+            // with nothing focused, closes the window.
+            if (msg == WM_KEYDOWN && wp == VK_ESCAPE && !repeat)
                 PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+            // Unused Alt keys keep their system meaning (Alt+F4, Alt+Space).
+            if (msg == WM_SYSKEYDOWN) return DefWindowProcW(hwnd, msg, wp, lp);
             return 0;
         }
         case WM_CHAR:

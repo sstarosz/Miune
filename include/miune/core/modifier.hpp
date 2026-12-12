@@ -6,10 +6,12 @@
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <vector>
 #include <utility>
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
+#include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/pointer.hpp"
 
@@ -46,6 +48,7 @@ struct Modifier {
     std::optional<ClickableSpec>  clickable_;
     std::optional<PointerSpec>    pointerInput_;
     std::optional<Align>          align_;
+    std::vector<std::function<bool(const KeyEvent&)>> onKey_;
     float weight_ = 0.f;             // consumed by Row/Column parents
     int   cornerRadius_ = 0;         // used by background/border drawing
     bool  fillMaxWidth_ = false;
@@ -89,6 +92,58 @@ struct Modifier {
             pointerInput_ = PointerSpec{std::move(f)};
         }
         return *this;
+    }
+    // Key presses: f(const KeyEvent&) returns true when it used the key.
+    // Handlers run for the focused element and the elements around it,
+    // innermost first, then for every other element in the window. A key a
+    // focused text field types is not offered to them.
+    //
+    //   Modifier{}.onKey([&](const KeyEvent& e) {
+    //       if (e.key != Key::F5) return false;
+    //       reload();
+    //       return true;
+    //   })
+    //
+    // An element can have several handlers; they run in the order added.
+    Modifier& onKey(std::function<bool(const KeyEvent&)> f) {
+        if (f) onKey_.push_back(std::move(f));
+        return *this;
+    }
+    // A key that calls f. With a key code (Key::Space, Key::F5, 'S'), the
+    // held Shift, Ctrl and Alt must be exactly mods. With a character
+    // ('+', '-', 's'), the key must type that character: letters match
+    // either case and Shift must be as given, other characters ignore Shift.
+    // A held key does not repeat a shortcut.
+    //
+    //   Modifier{}.shortcut(' ', [&] { playing = !playing.get(); })
+    //             .shortcut('+', [&] { speed = speed.get() * 2; })
+    //             .shortcut('s', Key::ModCtrl, save)
+    Modifier& shortcut(int code, int mods, std::function<void()> f) {
+        return onKey([code, mods, f = std::move(f)](const KeyEvent& e) {
+            if (e.key != code || e.mods != mods) return false;
+            if (!e.repeat && f) f();
+            return true;
+        });
+    }
+    Modifier& shortcut(int code, std::function<void()> f) {
+        return shortcut(code, 0, std::move(f));
+    }
+    Modifier& shortcut(char32_t ch, int mods, std::function<void()> f) {
+        return onKey([ch, mods, f = std::move(f)](const KeyEvent& e) {
+            if (!detail::matchesChar(e, ch, mods)) return false;
+            if (!e.repeat && f) f();
+            return true;
+        });
+    }
+    Modifier& shortcut(char32_t ch, std::function<void()> f) {
+        return shortcut(ch, 0, std::move(f));
+    }
+    Modifier& shortcut(char ch, int mods, std::function<void()> f) {
+        return shortcut(static_cast<char32_t>(static_cast<unsigned char>(ch)), mods,
+                        std::move(f));
+    }
+    Modifier& shortcut(char ch, std::function<void()> f) {
+        return shortcut(ch, 0, std::move(f));
     }
     Modifier& align(Align a) { align_ = a; return *this; }
     Modifier& weight(float w) { weight_ = w; return *this; }
