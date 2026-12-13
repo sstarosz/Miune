@@ -132,6 +132,15 @@ inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
     return Element(std::make_unique<DrawAreaNode>(std::move(m), std::move(onDraw)));
 }
 
+// A bitmap, e.g. from loadPng. Its size is the bitmap's, one pixel per DIP,
+// made smaller to fit; a Modifier size scales it, as scale says.
+//
+//   Image(logo, Modifier{}.size(32, 32))
+//   Image(photo, Modifier{}.fillMaxWidth().height(200), ContentScale::Crop)
+inline Element Image(Bitmap bitmap, Modifier m = {}, ContentScale scale = ContentScale::Fit) {
+    return Element(std::make_unique<ImageNode>(std::move(m), std::move(bitmap), scale));
+}
+
 inline Element Switch(bool on, Modifier m = {},
                       Color onColor = currentTheme().primary,
                       Color offColor = currentTheme().trackOff,

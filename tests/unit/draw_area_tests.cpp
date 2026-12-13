@@ -89,7 +89,7 @@ struct RecordingCanvas : Canvas {
         ops.push_back("text " + std::string(t) + " " + std::to_string(x) + "," +
                       std::to_string(y));
     }
-    void drawImage(const Image&, const Rect& dest, float, float, float) override {
+    void drawImage(const Bitmap&, const Rect& dest, float, float, float) override {
         ops.push_back("image " + str(dest));
     }
     void drawPolyline(const std::vector<Point>& pts, Color, float) override {
@@ -133,7 +133,7 @@ struct Scene {
 // ---------------------------------------------------------------------------
 
 static void test_local_coordinates() {
-    const Image img(1, 1, {255, 255, 255, 255});
+    const Bitmap img(1, 1, {255, 255, 255, 255});
     Scene s(elementRoot([img]() -> Element {
         return Column(
             Modifier{}.padding(10, 20),

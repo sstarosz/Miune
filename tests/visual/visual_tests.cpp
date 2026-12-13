@@ -622,7 +622,7 @@ static void test_draw_area_golden() {
 static void test_transform_golden() {
     RasterCanvas cv;
     cv.resize(240, 100);
-    const Image img(2, 2, {255, 0, 0, 255, 0, 255, 0, 255,
+    const Bitmap img(2, 2, {255, 0, 0, 255, 0, 255, 0, 255,
                            0, 0, 255, 255, 255, 255, 255, 255});
     Composer comp(elementRoot([img]() -> Element {
         auto shape = [img](DrawScope& d) {   // 20 x 20
@@ -807,6 +807,53 @@ static void test_choice_golden() {
     std::printf("ok: choice goldens (closed/open)\n");
 }
 
+// ---------------------------------------------------------------------------
+// Image: a 4 x 2 bitmap (red and blue on the left, green and yellow on the
+// right) in four 50 x 50 elements, one for each ContentScale.
+// ---------------------------------------------------------------------------
+static void test_image_golden() {
+    const Color R = Colors::danger, G = Colors::success, B = Colors::primary,
+                Y = Color{0xF2, 0xA6, 0x00};
+    std::vector<std::uint8_t> px;
+    for (Color c : {R, R, G, G, B, B, Y, Y}) px.insert(px.end(), {c.r, c.g, c.b, c.a});
+    const Bitmap bmp(4, 2, std::move(px));
+    RasterCanvas cv;
+    cv.resize(250, 70);
+    Composer comp(elementRoot([bmp]() -> Element {
+        auto box = [&](ContentScale s) {
+            return Image(bmp, Modifier{}.size(50, 50).background(Colors::surface), s);
+        };
+        return Row(Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background)
+                       .padding(10),
+                   box(ContentScale::Fit), Spacer(Modifier{}.size(10, 0)),
+                   box(ContentScale::Crop), Spacer(Modifier{}.size(10, 0)),
+                   box(ContentScale::FillBounds), Spacer(Modifier{}.size(10, 0)),
+                   box(ContentScale::None));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(250, 70);
+    comp.update();
+    render(comp, cv);
+    CHECK(EXPECT_GOLDEN("image", cv));
+    // Fit: 50 x 25 in the middle, the surface above and below it.
+    CHECK(EXPECT_PIXEL(cv, 15, 15, Colors::surface));
+    CHECK(EXPECT_PIXEL(cv, 15, 27, R));
+    CHECK(EXPECT_PIXEL(cv, 55, 42, Y));
+    // Crop: 100 x 50, its middle shown.
+    CHECK(EXPECT_PIXEL(cv, 75, 15, R));
+    CHECK(EXPECT_PIXEL(cv, 115, 55, Y));
+    CHECK(EXPECT_PIXEL(cv, 65, 15, Colors::background));    // cut off on the left
+    CHECK(EXPECT_PIXEL(cv, 125, 55, Colors::background));   // and on the right
+    // FillBounds: stretched.
+    CHECK(EXPECT_PIXEL(cv, 135, 15, R));
+    CHECK(EXPECT_PIXEL(cv, 175, 55, Y));
+    // None: 4 x 2 in the middle.
+    CHECK(EXPECT_PIXEL(cv, 213, 34, R));
+    CHECK(EXPECT_PIXEL(cv, 216, 35, Y));
+    CHECK(EXPECT_PIXEL(cv, 200, 20, Colors::surface));
+    std::printf("ok: image golden (fit, crop, fill, none)\n");
+}
+
 int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--update") miune::visualtest::g_updateGoldens = true;
@@ -828,6 +875,7 @@ int main(int argc, char** argv) {
     test_polygon_golden();
     test_stroke_golden();
     test_choice_golden();
+    test_image_golden();
     test_line_plot_golden();
 
     std::printf("\nVisual tests: %d passed, %d failed\n", g_runner.passed,

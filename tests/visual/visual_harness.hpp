@@ -73,7 +73,7 @@ public:
     void drawText(std::string_view text, const Font& f, Color c, int x, int y) override {
         drawText(text, f, c, Point{static_cast<float>(x), static_cast<float>(y)});
     }
-    void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const Rect& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override {
         drawImage(img, RectF(dest), rotationDegrees, pivotX, pivotY);
     }
@@ -131,7 +131,7 @@ public:
         });
     }
 
-    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override {
         ops.push_back("image[" + std::to_string(img.width()) + "x" +
                       std::to_string(img.height()) + "]@" + str(dest) +
@@ -532,6 +532,14 @@ inline bool writePng(const std::string& path, int w, int h, const uint32_t* rgba
                     raw.begin() + static_cast<ptrdiff_t>(off + len));
         off += len;
     } while (off < raw.size());
+    // Adler-32 of the raw data, big endian.
+    uint32_t a = 1, b = 0;
+    for (uint8_t v : raw) {
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
+    const uint32_t adler = (b << 16) | a;
+    for (int s = 24; s >= 0; s -= 8) idat.push_back(static_cast<uint8_t>(adler >> s));
     putChunk(out, "IDAT", idat.data(), idat.size());
     putChunk(out, "IEND", nullptr, 0);
 

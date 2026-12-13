@@ -77,11 +77,11 @@ public:
         drawText(text, font, c, Point{static_cast<float>(x), static_cast<float>(y)});
     }
     void drawText(std::string_view text, const Font& font, Color c, Point at) override;
-    void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const Rect& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override {
         drawImage(img, RectF(dest), rotationDegrees, pivotX, pivotY);
     }
-    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) override {
         stroke(pts, false, c, {.width = width});
@@ -106,7 +106,7 @@ private:
     HWND hwnd_ = nullptr;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
-    // GPU copies of drawn images by Image::contentId(); dropped when an image
+    // GPU copies of drawn images by Bitmap::contentId(); dropped when an image
     // has not been drawn for a while.
     struct CachedBitmap {
         Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;

@@ -88,7 +88,7 @@ public:
         cv_.drawText(text, font, c,
                      Point{static_cast<float>(x) + o.x, static_cast<float>(y) + o.y});
     }
-    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) {
         cv_.drawImage(img, toCanvas(dest), rotationDegrees, pivotX, pivotY);
     }

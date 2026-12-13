@@ -413,6 +413,36 @@ static Element Simulation() {
   `Enter` or `Space` opens a dropdown and takes the marked option.
 - **No selection:** any number that is not an index, such as `-1`.
 
+## Images
+
+`Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG
+file into a `Bitmap`:
+
+```cpp
+static const Bitmap logo = loadPng("assets/logo.png");   // load once
+
+static Element Header() {
+    return Row(Image(logo, Modifier{}.size(48, 48)),
+               Text("Miune"));
+}
+```
+
+- **Size:** one image pixel is one DIP. An image too big for its place shrinks
+  and keeps its shape. `Modifier` sizes it like any other element.
+- **`ContentScale`:** how the picture fills its element. `Fit` (the default)
+  shows all of it, `Crop` fills the element and cuts the sides off,
+  `FillBounds` stretches it, and `None` keeps its size, centered and cut to the
+  element.
+- **PNG files:** every PNG kind is read: gray, color, palette, with or without
+  alpha, 1 to 16 bits, interlaced. A broken file gives an empty `Bitmap`; pass a
+  `std::string*` to learn why: `loadPng(path, &error)`. `decodePng(bytes)` reads
+  a PNG that is already in memory.
+- **Your own pixels:** `Bitmap(w, h, rgba)` takes 8-bit RGBA rows, top to
+  bottom. Copies of a `Bitmap` share their pixels, so they are cheap to pass
+  around.
+- **Large images:** the Vulkan canvas gives an image bigger than its atlas its
+  own texture, and frees it when no `Bitmap` uses it anymore.
+
 ## Custom drawing
 
 `DrawArea(Modifier, onDraw)` is an element the app draws itself: a chart, a
@@ -771,7 +801,7 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 - Clipboard and undo in text fields
 - Multi-line IME composition
 - Drag-and-drop, tooltips
-- Image widget, gradients
+- Gradients
 - Multiple windows / multi-composition state routing
 - D3D11/DXGI swap-chain backend for even lower-level control
 
