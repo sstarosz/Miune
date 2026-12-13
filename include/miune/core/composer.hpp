@@ -246,6 +246,11 @@ public:
     // No-op when there is none under the point.
     void handleMouseWheel(int x, int y, float notches, bool horizontal = false,
                           Mods mods = {});
+    // The mouse pointer to show (Modifier::cursor): the one of the topmost
+    // element under the mouse or, while a button is held, of the element it
+    // was pressed on. Default when the mouse is outside or nothing sets one.
+    // A host asks again after input and after update().
+    Cursor cursor();
 
     // ---- keyboard / focus ------------------------------------------------
     // Route text/keyboard input to the focused node (a TextField; see Key).
@@ -419,6 +424,16 @@ private:
     float wheelRemainder_ = 0.f;     // DIPs scrolled by less than a whole one
     bool wheelHorizontal_ = false;   // axis of wheelRemainder_
     std::vector<std::pair<Node*, Rect>> hitRegions_;
+    // Elements that are interactive or set a pointer, in draw order, with the
+    // pointer they show (their own or the one of the element around them).
+    struct CursorRegion {
+        Node* node;
+        Rect rect;
+        Cursor cursor;
+    };
+    std::vector<CursorRegion> cursorRegions_;
+    Node* heldCursorNode_ = nullptr;   // shows the pointer while a button is held
+    Cursor heldCursor_ = Cursor::Default;
 
     ErrorHandler errorHandler_;
 
@@ -448,8 +463,9 @@ private:
     void collectGroupDamage(Group& g);
     void collectRecomposeDamage();
     void layout();
-    void collectHitRegions(Node& n, const Rect& clip);
-    void collectHitRegionsGroup(Group& g, const Rect& clip);
+    void collectHitRegions(Node& n, const Rect& clip, Cursor inherited);
+    void collectHitRegionsGroup(Group& g, const Rect& clip, Cursor inherited);
+    Cursor cursorAt(int x, int y, Node*& owner);
     void layoutTopLevelGroup(Group& g, const Constraints& c);
     void findFirstNode(Group& g, Node*& out);
     int countNodesRoot(Group& g);
@@ -1095,6 +1111,7 @@ inline void Composer::clearInteraction(Node* n) {
     if (popupNode_ == n) closePopup();
     if (pointerHover_ == n) pointerHover_ = nullptr;
     if (clickNode_ == n) clickNode_ = nullptr;
+    if (heldCursorNode_ == n) heldCursorNode_ = nullptr;
     if (pointerNode_ == n) {
         pointerNode_ = nullptr;
         pointerButtons_ = 0;
@@ -1400,7 +1417,11 @@ inline void Composer::layout() {
         layoutTopLevelGroup(*root_, c);
         findFirstNode(*root_, rootNode_);
         hitRegions_.clear();
-        collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_});
+        cursorRegions_.clear();
+        collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_}, Cursor::Default);
+        // The pressed element may show another pointer now (Grab to Grabbing).
+        for (const CursorRegion& r : cursorRegions_)
+            if (r.node == heldCursorNode_) heldCursor_ = r.cursor;
         placePopup();
         stats_.nodeCount = countNodesRoot(*root_);
         stats_.groupCount = static_cast<int>(groups_.size());
@@ -1450,26 +1471,66 @@ inline int Composer::countNodesRoot(Group& g) {
 
 // clip: the part of the window the node can be seen in. Content scrolled out
 // of its viewport must not take the clicks of what is drawn there instead.
-inline void Composer::collectHitRegions(Node& n, const Rect& clip) {
-    if (n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable()) {
+inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inherited) {
+    const bool interactive = n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable();
+    Cursor own = n.mod.cursor_;
+    if (own == Cursor::Default) own = n.ownCursor();
+    const Cursor cursor = own != Cursor::Default ? own : inherited;
+    if (interactive || own != Cursor::Default) {
         const Rect visible = n.bounds.intersected(clip);
-        if (visible.w > 0 && visible.h > 0) hitRegions_.emplace_back(&n, visible);
+        if (visible.w > 0 && visible.h > 0) {
+            if (interactive) hitRegions_.emplace_back(&n, visible);
+            cursorRegions_.push_back({&n, visible, cursor});
+        }
     }
     if (n.contentGroup) {
         collectHitRegionsGroup(*n.contentGroup,
                                n.isScrollContainer() ? n.innerBounds().intersected(clip)
-                                                     : clip);
+                                                     : clip,
+                               cursor);
     }
 }
 
-inline void Composer::collectHitRegionsGroup(Group& g, const Rect& clip) {
+inline void Composer::collectHitRegionsGroup(Group& g, const Rect& clip, Cursor inherited) {
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node) {
-            collectHitRegions(*e.node, clip);
+            collectHitRegions(*e.node, clip, inherited);
         } else if (e.kind == SlotEntry::Kind::Group && e.group) {
-            collectHitRegionsGroup(*e.group, clip);
+            collectHitRegionsGroup(*e.group, clip, inherited);
         }
     }
+}
+
+// The pointer at (x, y), and the element it belongs to (nullptr for none).
+inline Cursor Composer::cursorAt(int x, int y, Node*& owner) {
+    owner = nullptr;
+    if (popupNode_) {
+        if (!popupRect_.contains(x, y) && !popupNode_->bounds.contains(x, y))
+            return Cursor::Default;
+        owner = popupNode_;
+        for (const CursorRegion& r : cursorRegions_)
+            if (r.node == popupNode_) return r.cursor;
+        return Cursor::Default;
+    }
+    if (root_) {   // scrollbars lie on top of the content
+        Node* bar = nullptr;
+        findScrollbarGroup(*root_, x, y, bar);
+        if (bar) return Cursor::Arrow;
+    }
+    for (auto it = cursorRegions_.rbegin(); it != cursorRegions_.rend(); ++it) {
+        if (it->rect.contains(x, y)) {
+            owner = it->node;
+            return it->cursor;
+        }
+    }
+    return Cursor::Default;
+}
+
+inline Cursor Composer::cursor() {
+    if (pointerNode_ || mouseDown_) return heldCursor_;
+    if (!mouseInside_) return Cursor::Default;
+    Node* owner = nullptr;
+    return cursorAt(lastMouseX_, lastMouseY_, owner);
 }
 
 inline void Composer::drawNode(Canvas& cv, Node& n) {
@@ -1668,6 +1729,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
                                       long long timeMs) {
     const bool left = button == PointerButton::Left;
     const PointerEvent press{.type = PointerEventType::Press, .button = button};
+    if (!pointerNode_ && !mouseDown_) heldCursor_ = cursorAt(x, y, heldCursorNode_);
     if (left) mouseDown_ = true;
     if (pointerNode_) {   // one more button on the element that has the pointer
         pointerButtons_ |= static_cast<int>(button);

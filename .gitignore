@@ -31,4 +31,4 @@ after.png
 vcpkg_installed/
 
 #Temporary files
-scratch/
+scratch/ 

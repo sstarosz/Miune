@@ -618,6 +618,33 @@ static Element Marker(State<Point> at, State<float> radius) {
   that returns nothing takes every event.
 - Handlers repaint by writing a `State`.
 
+### Mouse pointer
+
+`Modifier::cursor(Cursor)` sets the mouse pointer over an element. Change it
+with a `State`, for example to show a closed hand during a drag:
+
+```cpp
+auto holding = rememberState(false);
+DrawArea(Modifier{}.fillMaxWidth().height(300)
+             .cursor(holding ? Cursor::Grabbing : Cursor::Grab)
+             .pointerInput([holding](const PointerEvent& e) {
+                 if (e.type == PointerEventType::Press) holding = true;
+                 if (e.type == PointerEventType::Release) holding = false;
+             }),
+         draw);
+```
+
+- **Shapes:** `Arrow`, `Hand`, `Grab`, `Grabbing`, `Crosshair`, `Text`, `Move`,
+  `ResizeHorizontal`, `ResizeVertical`, `ResizeDiagonal`, `ResizeAntiDiagonal`,
+  `Wait` and `NotAllowed`. Windows has no grab hands, so Miune draws those two.
+- **Inside:** the elements in it show the same pointer unless they set their
+  own. The topmost element under the mouse decides, so a button on top of a
+  `Grab` area shows the arrow.
+- **While pressed:** the pointer of the element the button was pressed on
+  stays until the release, also outside of it.
+- **Text fields** show the I-beam by themselves; scrollbars show the arrow.
+- A custom host shows `Composer::cursor()` after input and after `update()`.
+
 ## Data from other threads
 
 A `State` belongs to the UI thread. A `SharedState` may be written and read on

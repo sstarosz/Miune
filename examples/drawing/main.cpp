@@ -110,6 +110,7 @@ static Element Plot(State<float> amplitude) {
     auto position = rememberState(0.f);
     auto view = rememberState(Affine2D{});
     auto grabbed = rememberState(false);   // the drag moves the arrow, not the view
+    auto holding = rememberState(false);   // the left button is held on the plot
     auto playing = rememberState(true);
     LaunchedEffect(playing, [position, playing]() -> Effect {
         if (!playing) co_return;
@@ -122,7 +123,8 @@ static Element Plot(State<float> amplitude) {
         }
     });
 
-    auto onPointer = [amplitude, position, view, grabbed, playing](const PointerEvent& e) {
+    auto onPointer = [amplitude, position, view, grabbed, holding,
+                      playing](const PointerEvent& e) {
         const Affine2D v = view;
         const float width = static_cast<float>(e.size.w);
         const bool left = e.button == PointerButton::Left;
@@ -131,8 +133,15 @@ static Element Plot(State<float> amplitude) {
                 const Point arrow = v.apply(Curve(position * width, e.size, amplitude));
                 grabbed = left && std::hypot(arrow.x - e.x, arrow.y - e.y) < 16.f;
                 if (grabbed) playing = false;
+                if (left) holding = true;
                 break;
             }
+            case PointerEventType::Release:
+                if (left) holding = false;
+                break;
+            case PointerEventType::Cancel:
+                holding = false;
+                break;
             case PointerEventType::Drag:
                 if (grabbed) {
                     const Point p = v.inverse().apply({e.x, e.y});
@@ -158,6 +167,7 @@ static Element Plot(State<float> amplitude) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(380)
                   .background(currentTheme().surface).border(currentTheme().border)
+                  .cursor(holding ? Cursor::Grabbing : Cursor::Grab)
                   .pointerInput(onPointer),
         [view, island, amplitude, position](DrawScope& d) {
             DrawPlot(d, view, island, amplitude, position);

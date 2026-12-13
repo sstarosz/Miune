@@ -64,6 +64,8 @@ public:
     // True for widgets that type text (TextField, TextArea). While one is
     // focused, keys that type a character are not offered to onKey handlers.
     virtual bool takesText() const { return false; }
+    // The mouse pointer the widget shows when its Modifier sets none.
+    virtual Cursor ownCursor() const { return Cursor::Default; }
     virtual bool handleTextInput(std::string_view /*text*/) { return false; }
     virtual bool handleKeyDown(const KeyEvent& e, Composer& comp) {
         (void)e;

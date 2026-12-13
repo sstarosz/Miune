@@ -133,6 +133,7 @@ references in handlers or sections, they run after the function has returned.
 | `Modifier.border(1.dp, color)` | `Modifier{}.border(color, 1.f)` |
 | `Modifier.clickable { ... }` | `Modifier{}.clickable(fn)` |
 | `Modifier.pointerInput(Unit) { ... }` | `Modifier{}.pointerInput([](const PointerEvent& e) { ... })` |
+| `Modifier.pointerHoverIcon(PointerIcon.Hand)` | `Modifier{}.cursor(Cursor::Hand)` |
 | `Modifier.onKeyEvent { ... }` | `Modifier{}.onKey([](const KeyEvent& e) { ...; return true; })` |
 | `onKeyEvent { if (it.key == Key.Spacebar) ... }` | `Modifier{}.shortcut(Key::Space, fn)` / `.shortcut(Key::S, Mods::Ctrl, fn)` / `.shortcut(Char{'+'}, fn)` |
 | `it.isCtrlPressed` | `e.ctrl()` / `e.mods.has(Mods::Ctrl)` |

@@ -50,9 +50,14 @@ While the version is 0.x, a minor release may break the API.
   `Key::S` with `Mods::Ctrl`) or the character a key types (`Char{'+'}`).
   Keys go to the focused widget first, and a focused text field keeps the keys
   that type. Alt keys and F10 reach them too.
+- **Mouse pointer:** `Modifier::cursor(Cursor)` sets the pointer over an
+  element and the elements inside it: an arrow, a hand, open and closed grab
+  hands, a crosshair, the I-beam, move and resize arrows, wait and not-allowed.
+  The pointer of a pressed element stays until the release. Text fields show
+  the I-beam by themselves. `Composer::cursor()` tells a host which to show.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
-  and zoomed.
+  and zoomed. It shows a grab hand over the plot.
 
 ### Changed
 
