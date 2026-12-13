@@ -178,6 +178,41 @@ static Element SixTexts() {
 // Tests
 // ---------------------------------------------------------------------------
 
+// A weighted list takes the space that is left, not the size of its content.
+static void test_weighted_lists_get_the_space_left() {
+    const auto listBounds = [](Composer::RootFn root) {
+        RecordingCanvas cv;
+        Composer comp(std::move(root));
+        comp.setMeasureCanvas(&cv);
+        comp.setViewport(400, 200);
+        comp.update();
+        auto* column = static_cast<ColumnNode*>(comp.rootNode());
+        return column->flatChildren_[1]->bounds;
+    };
+    const Rect scroll = listBounds(elementRoot([]() -> Element {
+        std::vector<Element> rows;
+        for (int i = 0; i < 30; ++i) rows.push_back(Text("x"));
+        return Column(Modifier{}.fillMaxHeight(), Text("header"),
+                      ScrollColumn(Modifier{}.weight(1), std::move(rows)));
+    }));
+    CHECK(scroll.y == 14 && scroll.h == 186);
+    const Rect lazy = listBounds(elementRoot([]() -> Element {
+        return Column(Modifier{}.fillMaxHeight(), Text("header"),
+                      LazyColumn(Modifier{}.weight(1), 100, 24,
+                                 [](int) -> Element { return Text("x"); }));
+    }));
+    CHECK(lazy.y == 14 && lazy.h == 186);
+    // A Column with its own height shares out that, not the window's.
+    const Rect sized = listBounds(elementRoot([]() -> Element {
+        std::vector<Element> rows;
+        for (int i = 0; i < 30; ++i) rows.push_back(Text("x"));
+        return Column(Modifier{}.height(100), Text("header"),
+                      ScrollColumn(Modifier{}.weight(1), std::move(rows)));
+    }));
+    CHECK(sized.h == 86);
+    std::printf("ok: a weighted list gets the space that is left\n");
+}
+
 static void test_scroll_viewport_and_clamp() {
     RecordingCanvas cv;
     Composer comp(elementRoot([]() -> Element { return SixTexts(); }));
@@ -588,6 +623,7 @@ static void test_fractional_wheel() {
 }
 
 int main() {
+    test_weighted_lists_get_the_space_left();
     test_scroll_viewport_and_clamp();
     test_scroll_places_children_scrolled();
     test_scroll_clips_to_viewport();

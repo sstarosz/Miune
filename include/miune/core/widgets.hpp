@@ -59,6 +59,37 @@ inline int crossAlignOffset(const Modifier& child, const Modifier& parent,
 }
 
 // ---------------------------------------------------------------------------
+// The room a Row (width) or Column (height) has for its children: what the
+// parent offers, unless the modifier gives its own size. weight() shares out
+// this room. Constraints::kUnbounded when there is no limit.
+// ---------------------------------------------------------------------------
+inline int rowRoom(const Modifier& m, const Constraints& c) {
+    int w = c.maxW;
+    if (m.size_ && m.size_->w >= 0) w = m.size_->w;
+    if (m.fillMaxWidth_ && c.hasBoundedWidth())
+        w = static_cast<int>(static_cast<float>(c.maxW) * m.fillFraction_);
+    if (w >= Constraints::kUnbounded) return w;
+    return std::max(0, c.clampW(w) - m.padLeft() - m.padRight());
+}
+
+inline int columnRoom(const Modifier& m, const Constraints& c) {
+    int h = c.maxH;
+    if (m.size_ && m.size_->h >= 0) h = m.size_->h;
+    if (m.fillMaxHeight_ && c.hasBoundedHeight()) h = c.maxH;
+    if (h >= Constraints::kUnbounded) return h;
+    return std::max(0, c.clampH(h) - m.padTop() - m.padBottom());
+}
+
+// The part of `space` that goes to a child, when `before` is the weight of the
+// weighted children before it. The parts add up to exactly `space`.
+inline int weightShare(int space, float before, float weight, float total) {
+    const auto upTo = [&](float w) {
+        return static_cast<int>(static_cast<float>(space) * (w / total));
+    };
+    return upTo(before + weight) - upTo(before);
+}
+
+// ---------------------------------------------------------------------------
 // ColumnNode — stacks children vertically.
 // ---------------------------------------------------------------------------
 struct ColumnNode : Node {
@@ -83,42 +114,45 @@ struct ColumnNode : Node {
                     flatChildren_.push_back(&ch);
                 });
             }
+            float totalWeight = 0.f;
+            for (Node* ch : flatChildren_)
+                if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
+            const int room = columnRoom(mod, c);
+            const bool weighted =
+                totalWeight > 0.f && room < Constraints::kUnbounded;
+
+            // First the children that size themselves...
+            childSizes_.resize(flatChildren_.size());
             int maxW = 0;
             int sumH = 0;
-            float totalWeight = 0.f;
-            int n = 0;
-            for (Node* ch : flatChildren_) {
-                if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
+            for (size_t i = 0; i < flatChildren_.size(); ++i) {
+                Node* ch = flatChildren_[i];
+                if (i > 0) sumH += spacing;
+                if (weighted && ch->mod.weight_ > 0.f) continue;
                 Constraints cc{0, ic.maxW, 0, Constraints::kUnbounded};
-                Size s = ch->measure(cc, comp);
-                ch->measuredSize = s;
-                childSizes_.push_back(s);
-                maxW = std::max(maxW, s.w);
-                if (n > 0) sumH += spacing;
-                sumH += s.h;
-                ++n;
+                ch->measuredSize = ch->measure(cc, comp);
+                childSizes_[i] = ch->measuredSize;
+                maxW = std::max(maxW, childSizes_[i].w);
+                sumH += childSizes_[i].h;
             }
-            int contentH = sumH;
-            if (totalWeight > 0.f && ic.hasBoundedHeight()) {
-                const int extra = std::max(0, ic.maxH - sumH);
-                if (extra > 0) contentH = ic.maxH;
-                // A weighted child gets its natural height plus its share of
-                // what is left. It is measured again with exactly that height,
-                // so that what is inside it is laid out for it.
-                maxW = 0;
+            // ...then the weighted ones share the height that is left.
+            if (weighted) {
+                const int left = std::max(0, room - sumH);
+                float before = 0.f;
                 for (size_t i = 0; i < flatChildren_.size(); ++i) {
                     Node* ch = flatChildren_[i];
-                    if (ch->mod.weight_ > 0.f) {
-                        const int h = childSizes_[i].h + static_cast<int>(
-                            extra * ch->mod.weight_ / totalWeight);
-                        ch->measuredSize =
-                            ch->measure(Constraints{0, ic.maxW, h, h}, comp);
-                        childSizes_[i] = {ch->measuredSize.w, h};
-                    }
-                    maxW = std::max(maxW, childSizes_[i].w);
+                    if (ch->mod.weight_ <= 0.f) continue;
+                    const int h = weightShare(left, before, ch->mod.weight_,
+                                              totalWeight);
+                    before += ch->mod.weight_;
+                    ch->measuredSize =
+                        ch->measure(Constraints{0, ic.maxW, h, h}, comp);
+                    childSizes_[i] = {ch->measuredSize.w, h};
+                    maxW = std::max(maxW, ch->measuredSize.w);
+                    sumH += h;
                 }
             }
-            return Size{maxW, contentH};
+            return Size{maxW, sumH};
         });
         measuredSize = r;
         return r;
@@ -167,40 +201,44 @@ struct RowNode : Node {
                     flatChildren_.push_back(&ch);
                 });
             }
+            float totalWeight = 0.f;
+            for (Node* ch : flatChildren_)
+                if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
+            const int room = rowRoom(mod, c);
+            const bool weighted =
+                totalWeight > 0.f && room < Constraints::kUnbounded;
+
+            // As in ColumnNode, along the width.
+            childSizes_.resize(flatChildren_.size());
             int maxH = 0;
             int sumW = 0;
-            float totalWeight = 0.f;
-            int n = 0;
-            for (Node* ch : flatChildren_) {
-                if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
+            for (size_t i = 0; i < flatChildren_.size(); ++i) {
+                Node* ch = flatChildren_[i];
+                if (i > 0) sumW += spacing;
+                if (weighted && ch->mod.weight_ > 0.f) continue;
                 Constraints cc{0, Constraints::kUnbounded, 0, ic.maxH};
-                Size s = ch->measure(cc, comp);
-                ch->measuredSize = s;
-                childSizes_.push_back(s);
-                maxH = std::max(maxH, s.h);
-                if (n > 0) sumW += spacing;
-                sumW += s.w;
-                ++n;
+                ch->measuredSize = ch->measure(cc, comp);
+                childSizes_[i] = ch->measuredSize;
+                maxH = std::max(maxH, childSizes_[i].h);
+                sumW += childSizes_[i].w;
             }
-            int contentW = sumW;
-            if (totalWeight > 0.f && ic.hasBoundedWidth()) {
-                const int extra = std::max(0, ic.maxW - sumW);
-                if (extra > 0) contentW = ic.maxW;
-                // As in ColumnNode: measured again with the final width.
-                maxH = 0;
+            if (weighted) {
+                const int left = std::max(0, room - sumW);
+                float before = 0.f;
                 for (size_t i = 0; i < flatChildren_.size(); ++i) {
                     Node* ch = flatChildren_[i];
-                    if (ch->mod.weight_ > 0.f) {
-                        const int w = childSizes_[i].w + static_cast<int>(
-                            extra * ch->mod.weight_ / totalWeight);
-                        ch->measuredSize =
-                            ch->measure(Constraints{w, w, 0, ic.maxH}, comp);
-                        childSizes_[i] = {w, ch->measuredSize.h};
-                    }
-                    maxH = std::max(maxH, childSizes_[i].h);
+                    if (ch->mod.weight_ <= 0.f) continue;
+                    const int w = weightShare(left, before, ch->mod.weight_,
+                                              totalWeight);
+                    before += ch->mod.weight_;
+                    ch->measuredSize =
+                        ch->measure(Constraints{w, w, 0, ic.maxH}, comp);
+                    childSizes_[i] = {w, ch->measuredSize.h};
+                    maxH = std::max(maxH, ch->measuredSize.h);
+                    sumW += w;
                 }
             }
-            return Size{contentW, maxH};
+            return Size{sumW, maxH};
         });
         measuredSize = r;
         return r;

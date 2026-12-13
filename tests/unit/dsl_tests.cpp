@@ -369,6 +369,27 @@ static void test_click_survives_mid_press_recomposition() {
                 clicks);
 }
 
+// Weighted children split the space left by the others by weight alone.
+static void test_weight_ignores_content_size() {
+    RecordingCanvas cv;
+    Composer comp(elementRoot([]() -> Element {
+        return Row(Modifier{}.width(310),
+                   Button("a much longer label", Modifier{}.weight(1)),
+                   Spacer(Modifier{}.size(10, 10)),
+                   Button("B", Modifier{}.weight(1)),
+                   Button("C", Modifier{}.weight(1)));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(800, 100);
+    comp.update();
+    auto* row = static_cast<RowNode*>(comp.rootNode());
+    const auto& ch = row->flatChildren_;
+    CHECK(row->bounds.w == 310);
+    CHECK(ch[0]->bounds.w == 100 && ch[2]->bounds.w == 100 && ch[3]->bounds.w == 100);
+    CHECK(ch[3]->bounds.right() == 310);
+    std::printf("ok: weight ignores the content size\n");
+}
+
 // weight() distribution inside a DSL Row matches the classic numbers.
 static void test_dsl_row_weight() {
     RecordingCanvas cv;
@@ -1016,6 +1037,7 @@ int main() {
     test_dsl_click_and_reuse();
     test_click_survives_mid_press_recomposition();
     test_dsl_row_weight();
+    test_weight_ignores_content_size();
     test_dsl_fill_fraction();
     test_dsl_reusable_composables();
     test_dsl_bare_static_function();

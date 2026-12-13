@@ -67,6 +67,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- `weight()` works as in Compose: the weighted children of a `Row` or `Column`
+  split the space the others leave, whatever the size of their content. Two
+  children with `weight(1)` are now equally big. Before, each got the size of
+  its content plus a share of what was left.
 - A `const State` can be written, so a lambda that captured one no longer needs
   `mutable`: `clickable([count] { count = count + 1; })`.
 - `Composer::handleMouseDown` / `handleMouseUp` take the button, and all mouse
@@ -97,9 +101,10 @@ While the version is 0.x, a minor release may break the API.
 ### Fixed
 
 - What is inside a `weight()` child of a `Row` or `Column` is laid out for the
-  size the child ends up with. It kept the size from before the leftover space
-  was shared out, so for example a `fillMaxWidth()` `DrawArea` in a weighted
-  `Column` of a `Row` was 0 wide and never drawn.
+  size the child ends up with, so for example a `fillMaxWidth()` `DrawArea` in
+  a weighted `Column` of a `Row` is no longer 0 wide and never drawn.
+- A weighted `ScrollColumn` or `LazyColumn` with more content than fits gets the
+  space that is left and scrolls. It was as tall as its content.
 - The Vulkan canvas draws images larger than 254 pixels. It used to skip them.
   Images larger than the GPU allows are scaled down first.
 - The headers compile in a C++23 project. `miune/core/node.hpp` and
