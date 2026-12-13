@@ -101,14 +101,21 @@ struct ColumnNode : Node {
             int contentH = sumH;
             if (totalWeight > 0.f && ic.hasBoundedHeight()) {
                 const int extra = std::max(0, ic.maxH - sumH);
-                if (extra > 0) {
-                    for (size_t i = 0; i < childSizes_.size(); ++i) {
-                        if (flatChildren_[i]->mod.weight_ > 0.f) {
-                            childSizes_[i].h += static_cast<int>(
-                                extra * flatChildren_[i]->mod.weight_ / totalWeight);
-                        }
+                if (extra > 0) contentH = ic.maxH;
+                // A weighted child gets its natural height plus its share of
+                // what is left. It is measured again with exactly that height,
+                // so that what is inside it is laid out for it.
+                maxW = 0;
+                for (size_t i = 0; i < flatChildren_.size(); ++i) {
+                    Node* ch = flatChildren_[i];
+                    if (ch->mod.weight_ > 0.f) {
+                        const int h = childSizes_[i].h + static_cast<int>(
+                            extra * ch->mod.weight_ / totalWeight);
+                        ch->measuredSize =
+                            ch->measure(Constraints{0, ic.maxW, h, h}, comp);
+                        childSizes_[i] = {ch->measuredSize.w, h};
                     }
-                    contentH = ic.maxH;
+                    maxW = std::max(maxW, childSizes_[i].w);
                 }
             }
             return Size{maxW, contentH};
@@ -178,14 +185,19 @@ struct RowNode : Node {
             int contentW = sumW;
             if (totalWeight > 0.f && ic.hasBoundedWidth()) {
                 const int extra = std::max(0, ic.maxW - sumW);
-                if (extra > 0) {
-                    for (size_t i = 0; i < childSizes_.size(); ++i) {
-                        if (flatChildren_[i]->mod.weight_ > 0.f) {
-                            childSizes_[i].w += static_cast<int>(
-                                extra * flatChildren_[i]->mod.weight_ / totalWeight);
-                        }
+                if (extra > 0) contentW = ic.maxW;
+                // As in ColumnNode: measured again with the final width.
+                maxH = 0;
+                for (size_t i = 0; i < flatChildren_.size(); ++i) {
+                    Node* ch = flatChildren_[i];
+                    if (ch->mod.weight_ > 0.f) {
+                        const int w = childSizes_[i].w + static_cast<int>(
+                            extra * ch->mod.weight_ / totalWeight);
+                        ch->measuredSize =
+                            ch->measure(Constraints{w, w, 0, ic.maxH}, comp);
+                        childSizes_[i] = {w, ch->measuredSize.h};
                     }
-                    contentW = ic.maxW;
+                    maxH = std::max(maxH, childSizes_[i].h);
                 }
             }
             return Size{contentW, maxH};
@@ -1230,7 +1242,7 @@ struct TextAreaNode : Node {
         // size / fillMaxWidth overrides (not just the constraint max).
         int contentMaxW = c.maxW - pl - pr - 2 * kPadH;
         if (mod.size_ && mod.size_->w >= 0) {
-            contentMaxW = mod.size_->w - pl - pr - 2 * kPadH;
+            contentMaxW = c.clampW(mod.size_->w) - pl - pr - 2 * kPadH;
         } else if (mod.fillMaxWidth_ && c.hasBoundedWidth()) {
             contentMaxW = static_cast<int>(static_cast<float>(c.maxW) *
                                            mod.fillFraction_) -
@@ -1645,7 +1657,7 @@ struct LazyColumnNode : Node {
         // height (nothing to scroll).
         int viewportH = contentH;
         if (mod.size_ && mod.size_->h >= 0) {
-            viewportH = mod.size_->h - pt - pb;
+            viewportH = c.clampH(mod.size_->h) - pt - pb;
         } else if (c.hasBoundedHeight()) {
             viewportH = std::min(contentH, c.maxH - pt - pb);
         }

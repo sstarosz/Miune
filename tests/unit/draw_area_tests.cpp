@@ -185,6 +185,38 @@ static void test_weight_and_fill() {
     std::printf("ok: DrawArea takes its size from weight / fill\n");
 }
 
+// What is inside a weighted child is laid out for the size the child gets.
+static void test_weighted_row_child_content() {
+    Size seen;
+    Scene s(elementRoot([&seen]() -> Element {
+        return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                   Column(Modifier{}.fillMaxWidth().weight(1),
+                          DrawArea(Modifier{}.fillMaxWidth().weight(1),
+                                   [&seen](DrawScope& d) { seen = d.size(); })),
+                   Column(Modifier{}.width(150).fillMaxHeight(), Spacer(Modifier{})));
+    }));
+    CHECK(s.frame());
+    CHECK(seen.w == 250 && seen.h == 200);
+    s.comp.setViewport(300, 100);
+    CHECK(s.frame());
+    CHECK(seen.w == 150 && seen.h == 100);
+    std::printf("ok: content of a weighted Row child gets its width\n");
+}
+
+static void test_weighted_column_child_content() {
+    Size seen;
+    Scene s(elementRoot([&seen]() -> Element {
+        return Column(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                      Spacer(Modifier{}.height(50)),
+                      Row(Modifier{}.fillMaxWidth().weight(1),
+                          DrawArea(Modifier{}.weight(1).fillMaxHeight(),
+                                   [&seen](DrawScope& d) { seen = d.size(); })));
+    }));
+    CHECK(s.frame());
+    CHECK(seen.w == 400 && seen.h == 150);
+    std::printf("ok: content of a weighted Column child gets its height\n");
+}
+
 static void test_empty_area_is_not_drawn() {
     int calls = 0;
     Scene s(elementRoot([&calls]() -> Element {
@@ -463,6 +495,8 @@ int main() {
     test_local_coordinates();
     test_padding();
     test_weight_and_fill();
+    test_weighted_row_child_content();
+    test_weighted_column_child_content();
     test_empty_area_is_not_drawn();
     test_nested_clips();
     test_transform();
