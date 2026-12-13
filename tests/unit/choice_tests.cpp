@@ -342,6 +342,54 @@ void test_hover_repaints() {
     std::printf("ok: only a new option under the mouse repaints\n");
 }
 
+// The app keeps the index: a choice only calls back, and what is shown follows
+// the index that is passed.
+void test_controlled() {
+    State<int> current = mutableStateOf(0);   // what the app reports
+    std::vector<int> asked;
+    Scene s(elementRoot([&asked, current]() -> Element {
+        return Column(Dropdown(current.get(), {"a", "b", "c"},
+                               [&asked](int i) { asked.push_back(i); },
+                               Modifier{}.width(100)));
+    }));
+    s.click(50, 10);
+    s.frame();
+    s.click(50, 40 + 26);   // "b"
+    CHECK((asked == std::vector<int>{1}) && s.comp.popupNode() == nullptr);
+    CHECK(s.frame() == " a");   // the app has not taken it over
+    current = 2;
+    CHECK(s.frame() == " c");
+    s.comp.handleKeyDown(Key::End);   // already selected
+    CHECK((asked == std::vector<int>{1}));
+    s.comp.handleKeyDown(Key::Home);
+    CHECK((asked == std::vector<int>{1, 0}));
+    std::printf("ok: a controlled choice calls back and shows what it is given\n");
+}
+
+void test_controlled_widgets() {
+    for (int kind = 0; kind < 3; ++kind) {
+        std::vector<int> asked;
+        Scene s(elementRoot([&asked, kind]() -> Element {
+            const std::vector<std::string> o = {"a", "b", "c"};
+            const auto fn = [&asked](int i) { asked.push_back(i); };
+            return kind == 0   ? SegmentedButtons(-1, o, fn)
+                   : kind == 1 ? RadioGroup(-1, o, fn)
+                               : Dropdown(-1, o, fn);
+        }));
+        s.comp.handleKeyDown(Key::Tab);
+        s.comp.handleKeyDown(Key::End);
+        CHECK((asked == std::vector<int>{2}));
+    }
+    // Without a callback it only shows.
+    Scene s([](ComposeScope& c) {
+        SegmentedButtons(c, 1, {"a", "b"}, nullptr);
+    });
+    s.comp.handleKeyDown(Key::Tab);
+    s.comp.handleKeyDown(Key::Home);
+    CHECK(s.frame() != "idle");
+    std::printf("ok: each widget can be controlled\n");
+}
+
 void test_classic_api() {
     State<int> sel = mutableStateOf(1);
     Scene s([sel](ComposeScope& c) {
@@ -370,6 +418,8 @@ int main() {
     test_placement();
     test_changes_while_open();
     test_hover_repaints();
+    test_controlled();
+    test_controlled_widgets();
     test_classic_api();
     std::printf("Choice tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

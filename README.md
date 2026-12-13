@@ -389,8 +389,8 @@ live percentage label driven by the same state.
 
 ## Choosing an option
 
-Three widgets pick one of several options. The index of the selected one lives
-in a `State<int>`, which they read and write:
+Three widgets pick one of several options. The index of the selected one can
+live in a `State<int>`, which they read and write:
 
 ```cpp
 static Element Simulation() {
@@ -403,6 +403,18 @@ static Element Simulation() {
         RadioGroup(weather, {"Calm", "Windy", "Stormy"}));
 }
 ```
+
+When the value lives elsewhere, pass the index and a function to call instead.
+The widget keeps no copy of its own, so it shows a choice only once you pass the
+new index:
+
+```cpp
+SegmentedButtons(sim.status().speed, {"1x", "10x", "100x"},
+                 [](int i) { sim.send(SetSpeed{i}); });
+```
+
+The index must come from something that recomposes the UI when it changes, such
+as a `State` or a `SharedState`.
 
 - **Which one:** `SegmentedButtons` for a few short options, `RadioGroup` for a few
   longer ones, `Dropdown` for many options or little room.
