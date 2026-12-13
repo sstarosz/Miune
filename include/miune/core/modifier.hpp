@@ -148,10 +148,12 @@ struct Modifier {
     //   Modifier{}.cursor(dragging ? Cursor::Grabbing : Cursor::Grab)
     Modifier& cursor(Cursor c) { cursor_ = c; return *this; }
     Modifier& align(Align a) { align_ = a; return *this; }
-    // In a Row or Column: the child gets its own size plus this share of the
-    // space that is left, and its content is laid out for that size. A Row
-    // measures its children with no limit on the width (a Column, on the
-    // height), so without weight() fillMaxWidth() does nothing on a child of a
+    // In a Row or Column: the children without weight() are measured first, and
+    // the weighted ones split the width (Column: height) that is left, in
+    // proportion to their weights, whatever the size of their content. Where
+    // there is no limit, as along a ScrollColumn, weight() does nothing.
+    // A Row measures a child without weight() with no limit on the width (a
+    // Column, on the height), so fillMaxWidth() does nothing on a child of a
     // Row, and fillMaxHeight() nothing on a child of a Column.
     Modifier& weight(float w) { weight_ = w; return *this; }
     Modifier& fillMaxWidth() { fillMaxWidth_ = true; fillFraction_ = 1.f; return *this; }
