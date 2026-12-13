@@ -50,6 +50,12 @@ While the version is 0.x, a minor release may break the API.
   `Key::S` with `Mods::Ctrl`) or the character a key types (`Char{'+'}`).
   Keys go to the focused widget first, and a focused text field keeps the keys
   that type. Alt keys and F10 reach them too.
+- **Images:** `Image(bitmap, Modifier, ContentScale)` shows a picture. It is
+  one DIP per pixel and shrinks to fit. `ContentScale` is `Fit`, `Crop`,
+  `FillBounds` or `None`.
+- **PNG files:** `loadPng(path)` and `decodePng(bytes)` read every kind of PNG
+  into a `Bitmap`, with no extra library. A broken file gives an empty
+  `Bitmap` and an error message.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed.
@@ -74,12 +80,19 @@ While the version is 0.x, a minor release may break the API.
   instead of an `int` bitmask. `Key::ModShift` & co. are now `Mods::Shift` & co.
   `PointerEvent::mods` and the `mods` of the `Composer` mouse functions are
   `Mods` too.
+- **`Image` is now `Bitmap`**, so the name `Image` is free for the element.
+  Copies of a `Bitmap` share their pixels; writing through `rgba()` copies them
+  first.
+- The golden PNG files of the visual tests had no zlib checksum. They are valid
+  PNG files now, with the same pixels.
 - `Node::handleKeyDown` takes a `KeyEvent`. `Composer::handleKeyDown` takes a
   `KeyEvent` or a `Key` with optional `Mods`, character and repeat flag, and
   returns whether the key was used.
 
 ### Fixed
 
+- The Vulkan canvas draws images larger than 254 pixels. It used to skip them.
+  Images larger than the GPU allows are scaled down first.
 - The headers compile in a C++23 project. `miune/core/node.hpp` and
   `composer.hpp` destroyed a `std::unique_ptr` of a type that was still
   incomplete, which MSVC 14.52 and Clang reject there.

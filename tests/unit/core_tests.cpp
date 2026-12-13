@@ -558,13 +558,13 @@ static void test_state_and_composer_lifetimes() {
 
 // Backends key their GPU copies by contentId(), so it must follow the pixels.
 static void test_image_content_id() {
-    Image a(1, 1, {1, 2, 3, 4});
-    const Image copy = a;
+    Bitmap a(1, 1, {1, 2, 3, 4});
+    const Bitmap copy = a;
     CHECK(copy.contentId() == a.contentId());
     a.rgba()[0] = 9;
     CHECK(copy.contentId() != a.contentId());
     const auto edited = a.contentId();
-    a = Image(1, 1, {1, 2, 3, 4});      // same object, new content
+    a = Bitmap(1, 1, {1, 2, 3, 4});      // same object, new content
     CHECK(a.contentId() != edited);
     std::printf("ok: image content id\n");
 }

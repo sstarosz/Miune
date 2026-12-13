@@ -420,7 +420,7 @@ int main() {
     cv.drawPoints({Point{30, 40}, Point{60, 40}}, Color{200, 30, 30, 255}, 5.f);
     cv.drawPolyline({Point{10, 100}, Point{80, 100}, Point{80, 160}},
                     Color{30, 30, 200, 255}, 4.f);
-    Image img(4, 4, std::vector<std::uint8_t>{
+    Bitmap img(4, 4, std::vector<std::uint8_t>{
                   255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
                   255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
                   255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
@@ -472,7 +472,7 @@ int main() {
     cv.beginFrame();
     cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
     cv.drawPolyline({Point{20, 20}, Point{100, 100}}, Color{30, 30, 200, 255}, 4.f);
-    img = Image(1, 1, {10, 200, 10, 255});   // same object, other pixels
+    img = Bitmap(1, 1, {10, 200, 10, 255});   // same object, other pixels
     cv.drawImage(img, Rect{120, 20, 40, 40});
     cv.endFrame();
     CHECK(cv.readPixels(buf, w, h));
@@ -485,13 +485,13 @@ int main() {
     // More images than the array holds: it starts over instead of refusing
     // every new image from then on.
     for (int i = 0; i < 200; ++i) {
-        const Image big(120, 120, std::vector<std::uint8_t>(120 * 120 * 4, 255));
+        const Bitmap big(120, 120, std::vector<std::uint8_t>(120 * 120 * 4, 255));
         cv.beginFrame();
         cv.fillRect(Rect{0, 0, W, H}, Color{0, 0, 0, 255});
         cv.drawImage(big, Rect{0, 0, 40, 40});
         cv.endFrame();
     }
-    const Image last(1, 1, {10, 200, 10, 255});
+    const Bitmap last(1, 1, {10, 200, 10, 255});
     for (int i = 0; i < 2; ++i) {   // at most one frame is skipped on overflow
         cv.beginFrame();
         cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
@@ -501,6 +501,77 @@ int main() {
     CHECK(cv.readPixels(buf, w, h));
     CHECK(nearColor(at(buf, w, 140, 40), 10, 200, 10));
 
+    // ---- frame 6c: images larger than an atlas page get their own texture ----
+    {
+        // Left half one color, right half another.
+        const auto halves = [](int bw, int bh, Color a, Color b) {
+            std::vector<std::uint8_t> px(static_cast<std::size_t>(bw) * bh * 4);
+            for (int y = 0; y < bh; ++y)
+                for (int x = 0; x < bw; ++x) {
+                    const Color c = x < bw / 2 ? a : b;
+                    std::uint8_t* p = &px[(static_cast<std::size_t>(y) * bw + x) * 4];
+                    p[0] = c.r;
+                    p[1] = c.g;
+                    p[2] = c.b;
+                    p[3] = 255;
+                }
+            return Bitmap(bw, bh, std::move(px));
+        };
+        const Color red{220, 30, 30, 255}, blue{30, 30, 220, 255};
+        const Color green{30, 200, 30, 255}, yellow{240, 200, 20, 255};
+        const Bitmap bigA = halves(600, 400, red, blue);
+        const Bitmap bigB = halves(300, 300, green, yellow);
+        const Bitmap tiny(1, 1, {200, 30, 200, 255});
+
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        cv.drawImage(bigA, Rect{10, 10, 120, 80});
+        cv.fillRect(Rect{60, 40, 10, 10}, Color{0, 0, 0, 255});   // on top of it
+        cv.drawImage(tiny, Rect{140, 10, 20, 20});               // between two
+        cv.drawImage(bigB, Rect{170, 10, 60, 60});
+        cv.pushClip(Rect{10, 100, 40, 40});
+        cv.drawImage(bigA, Rect{10, 100, 120, 80});               // clipped
+        cv.popClip();
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        CHECK(nearColor(at(buf, w, 30, 50), 220, 30, 30));      // left half
+        CHECK(nearColor(at(buf, w, 110, 50), 30, 30, 220));     // right half
+        CHECK(nearColor(at(buf, w, 65, 45), 0, 0, 0));          // drawn after
+        CHECK(nearColor(at(buf, w, 150, 20), 200, 30, 200));    // small image
+        CHECK(nearColor(at(buf, w, 180, 40), 30, 200, 30));     // second big
+        CHECK(nearColor(at(buf, w, 220, 40), 240, 200, 20));
+        CHECK(nearColor(at(buf, w, 30, 120), 220, 30, 30));     // inside clip
+        CHECK(nearColor(at(buf, w, 80, 120), 255, 255, 255));   // outside clip
+
+        // Many big images, more than the budget holds: the old ones are freed
+        // and new ones still draw.
+        for (int i = 0; i < 300; ++i) {
+            const Bitmap b = halves(1024, 1024, Color{static_cast<std::uint8_t>(i), 0, 0, 255},
+                                    Color{0, 0, static_cast<std::uint8_t>(i), 255});
+            cv.beginFrame();
+            cv.drawImage(b, Rect{0, 0, 40, 40});
+            cv.endFrame();
+        }
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        cv.drawImage(bigB, Rect{170, 10, 60, 60});   // kept alive all along
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        CHECK(nearColor(at(buf, w, 180, 40), 30, 200, 30));
+        CHECK(nearColor(at(buf, w, 220, 40), 240, 200, 20));
+
+        // Wider than any texture the device allows: it is scaled down first.
+        const Bitmap wide = halves(40000, 4, red, blue);
+        cv.beginFrame();
+        cv.fillRect(Rect{0, 0, W, H}, Color{255, 255, 255, 255});
+        cv.drawImage(wide, Rect{10, 10, 200, 40});
+        cv.endFrame();
+        CHECK(cv.readPixels(buf, w, h));
+        CHECK(nearColor(at(buf, w, 40, 30), 220, 30, 30));
+        CHECK(nearColor(at(buf, w, 180, 30), 30, 30, 220));
+        std::printf("  big images ok\n");
+    }
+
     // ---- frame 7: compare against the software RasterCanvas reference ----
     // Renders the SAME scene through the headless rasterizer and the Vulkan
     // backend, then compares the two pixel buffers (tolerating AA edges).
@@ -508,7 +579,7 @@ int main() {
         const int RW = W, RH = H;
         miune::visualtest::RasterCanvas ref;
         ref.resize(RW, RH);
-        const Image refImg(4, 4, std::vector<std::uint8_t>{
+        const Bitmap refImg(4, 4, std::vector<std::uint8_t>{
                              255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
                              255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
                              255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
@@ -583,7 +654,7 @@ int main() {
     {
         miune::visualtest::RasterCanvas ref;
         ref.resize(W, H);
-        const Image dot(1, 1, {10, 200, 10, 255});
+        const Bitmap dot(1, 1, {10, 200, 10, 255});
         auto scene = [&](Canvas& c) {
             c.pushTransform(Affine2D::translate(20.f, 10.f) * Affine2D::scale(5.f));
             c.fillRect(Rect{0, 0, 10, 10}, blue);

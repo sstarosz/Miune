@@ -448,6 +448,82 @@ struct DrawAreaNode : Node {
 };
 
 // ---------------------------------------------------------------------------
+// ImageNode — a bitmap (see Image in element.hpp).
+// ---------------------------------------------------------------------------
+
+// How an Image fills its element when their shapes differ.
+enum class ContentScale {
+    Fit,         // as large as fits, whole, keeping its shape (the default)
+    Crop,        // covers the element, keeping its shape; the rest is cut off
+    FillBounds,  // stretched to the element
+    None,        // at its own size, centered; cut off if larger
+};
+
+struct ImageNode : Node {
+    Bitmap bitmap;
+    ContentScale scale = ContentScale::Fit;
+
+    ImageNode(Modifier m, Bitmap b, ContentScale s = ContentScale::Fit)
+        : Node(NodeKind::Image, std::move(m)), bitmap(std::move(b)), scale(s) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& o = static_cast<const ImageNode&>(src);
+        bitmap = o.bitmap;
+        scale = o.scale;
+    }
+
+    // Its own size is the bitmap's, one pixel per DIP, made smaller to fit
+    // the space it is given.
+    Size measure(const Constraints& c, Composer&) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            if (bitmap.empty()) return Size{0, 0};
+            const double w = bitmap.width(), h = bitmap.height();
+            double f = 1.0;
+            if (ic.hasBoundedWidth() && w > ic.maxW) f = std::min(f, ic.maxW / w);
+            if (ic.hasBoundedHeight() && h > ic.maxH) f = std::min(f, ic.maxH / h);
+            return Size{static_cast<int>(std::lround(w * f)),
+                        static_cast<int>(std::lround(h * f))};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    // Where the bitmap goes in area.
+    RectF destination(const Rect& area) const {
+        const float w = static_cast<float>(bitmap.width());
+        const float h = static_cast<float>(bitmap.height());
+        float f = 1.f;
+        switch (scale) {
+            case ContentScale::FillBounds: return RectF(area);
+            case ContentScale::Fit: f = std::min(area.w / w, area.h / h); break;
+            case ContentScale::Crop: f = std::max(area.w / w, area.h / h); break;
+            case ContentScale::None: break;
+        }
+        const float dw = w * f, dh = h * f;
+        return RectF(static_cast<float>(area.x) + (static_cast<float>(area.w) - dw) / 2.f,
+                     static_cast<float>(area.y) + (static_cast<float>(area.h) - dh) / 2.f, dw, dh);
+    }
+
+    void draw(Canvas& cv) override {
+        const Rect area = innerBounds();
+        if (bitmap.empty() || area.w <= 0 || area.h <= 0) return;
+        const RectF dest = destination(area);
+        const bool overflows = dest.x < static_cast<float>(area.x) ||
+                               dest.y < static_cast<float>(area.y) ||
+                               dest.x + dest.w > static_cast<float>(area.x + area.w) ||
+                               dest.y + dest.h > static_cast<float>(area.y + area.h);
+        if (overflows) cv.pushClip(area);
+        cv.drawImage(bitmap, dest);
+        if (overflows) cv.popClip();
+    }
+};
+
+// ---------------------------------------------------------------------------
 // SwitchNode — controlled toggle track + knob.
 // ---------------------------------------------------------------------------
 struct SwitchNode : Node {
@@ -2075,6 +2151,11 @@ inline void Spacer(ComposeScope& s, const Modifier& m = {}) {
 inline void DrawArea(ComposeScope& s, const Modifier& m,
                      std::function<void(DrawScope&)> onDraw) {
     s.emit<DrawAreaNode>(m, std::move(onDraw));
+}
+
+inline void Image(ComposeScope& s, Bitmap bitmap, const Modifier& m = {},
+                  ContentScale scale = ContentScale::Fit) {
+    s.emit<ImageNode>(m, std::move(bitmap), scale);
 }
 
 inline void Switch(ComposeScope& s, bool on, const Modifier& m = {}) {

@@ -75,11 +75,11 @@ public:
         drawText(text, font, c, Point{static_cast<float>(x), static_cast<float>(y)});
     }
     void drawText(std::string_view text, const Font& font, Color c, Point at) override;
-    void drawImage(const Image& img, const Rect& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const Rect& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override {
         drawImage(img, RectF(dest), rotationDegrees, pivotX, pivotY);
     }
-    void drawImage(const Image& img, const RectF& dest, float rotationDegrees = 0.f,
+    void drawImage(const Bitmap& img, const RectF& dest, float rotationDegrees = 0.f,
                    float pivotX = 0.5f, float pivotY = 0.5f) override;
     void drawPolyline(const std::vector<Point>& pts, Color c, float width) override {
         stroke(pts, false, c, {.width = width});
