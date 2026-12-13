@@ -3,7 +3,9 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,13 +23,33 @@
 namespace miune { inline namespace v1 {
 
 // ---------------------------------------------------------------------------
-// ChoiceNode — what the three have in common: options, of which a State<int>
-// holds the index of the selected one (any other number: none). The section
-// that built the node is subscribed to it. One Tab stop; the arrows, Home and
-// End select.
+// ChoiceSelection — where the index of the selected option is kept: in a
+// State<int>, which a choice writes, or with the app, which passes the index
+// and is told about a choice.
+// ---------------------------------------------------------------------------
+struct ChoiceSelection {
+    std::optional<State<int>> state;
+    int index = -1;                      // without a state
+    std::function<void(int)> onSelect;   // without a state
+
+    ChoiceSelection(State<int> s) : state(std::move(s)) {}
+    ChoiceSelection(int i, std::function<void(int)> fn) : index(i), onSelect(std::move(fn)) {}
+
+    int get() const { return state ? state->get() : index; }
+    void set(int i) const {
+        if (state) *state = i;
+        else if (onSelect) onSelect(i);
+    }
+};
+
+// ---------------------------------------------------------------------------
+// ChoiceNode — what the three have in common: options, one of which may be
+// selected (see ChoiceSelection; any number that is not an index: none). The
+// section that built the node is subscribed to a State that holds it. One Tab
+// stop; the arrows, Home and End select.
 // ---------------------------------------------------------------------------
 struct ChoiceNode : Node {
-    State<int> value;
+    ChoiceSelection value;
     std::vector<std::string> options;
     Theme theme;
     int widest_ = 0;   // text sizes, from measure()
@@ -36,7 +58,7 @@ struct ChoiceNode : Node {
     int pressX_ = -1, pressY_ = -1;
     int hoverX_ = -1, hoverY_ = -1;
 
-    ChoiceNode(NodeKind k, Modifier m, State<int> v, std::vector<std::string> options_,
+    ChoiceNode(NodeKind k, Modifier m, ChoiceSelection v, std::vector<std::string> options_,
                Theme t)
         : Node(k, std::move(m)), value(std::move(v)), options(std::move(options_)),
           theme(std::move(t)) {
@@ -59,7 +81,7 @@ struct ChoiceNode : Node {
         return i >= 0 && i < count() ? i : -1;
     }
     void choose(int i) {
-        if (i >= 0 && i < count() && i != value.get()) value = i;
+        if (i >= 0 && i < count() && i != value.get()) value.set(i);
     }
 
     // The option at a point, or -1.
@@ -135,7 +157,7 @@ protected:
 // SegmentedButtonsNode — the options side by side, equally wide.
 // ---------------------------------------------------------------------------
 struct SegmentedButtonsNode : ChoiceNode {
-    SegmentedButtonsNode(Modifier m, State<int> v, std::vector<std::string> options_,
+    SegmentedButtonsNode(Modifier m, ChoiceSelection v, std::vector<std::string> options_,
                          Theme t = currentTheme())
         : ChoiceNode(NodeKind::SegmentedButtons, std::move(m), std::move(v),
                      std::move(options_), std::move(t)) {}
@@ -181,7 +203,7 @@ struct RadioGroupNode : ChoiceNode {
     static constexpr int kMark = 16;
     static constexpr int kRing = 3;   // between the mark and the focus ring's edge
 
-    RadioGroupNode(Modifier m, State<int> v, std::vector<std::string> options_,
+    RadioGroupNode(Modifier m, ChoiceSelection v, std::vector<std::string> options_,
                    Theme t = currentTheme())
         : ChoiceNode(NodeKind::RadioGroup, std::move(m), std::move(v), std::move(options_),
                      std::move(t)) {}
@@ -244,7 +266,7 @@ struct DropdownNode : ChoiceNode {
     bool barDragging_ = false;
     int barGrabY_ = 0;   // pointer offset from the thumb's top at press
 
-    DropdownNode(Modifier m, State<int> v, std::vector<std::string> options_,
+    DropdownNode(Modifier m, ChoiceSelection v, std::vector<std::string> options_,
                  Theme t = currentTheme())
         : ChoiceNode(NodeKind::Dropdown, std::move(m), std::move(v), std::move(options_),
                      std::move(t)) {}
@@ -418,15 +440,22 @@ struct DropdownNode : ChoiceNode {
 };
 
 // ---------------------------------------------------------------------------
-// Pick one of several options. `selected` holds the index of the option, and
-// is read and written like the value of a Slider:
+// Pick one of several options. `selected` is the index of the option. Either a
+// State<int> holds it, which is read and written like the value of a Slider:
 //
 //   static Element Speed() {
 //       auto speed = rememberState(0);
 //       return SegmentedButtons(speed, {"1x", "10x", "100x"});
 //   }
 //
-// Any other number, such as -1, means that none is selected yet.
+// Or the app keeps it: each widget also takes the index itself and a function
+// that is told which other option was chosen. The widget shows the choice only
+// once the app passes the new index:
+//
+//   return SegmentedButtons(sim.status().speed, {"1x", "10x", "100x"},
+//                           [](int i) { sim.send(SetSpeed{i}); });
+//
+// Any number that is not an index, such as -1, means that none is selected.
 // ---------------------------------------------------------------------------
 
 // A box with the selected option that opens a list of all. For many options, or
@@ -436,6 +465,11 @@ inline Element Dropdown(State<int> selected, std::vector<std::string> options,
     return Element(std::make_unique<DropdownNode>(std::move(m), std::move(selected),
                                                   std::move(options)));
 }
+inline Element Dropdown(int selected, std::vector<std::string> options,
+                        std::function<void(int)> onSelect, Modifier m = {}) {
+    return Element(std::make_unique<DropdownNode>(
+        std::move(m), ChoiceSelection(selected, std::move(onSelect)), std::move(options)));
+}
 
 // All options in a row. For a few short ones.
 inline Element SegmentedButtons(State<int> selected, std::vector<std::string> options,
@@ -443,12 +477,22 @@ inline Element SegmentedButtons(State<int> selected, std::vector<std::string> op
     return Element(std::make_unique<SegmentedButtonsNode>(std::move(m), std::move(selected),
                                                           std::move(options)));
 }
+inline Element SegmentedButtons(int selected, std::vector<std::string> options,
+                                std::function<void(int)> onSelect, Modifier m = {}) {
+    return Element(std::make_unique<SegmentedButtonsNode>(
+        std::move(m), ChoiceSelection(selected, std::move(onSelect)), std::move(options)));
+}
 
 // All options below each other. For a few longer ones.
 inline Element RadioGroup(State<int> selected, std::vector<std::string> options,
                           Modifier m = {}) {
     return Element(std::make_unique<RadioGroupNode>(std::move(m), std::move(selected),
                                                     std::move(options)));
+}
+inline Element RadioGroup(int selected, std::vector<std::string> options,
+                          std::function<void(int)> onSelect, Modifier m = {}) {
+    return Element(std::make_unique<RadioGroupNode>(
+        std::move(m), ChoiceSelection(selected, std::move(onSelect)), std::move(options)));
 }
 
 // Classic API.
@@ -463,6 +507,18 @@ inline void SegmentedButtons(ComposeScope& s, State<int> selected,
 inline void RadioGroup(ComposeScope& s, State<int> selected, std::vector<std::string> options,
                        const Modifier& m = {}) {
     s.emit<RadioGroupNode>(m, std::move(selected), std::move(options));
+}
+inline void Dropdown(ComposeScope& s, int selected, std::vector<std::string> options,
+                     std::function<void(int)> onSelect, const Modifier& m = {}) {
+    s.emit<DropdownNode>(m, ChoiceSelection(selected, std::move(onSelect)), std::move(options));
+}
+inline void SegmentedButtons(ComposeScope& s, int selected, std::vector<std::string> options,
+                             std::function<void(int)> onSelect, const Modifier& m = {}) {
+    s.emit<SegmentedButtonsNode>(m, ChoiceSelection(selected, std::move(onSelect)), std::move(options));
+}
+inline void RadioGroup(ComposeScope& s, int selected, std::vector<std::string> options,
+                       std::function<void(int)> onSelect, const Modifier& m = {}) {
+    s.emit<RadioGroupNode>(m, ChoiceSelection(selected, std::move(onSelect)), std::move(options));
 }
 
 } // namespace v1
