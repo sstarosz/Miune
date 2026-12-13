@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "miune/miune.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 

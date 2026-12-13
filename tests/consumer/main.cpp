@@ -13,6 +13,7 @@
 #endif
 #include <miune/core/element.hpp>
 #include <miune/miune.hpp>
+#include <miune/testing/recording_canvas.hpp>
 
 #include <cstdio>
 #include <cstring>
@@ -23,6 +24,9 @@ int main() {
     // The generated version header must be installed with the package.
     std::printf("Miune %s\n", MIUNE_VERSION_STRING);
     if (std::strlen(MIUNE_VERSION_STRING) == 0) return 1;
+    // The testing helper is installed too.
+    test::Scene scene(elementRoot([]() -> Element { return Text("headless"); }));
+    if (!scene.canvas.findText("headless")) return 1;
 #ifdef _WIN32
     AppConfig cfg;
     cfg.title = "consumer smoke";
