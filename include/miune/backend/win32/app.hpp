@@ -102,6 +102,7 @@ private:
     void onChar(WPARAM wp);
     void updateViewport();
     void invalidateIfNeeded();
+    void updateCursor();   // shows Composer::cursor() when it changed
     void scheduleEffectTimer();
 
     int toDipX(int px) const;
@@ -113,6 +114,7 @@ private:
     Composer composer_;
     bool trackingMouse_ = false;
     int heldButtons_ = 0;   // PointerButton bits; the mouse is captured while any is
+    Cursor shownCursor_ = Cursor::Default;
     WCHAR pendingHighSurrogate_ = 0;   // first half of an in-flight UTF-16 pair
     int viewportW_ = 0;
     int viewportH_ = 0;

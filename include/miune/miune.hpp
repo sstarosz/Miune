@@ -10,6 +10,7 @@
 #include "miune/core/choice.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
+#include "miune/core/cursor.hpp"
 #include "miune/core/draw_scope.hpp"
 #include "miune/core/effect.hpp"
 #include "miune/core/element.hpp"

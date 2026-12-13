@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <map>
+#include <utility>
+#include <vector>
 #include <windowsx.h>
 
 #ifdef MIUNE_HAS_VULKAN
@@ -72,6 +76,124 @@ void dropKeyChars(HWND hwnd) {
            (m.message == WM_CHAR || m.message == WM_SYSCHAR)) {
         PeekMessageW(&m, hwnd, m.message, m.message, PM_REMOVE);
     }
+}
+
+// Windows has no grab hands, so they are drawn here: 16 by 16 at 100%, with a
+// black outline ('X') and white inside ('o').
+constexpr const char* kOpenHand[16] = {
+    "................",
+    ".......XX.......",
+    "...XX.XooXXX....",
+    "..XooXXooXooX...",
+    "..XooXXooXooX.X.",
+    "...XooXooXooXXoX",
+    "...XooXooXooXooX",
+    ".XX.XoooooooXooX",
+    "XooXXooooooooooX",
+    "XoooXoooooooooX.",
+    ".XoooooooooooooX",
+    "..XooooooooooooX",
+    "..XoooooooooooX.",
+    "...XooooooooooX.",
+    "....XoooooooooX.",
+    ".....XoooooooX..",
+};
+constexpr const char* kClosedHand[16] = {
+    "................",
+    "................",
+    "................",
+    "....XX.XX.XX....",
+    "...XooXooXooXX..",
+    "...XooXooXooXoX.",
+    "...XooXooXooXoX.",
+    ".XXXoooooooooooX",
+    "XooXoooooooooooX",
+    "XoooooooooooooX.",
+    ".XooooooooooooX.",
+    "..XoooooooooooX.",
+    "...XooooooooooX.",
+    "....XooooooooX..",
+    ".....XoooooooX..",
+    "................",
+};
+
+// A cursor of the system's cursor size from 16 by 16 art, scaled by whole
+// pixels; the hotspot is in its middle.
+HCURSOR drawnCursor(const char* const* art, UINT dpi) {
+    const int size = std::max(16, GetSystemMetricsForDpi(SM_CXCURSOR, dpi));
+    const int s = std::max(1, std::min((size + 16) / 32, size / 16));
+    BITMAPV5HEADER bi{};
+    bi.bV5Size = sizeof(bi);
+    bi.bV5Width = size;
+    bi.bV5Height = -size;   // top-down rows
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+    void* bits = nullptr;
+    HDC dc = GetDC(nullptr);
+    HBITMAP color = CreateDIBSection(dc, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS,
+                                     &bits, nullptr, 0);
+    ReleaseDC(nullptr, dc);
+    if (!color || !bits) return nullptr;
+    auto* px = static_cast<std::uint32_t*>(bits);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const char c = x < 16 * s && y < 16 * s ? art[y / s][x / s] : '.';
+            px[static_cast<std::size_t>(y) * size + x] =
+                c == 'X' ? 0xFF000000u : c == 'o' ? 0xFFFFFFFFu : 0u;
+        }
+    }
+    // The alpha of the color bitmap decides; the mask only has to exist.
+    const std::vector<std::uint8_t> zeros(static_cast<std::size_t>((size + 15) / 16) * 2 * size);
+    HBITMAP mask = CreateBitmap(size, size, 1, 1, zeros.data());
+    ICONINFO ii{};
+    ii.fIcon = FALSE;
+    ii.xHotspot = static_cast<DWORD>(8 * s);
+    ii.yHotspot = static_cast<DWORD>(8 * s);
+    ii.hbmMask = mask;
+    ii.hbmColor = color;
+    HCURSOR cursor = mask ? CreateIconIndirect(&ii) : nullptr;
+    if (mask) DeleteObject(mask);
+    DeleteObject(color);
+    return cursor;
+}
+
+// The Windows cursor for c at the given DPI. Drawn ones are made once per size
+// and kept for the whole run.
+HCURSOR cursorHandle(Cursor c, UINT dpi) {
+    LPCTSTR id = IDC_ARROW;
+    switch (c) {
+        case Cursor::Grab:
+        case Cursor::Grabbing: {
+            static std::map<std::pair<int, UINT>, HCURSOR> drawn;
+            const auto key = std::make_pair(static_cast<int>(c), dpi);
+            auto it = drawn.find(key);
+            if (it == drawn.end()) {
+                it = drawn.emplace(key, drawnCursor(c == Cursor::Grab ? kOpenHand : kClosedHand,
+                                                    dpi)).first;
+            }
+            if (it->second) return it->second;
+            id = IDC_HAND;   // could not draw it
+            break;
+        }
+        case Cursor::Default:
+        case Cursor::Arrow: id = IDC_ARROW; break;
+        case Cursor::Hand: id = IDC_HAND; break;
+        case Cursor::Crosshair: id = IDC_CROSS; break;
+        case Cursor::Text: id = IDC_IBEAM; break;
+        case Cursor::Move: id = IDC_SIZEALL; break;
+        case Cursor::ResizeHorizontal: id = IDC_SIZEWE; break;
+        case Cursor::ResizeVertical: id = IDC_SIZENS; break;
+        case Cursor::ResizeDiagonal: id = IDC_SIZENWSE; break;
+        case Cursor::ResizeAntiDiagonal: id = IDC_SIZENESW; break;
+        case Cursor::Wait: id = IDC_WAIT; break;
+        case Cursor::NotAllowed: id = IDC_NO; break;
+    }
+    return LoadCursor(nullptr, id);
 }
 } // namespace
 
@@ -235,6 +357,14 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             invalidateIfNeeded();
             return 0;
         }
+        case WM_SETCURSOR:
+            // Over the client area the elements choose; the frame keeps its own.
+            if (LOWORD(lp) == HTCLIENT && reinterpret_cast<HWND>(wp) == hwnd_) {
+                shownCursor_ = composer_.cursor();
+                SetCursor(cursorHandle(shownCursor_, GetDpiForWindow(hwnd_)));
+                return TRUE;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_MOUSELEAVE:
             trackingMouse_ = false;
             composer_.handleMouseLeave();
@@ -340,6 +470,7 @@ void App::onPaint() {
         if (canvasOk && !canvas_->ok()) InvalidateRect(hwnd_, nullptr, FALSE);
     }
     EndPaint(hwnd_, &ps);
+    updateCursor();          // the elements under the mouse may have changed
     scheduleEffectTimer();   // composition may have launched or cancelled effects
 }
 
@@ -434,6 +565,18 @@ void App::updateViewport() {
 
 void App::invalidateIfNeeded() {
     if (hwnd_ && composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
+    updateCursor();
+}
+
+// WM_SETCURSOR only comes when the mouse moves and the window is not capturing
+// it, so a pointer that changes on a press or a recomposition is set here.
+void App::updateCursor() {
+    if (!hwnd_) return;
+    const Cursor c = composer_.cursor();
+    if (c == shownCursor_) return;
+    shownCursor_ = c;
+    if (trackingMouse_ || GetCapture() == hwnd_)
+        SetCursor(cursorHandle(c, GetDpiForWindow(hwnd_)));
 }
 
 int App::toDipX(int px) const {

@@ -11,6 +11,7 @@
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
+#include "miune/core/cursor.hpp"
 #include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/pointer.hpp"
@@ -48,6 +49,7 @@ struct Modifier {
     std::optional<ClickableSpec>  clickable_;
     std::optional<PointerSpec>    pointerInput_;
     std::optional<Align>          align_;
+    Cursor cursor_ = Cursor::Default;
     std::vector<std::function<bool(const KeyEvent&)>> onKey_;
     float weight_ = 0.f;             // consumed by Row/Column parents
     int   cornerRadius_ = 0;         // used by background/border drawing
@@ -138,6 +140,13 @@ struct Modifier {
     Modifier& shortcut(Char ch, std::function<void()> f) {
         return shortcut(ch, Mods::None, std::move(f));
     }
+    // The mouse pointer over this element and the elements inside it that
+    // set none themselves. It stays while a button pressed here is held, even
+    // outside of the element. Change it with a State to show another one, e.g.
+    // Cursor::Grabbing during a drag.
+    //
+    //   Modifier{}.cursor(dragging ? Cursor::Grabbing : Cursor::Grab)
+    Modifier& cursor(Cursor c) { cursor_ = c; return *this; }
     Modifier& align(Align a) { align_ = a; return *this; }
     Modifier& weight(float w) { weight_ = w; return *this; }
     Modifier& fillMaxWidth() { fillMaxWidth_ = true; fillFraction_ = 1.f; return *this; }

@@ -56,9 +56,14 @@ While the version is 0.x, a minor release may break the API.
 - **PNG files:** `loadPng(path)` and `decodePng(bytes)` read every kind of PNG
   into a `Bitmap`, with no extra library. A broken file gives an empty
   `Bitmap` and an error message.
+- **Mouse pointer:** `Modifier::cursor(Cursor)` sets the pointer over an
+  element and the elements inside it: an arrow, a hand, open and closed grab
+  hands, a crosshair, the I-beam, move and resize arrows, wait and not-allowed.
+  The pointer of a pressed element stays until the release. Text fields show
+  the I-beam by themselves. `Composer::cursor()` tells a host which to show.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
-  and zoomed.
+  and zoomed. It shows a grab hand over the plot.
 
 ### Changed
 

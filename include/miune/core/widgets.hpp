@@ -630,6 +630,7 @@ struct TextFieldNode : Node {
 
     bool isFocusable() const override { return true; }
     bool takesText() const override { return true; }
+    Cursor ownCursor() const override { return Cursor::Text; }
 
     bool hasSelection() const {
         return selAnchor >= 0 && selAnchor != caret;
@@ -906,6 +907,7 @@ struct TextAreaNode : Node {
 
     bool isFocusable() const override { return true; }
     bool takesText() const override { return true; }
+    Cursor ownCursor() const override { return Cursor::Text; }
 
     bool hasSelection() const {
         return selAnchor >= 0 && selAnchor != caret;
