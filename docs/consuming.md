@@ -11,7 +11,9 @@ give you the same targets:
 
 Versioning: Miune follows SemVer. While it is 0.x, a minor bump (0.1 → 0.2) may
 break the API, so `find_package(Miune 0.1)` only accepts 0.1.x. Pin the
-version you build against.
+version you build against. `main` always carries the next version with a
+`-dev` marker (for example 0.2.0-dev in `MIUNE_VERSION_STRING`), and
+`find_package(Miune 0.2)` accepts it, so an app can follow `main`.
 
 ## 1. Installed package (simplest)
 

@@ -72,6 +72,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Version:** `main` carries the next version with a pre-release marker:
+  `MIUNE_VERSION_STRING` is "0.2.0-dev" and the new `MIUNE_VERSION_PRERELEASE`
+  is "dev". `find_package(Miune 0.2)` finds it, so an app can follow `main`.
 - `weight()` works as in Compose: the weighted children of a `Row` or `Column`
   split the space the others leave, whatever the size of their content. Two
   children with `weight(1)` are now equally big. Before, each got the size of

@@ -10,7 +10,7 @@
 #   Miune::vulkan  Vulkan canvas backend, when the package was built with it.
 #
 # Usage:
-#   find_package(Miune 0.1 REQUIRED)                    # or COMPONENTS win32 vulkan
+#   find_package(Miune 0.2 REQUIRED)                    # or COMPONENTS win32 vulkan
 #   target_link_libraries(app PRIVATE Miune::win32)     # windowed app
 #   target_link_libraries(app PRIVATE Miune::core)      # headless / tests
 #
