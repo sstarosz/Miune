@@ -1,8 +1,17 @@
 cmake_minimum_required(VERSION 3.21)
 project(Miune
-  VERSION 0.1.0
+  VERSION 0.2.0
   DESCRIPTION "Compose-style declarative UI library for C++20"
   LANGUAGES CXX)
+
+# Pre-release marker of the version string. main carries the next version with
+# "-dev"; a release clears it, so a tag reads "0.2.0" and main "0.2.0-dev".
+set(MIUNE_VERSION_PRERELEASE "dev")
+if(MIUNE_VERSION_PRERELEASE)
+  set(MIUNE_VERSION_STRING "${PROJECT_VERSION}-${MIUNE_VERSION_PRERELEASE}")
+else()
+  set(MIUNE_VERSION_STRING "${PROJECT_VERSION}")
+endif()
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
