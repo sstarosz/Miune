@@ -1,5 +1,5 @@
-// Miune — widgets to pick one of several options: Dropdown, SegmentedButtons
-// and RadioGroup.
+// Miune — widgets to pick one of several options: Dropdown, SegmentedButtons,
+// RadioGroup, and TabRow to switch between views.
 #pragma once
 
 #include <algorithm>
@@ -250,6 +250,72 @@ struct RadioGroupNode : ChoiceNode {
 };
 
 // ---------------------------------------------------------------------------
+// TabRowNode — tab titles in a row, each as wide as its title, on a line that
+// runs under the whole row. The selected one has a bar under it.
+// ---------------------------------------------------------------------------
+struct TabRowNode : ChoiceNode {
+    static constexpr int kPadX = 16;      // left and right of a title
+    static constexpr int kPadY = 10;      // above and below it
+    static constexpr int kIndicator = 3;  // the bar under the selected tab
+
+    std::vector<int> widths_;   // of the tabs, from measure()
+
+    TabRowNode(Modifier m, ChoiceSelection v, std::vector<std::string> options_,
+               Theme t = currentTheme())
+        : ChoiceNode(NodeKind::TabRow, std::move(m), std::move(v), std::move(options_),
+                     std::move(t)) {}
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        widths_.clear();
+        for (const std::string& s : options)
+            widths_.push_back(comp.measureText(s, font()).w + 2 * kPadX);
+        return ChoiceNode::measure(c, comp);
+    }
+    Size contentSize() const override {
+        int w = 0;
+        for (int tw : widths_) w += tw;
+        return {w, textH_ + 2 * kPadY};
+    }
+
+    Rect tab(int i) const {
+        const Rect b = innerBounds();
+        int x = b.x;
+        for (int j = 0; j < i && j < static_cast<int>(widths_.size()); ++j) x += widths_[j];
+        const int w = i < static_cast<int>(widths_.size()) ? widths_[i] : 0;
+        return {x, b.y, w, b.h};
+    }
+    int optionAt(int x, int y) const override {
+        if (!innerBounds().contains(x, y)) return -1;
+        for (int i = 0; i < count(); ++i)
+            if (tab(i).contains(x, y)) return i;
+        return -1;
+    }
+
+    void draw(Canvas& cv) override {
+        const Rect b = innerBounds();
+        if (b.w <= 0 || b.h <= 0) return;
+        cv.pushClip(b);
+        cv.fillRect(Rect{b.x, b.bottom() - 1, b.w, 1}, theme.border);
+        const int sel = selected();
+        const int hover = hovered ? optionAt(hoverX_, hoverY_) : -1;
+        for (int i = 0; i < count(); ++i) {
+            const Rect t = tab(i);
+            if (i == hover) cv.fillRect(t, hoverColor());
+            if (i == sel) {
+                cv.fillRoundedRect(Rect{t.x + 4, t.bottom() - kIndicator, t.w - 8, kIndicator},
+                                   1.5f, theme.primary);
+            }
+            drawLabel(cv, options[static_cast<size_t>(i)],
+                      i == sel ? theme.primary : theme.textSecondary, t, true);
+            if (focused && i == std::max(sel, 0))
+                cv.strokeRoundedRect(Rect{t.x + 2, t.y + 2, t.w - 4, t.h - 4}, 4.f, 2.f,
+                                     theme.primary);
+        }
+        cv.popClip();
+    }
+};
+
+// ---------------------------------------------------------------------------
 // DropdownNode — shows the selected option; a click opens the list of all in a
 // popup below, or above where there is more room. A long list scrolls.
 // ---------------------------------------------------------------------------
@@ -495,6 +561,22 @@ inline Element RadioGroup(int selected, std::vector<std::string> options,
         std::move(m), ChoiceSelection(selected, std::move(onSelect)), std::move(options)));
 }
 
+// Tab titles in a row, to switch between views: the app shows the view of the
+// selected tab below it.
+//
+//   auto tab = rememberState(0);
+//   return Column(TabRow(tab, {"Map", "Dynamics"}, Modifier{}.fillMaxWidth()),
+//                 If(tab == 0, MapView()), If(tab == 1, DynamicsView()));
+inline Element TabRow(State<int> selected, std::vector<std::string> titles, Modifier m = {}) {
+    return Element(std::make_unique<TabRowNode>(std::move(m), std::move(selected),
+                                                std::move(titles)));
+}
+inline Element TabRow(int selected, std::vector<std::string> titles,
+                      std::function<void(int)> onSelect, Modifier m = {}) {
+    return Element(std::make_unique<TabRowNode>(
+        std::move(m), ChoiceSelection(selected, std::move(onSelect)), std::move(titles)));
+}
+
 // Classic API.
 inline void Dropdown(ComposeScope& s, State<int> selected, std::vector<std::string> options,
                      const Modifier& m = {}) {
@@ -519,6 +601,15 @@ inline void SegmentedButtons(ComposeScope& s, int selected, std::vector<std::str
 inline void RadioGroup(ComposeScope& s, int selected, std::vector<std::string> options,
                        std::function<void(int)> onSelect, const Modifier& m = {}) {
     s.emit<RadioGroupNode>(m, ChoiceSelection(selected, std::move(onSelect)), std::move(options));
+}
+
+inline void TabRow(ComposeScope& s, State<int> selected, std::vector<std::string> titles,
+                   const Modifier& m = {}) {
+    s.emit<TabRowNode>(m, std::move(selected), std::move(titles));
+}
+inline void TabRow(ComposeScope& s, int selected, std::vector<std::string> titles,
+                   std::function<void(int)> onSelect, const Modifier& m = {}) {
+    s.emit<TabRowNode>(m, ChoiceSelection(selected, std::move(onSelect)), std::move(titles));
 }
 
 } // namespace v1

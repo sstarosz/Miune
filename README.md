@@ -458,6 +458,22 @@ as a `State` or a `SharedState`.
   `Enter` or `Space` opens a dropdown and takes the marked option.
 - **No selection:** any number that is not an index, such as `-1`.
 
+### Tabs
+
+`TabRow` switches between views: a row of tab titles, each as wide as its title,
+with a bar under the selected one. It takes the same two forms of the index; the
+app shows the view of the selected tab below it.
+
+```cpp
+auto tab = rememberState(0);
+return Column(Modifier{}.fillMaxWidth().fillMaxHeight(),
+              TabRow(tab, {"Map", "Dynamics"}, Modifier{}.fillMaxWidth()),
+              If(tab.get() == 0, MapView()),
+              If(tab.get() == 1, DynamicsView()));   // e.g. a DrawArea with weight(1)
+```
+
+It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
+
 ## Images
 
 `Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG

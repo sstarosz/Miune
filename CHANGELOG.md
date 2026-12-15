@@ -9,6 +9,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Tabs:** `TabRow(selected, titles)` switches between views: tab titles in a
+  row, each as wide as its title, with a bar under the selected one. Like the
+  other choice widgets it takes a `State<int>` or the index and an on-select
+  function, is one `Tab` stop, and moves with the arrows, `Home` and `End`.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.

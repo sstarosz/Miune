@@ -1,4 +1,4 @@
-// Miune — headless tests for Dropdown, SegmentedButtons and RadioGroup, and for
+// Miune — headless tests for Dropdown, SegmentedButtons, RadioGroup and TabRow, and for
 // the popup support of the Composer behind the dropdown.
 
 #include <cstdio>
@@ -11,6 +11,7 @@
 #include "miune/core/element.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/widgets.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -390,6 +391,57 @@ void test_controlled_widgets() {
     std::printf("ok: each widget can be controlled\n");
 }
 
+void test_tab_row() {
+    State<int> sel = mutableStateOf(0);
+    // Tabs as wide as their titles plus 32: 53, 53, 67; 34 high. The row fills
+    // the 400 wide window.
+    Scene s(elementRoot([sel]() -> Element {
+        return TabRow(sel, {"one", "two", "three"}, Modifier{}.fillMaxWidth());
+    }));
+    const Node* row = s.comp.rootNode();
+    CHECK(row->bounds.w == 400 && row->bounds.h == 34);
+    s.click(60, 10);
+    CHECK(sel.get() == 1);
+    s.click(110, 33);
+    CHECK(sel.get() == 2);
+    s.click(300, 10);   // the row past the last tab
+    CHECK(sel.get() == 2);
+    s.comp.handleKeyDown(Key::Home);
+    CHECK(sel.get() == 0);
+    s.comp.handleKeyDown(Key::Right);
+    CHECK(sel.get() == 1);
+    CHECK(s.frame() == " one two three");
+    std::printf("ok: tab row takes clicks and keys\n");
+}
+
+// The app keeps the tab and swaps the view below; the view fills what is left.
+void test_tab_row_switches_views() {
+    State<int> tab = mutableStateOf(0); // the app's, read and written by it
+    Rect drawn{};
+    test::Scene s(
+        elementRoot([&]() -> Element {
+            return Column(
+                Modifier{}.fillMaxWidth().fillMaxHeight(),
+                TabRow(tab.get(), {"Map", "Dynamics"}, [&](int i) { tab = i; }),
+                If(tab.get() == 0, Text("the map")),
+                If(tab.get() == 1, DrawArea(Modifier{}.fillMaxWidth().weight(1), [&](DrawScope& d) {
+                       drawn = {0, 0, d.width(), d.height()};
+                   })));
+        }),
+        400,
+        300);
+    CHECK(s.canvas.findText("the map"));
+    CHECK(s.clickText("Dynamics"));
+    CHECK(tab.get() == 1);
+    s.frame(); // the app passed tab 1: the view changed
+    CHECK(!s.canvas.findText("the map"));
+    CHECK(drawn.w == 400 && drawn.h == 300 - 34);
+    CHECK(s.clickText("Map"));
+    s.frame();
+    CHECK(s.canvas.findText("the map"));
+    std::printf("ok: tab row switches views, a weighted view fills the rest\n");
+}
+
 void test_classic_api() {
     State<int> sel = mutableStateOf(1);
     Scene s([sel](ComposeScope& c) {
@@ -420,6 +472,8 @@ int main() {
     test_hover_repaints();
     test_controlled();
     test_controlled_widgets();
+    test_tab_row();
+    test_tab_row_switches_views();
     test_classic_api();
     std::printf("Choice tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
