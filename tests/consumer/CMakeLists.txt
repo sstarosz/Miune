@@ -15,7 +15,7 @@ project(MiuneConsumer LANGUAGES CXX)
 # On Windows, COMPONENTS win32 enforces that the backend is present in the
 # installed package; on other platforms the core-only package is used.
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(consumer main.cpp)

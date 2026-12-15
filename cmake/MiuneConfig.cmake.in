@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 
-# Miune — a Compose-style declarative UI library for C++20.
+# Miune — a Compose-style declarative UI library for C++23.
 #
 # Imported targets:
 #   Miune::core    header-only, backend-agnostic core (all platforms).

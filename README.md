@@ -1,6 +1,6 @@
 # Miune
 
-A **Jetpack-Compose-style declarative UI library for C++20**, with a
+A **Jetpack-Compose-style declarative UI library for C++23**, with a
 GPU-accelerated native Windows backend (Direct2D + DirectWrite) and an optional
 Vulkan one.
 

@@ -72,6 +72,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **C++23:** Miune now needs C++23 (`cxx_std_23` on `Miune::core`), so a
+  project that uses it is compiled as C++23 too. CI builds with MSVC and GCC.
 - **Version:** `main` carries the next version with a pre-release marker:
   `MIUNE_VERSION_STRING` is "0.2.0-dev" and the new `MIUNE_VERSION_PRERELEASE`
   is "dev". `find_package(Miune 0.2)` finds it, so an app can follow `main`.
