@@ -311,6 +311,9 @@ public:
 
     // The root scene node (after the first layout pass).
     Node* rootNode() const { return rootNode_; }
+    // The group of the root composable, from which all nodes are reached; null
+    // before the first update().
+    const Group* rootGroup() const { return root_; }
 
     // ---- effects (LaunchedEffect-style side channels) ---------------------
     // The coroutine layer (effect.hpp) registers resume/cancel thunks; the

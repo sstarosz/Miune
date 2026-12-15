@@ -62,6 +62,10 @@ While the version is 0.x, a minor release may break the API.
   hands, a crosshair, the I-beam, move and resize arrows, wait and not-allowed.
   The pointer of a pressed element stays until the release. Text fields show
   the I-beam by themselves. `Composer::cursor()` tells a host which to show.
+- **Testing without a window:** `miune/testing/recording_canvas.hpp` has
+  `test::RecordingCanvas`, which keeps the drawing calls, and `test::Scene`,
+  which runs a composition on it, clicks, and gives each node's bounds.
+  `Composer::rootGroup()` gives read access to the tree.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed. It shows a grab hand over the plot.

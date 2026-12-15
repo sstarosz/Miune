@@ -244,6 +244,39 @@ throwing composable leaves the last committed tree on screen and is retried on
 the next frame; a throwing effect is cancelled and never resumed; a throwing
 click handler only skips that click.
 
+## Testing without a window
+
+`miune/testing/recording_canvas.hpp` runs a UI headlessly. A `Scene` composes,
+lays out and draws it on a `RecordingCanvas`, which keeps the drawing calls:
+
+```cpp
+#include <miune/testing/recording_canvas.hpp>
+
+static Element Counter() {
+    auto count = rememberState(0);
+    return Column(Text(std::to_string(count)),
+                  Button("+1", Modifier{}.key("add").clickable([count] { count = count + 1; })));
+}
+
+miune::test::Scene scene(elementRoot(Counter), 400, 300);
+scene.clickText("+1");                        // or scene.click(x, y)
+scene.frame();                                // as a window does after input
+assert(scene.canvas.findText("1"));
+assert(scene.node("add")->bounds.h > 0);
+assert(scene.errors.empty());
+```
+
+- **Drawing:** `scene.canvas.calls` has the clips, rects, texts, lines, meshes
+  and images of the last drawn frame, with their colors. `of(kind)` and
+  `texts()` pick from them.
+- **Layout:** `scene.nodes()` lists every node with its bounds, and
+  `scene.nodes(NodeKind::Button)` or `scene.node(key)` find some of them.
+- **Input:** `scene.composer` takes keys, text, the wheel and mouse events.
+- **Time:** `scene.advance(ms)` runs a frame later, for effects that `delay()`.
+- **Text size** is 7 DIPs per character and 14 high (`canvas.charWidth`,
+  `canvas.lineHeight`), so a layout is the same on every machine, but not
+  exactly as in a window.
+
 ## Text input
 
 `TextField(State<std::string> value, Modifier{}.fillMaxWidth())` is a

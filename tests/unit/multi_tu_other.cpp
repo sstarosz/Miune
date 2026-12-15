@@ -1,5 +1,6 @@
 // Second translation unit of multi_tu_tests.cpp.
 #include "miune/miune.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
