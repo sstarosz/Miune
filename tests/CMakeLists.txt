@@ -35,11 +35,6 @@ miune_add_test(shared_state_tests unit/shared_state_tests.cpp LIBS Threads::Thre
 miune_add_test(multi_tu_tests unit/multi_tu_tests.cpp)
 target_sources(miune_multi_tu_tests PRIVATE unit/multi_tu_other.cpp)
 
-# The library asks for C++20, but a project on C++23 compiles these headers as
-# C++23, where std::unique_ptr is constexpr and so stricter about incomplete types.
-miune_add_test(cxx23_tests unit/core_tests.cpp)
-target_compile_features(miune_cxx23_tests PRIVATE cxx_std_23)
-
 # ---- stress: real demo UI driven through the input path, randomized fuzzing ----
 # The fuzzer runs a short default pass in CTest; stress it locally with
 #   miune_fuzz_tests --iterations 200000 --seed 7 --sections 32

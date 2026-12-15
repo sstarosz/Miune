@@ -2,7 +2,7 @@
 
 This document maps every major Jetpack Compose API to its Miune
 equivalent, with real code from both sides. It assumes Jetpack Compose
-(Kotlin) on the left and Miune (C++20, Win32 backend) on the right.
+(Kotlin) on the left and Miune (C++23, Win32 backend) on the right.
 
 ---
 

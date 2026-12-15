@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(Miune
   VERSION 0.2.0
-  DESCRIPTION "Compose-style declarative UI library for C++20"
+  DESCRIPTION "Compose-style declarative UI library for C++23"
   LANGUAGES CXX)
 
 # Pre-release marker of the version string. main carries the next version with
@@ -40,7 +40,7 @@ target_include_directories(miune_core INTERFACE
   $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-target_compile_features(miune_core INTERFACE cxx_std_20)
+target_compile_features(miune_core INTERFACE cxx_std_23)
 
 set(MIUNE_EXPORTED_TARGETS miune_core)
 
