@@ -9,6 +9,12 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Pictures without a window:** `renderToBitmap(root, width, height, scale)`
+  and `OffscreenView` (`<miune/backend/win32/offscreen.hpp>`) draw a UI into a
+  `Bitmap` with Direct2D and DirectWrite, as a window does, but with no window;
+  an `OffscreenView` also takes input and runs frames, popups included.
+  `D2DCanvas::initOffscreen` and `pixels()` underneath.
+- **Writing PNG files:** `savePng(bitmap, path)` and `encodePng(bitmap)`.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.

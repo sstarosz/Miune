@@ -24,6 +24,23 @@ inline D2D1_RECT_F d2dRect(const RectF& r) {
 }
 } // namespace
 
+D2DCanvas::~D2DCanvas() {
+    // The COM objects go before COM does.
+    rt_.Reset();
+    hwndRt_.Reset();
+    dc_.Reset();
+    picture_.Reset();
+    brushes_.clear();
+    formats_.clear();
+    bitmaps_.clear();
+    meshes_.clear();
+    for (auto& joins : strokeStyles_)
+        for (auto& style : joins) style.Reset();
+    dw_.Reset();
+    d2d_.Reset();
+    if (comStarted_) CoUninitialize();
+}
+
 bool D2DCanvas::init(HWND hwnd) {
     hwnd_ = hwnd;
     HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
@@ -46,24 +63,86 @@ bool D2DCanvas::createTarget() {
             D2D1_RENDER_TARGET_TYPE_DEFAULT,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)),
         D2D1::HwndRenderTargetProperties(hwnd_, D2D1::SizeU(w, h), D2D1_PRESENT_OPTIONS_NONE),
-        rt_.GetAddressOf());
+        hwndRt_.ReleaseAndGetAddressOf());
+    rt_ = hwndRt_;
     if (SUCCEEDED(hr) && rt_) {
         rt_->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
         rt_.As(&dc_);   // no harm when it fails: see drawMesh
         return true;
     }
     rt_.Reset();
+    hwndRt_.Reset();
     return false;
+}
+
+bool D2DCanvas::initOffscreen(int width, int height, float scale) {
+    if (width <= 0 || height <= 0 || !(scale > 0.f)) return false;
+    // WIC is COM. A thread that runs COM in another mode keeps it.
+    if (!comStarted_) comStarted_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                   d2d_.ReleaseAndGetAddressOf());
+    if (FAILED(hr)) return false;
+    hr = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                             reinterpret_cast<IUnknown**>(dw_.ReleaseAndGetAddressOf()));
+    if (FAILED(hr)) return false;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic;
+    hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                          IID_PPV_ARGS(wic.GetAddressOf()));
+    if (FAILED(hr)) return false;
+    const auto px = [scale](int dips) {
+        return static_cast<UINT>(std::max(1.f, std::ceil(static_cast<float>(dips) * scale)));
+    };
+    hr = wic->CreateBitmap(px(width), px(height), GUID_WICPixelFormat32bppPBGRA,
+                           WICBitmapCacheOnLoad, picture_.ReleaseAndGetAddressOf());
+    if (FAILED(hr)) return false;
+    const float dpi = 96.f * scale;
+    hr = d2d_->CreateWicBitmapRenderTarget(
+        picture_.Get(),
+        D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), dpi,
+            dpi),
+        rt_.ReleaseAndGetAddressOf());
+    if (FAILED(hr) || !rt_) {
+        rt_.Reset();
+        return false;
+    }
+    hwnd_ = nullptr;
+    hwndRt_.Reset();
+    rt_.As(&dc_);
+    return true;
+}
+
+Bitmap D2DCanvas::pixels() const {
+    if (!picture_) return {};
+    UINT w = 0, h = 0;
+    if (FAILED(picture_->GetSize(&w, &h))) return {};
+    std::vector<std::uint8_t> rgba(static_cast<std::size_t>(w) * h * 4);
+    if (FAILED(picture_->CopyPixels(nullptr, w * 4, static_cast<UINT>(rgba.size()),
+                                    rgba.data())))
+        return {};
+    // Premultiplied BGRA -> straight RGBA.
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+        const std::uint8_t b = rgba[i], g = rgba[i + 1], r = rgba[i + 2], a = rgba[i + 3];
+        const auto straight = [a](std::uint8_t c) {
+            return a == 0 ? std::uint8_t{0}
+                          : static_cast<std::uint8_t>(std::min(255, (c * 255 + a / 2) / a));
+        };
+        rgba[i] = straight(r);
+        rgba[i + 1] = straight(g);
+        rgba[i + 2] = straight(b);
+    }
+    return Bitmap(static_cast<int>(w), static_cast<int>(h), std::move(rgba));
 }
 
 void D2DCanvas::resize(HWND hwnd) {
     hwnd_ = hwnd;
-    if (!rt_) return;
+    if (!hwndRt_) return;
     RECT rc{};
     GetClientRect(hwnd, &rc);
     const float dpi = static_cast<float>(GetDpiForWindow(hwnd));
-    rt_->SetDpi(dpi, dpi);   // the window may have moved to another monitor
-    rt_->Resize(D2D1::SizeU(static_cast<UINT32>(std::max<LONG>(1, rc.right - rc.left)),
+    hwndRt_->SetDpi(dpi, dpi);   // the window may have moved to another monitor
+    hwndRt_->Resize(D2D1::SizeU(static_cast<UINT32>(std::max<LONG>(1, rc.right - rc.left)),
                             static_cast<UINT32>(std::max<LONG>(1, rc.bottom - rc.top))));
 }
 
@@ -78,6 +157,7 @@ void D2DCanvas::endFrame() {
     if (hr == D2DERR_RECREATE_TARGET || FAILED(hr)) {
         // Device lost: drop resources; the window recreates on next frame.
         rt_.Reset();
+        hwndRt_.Reset();
         dc_.Reset();
         brushes_.clear();
         bitmaps_.clear();
