@@ -13,6 +13,7 @@
 #include "miune/core/element.hpp"
 #include "miune/core/plot.hpp"
 #include "miune/core/state.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -285,6 +286,36 @@ void test_axis_titles() {
     std::printf("ok: axis titles\n");
 }
 
+// The thin lines across the plot in the text color: the marker.
+std::vector<RectF> markers(std::optional<double> at) {
+    test::Scene s(elementRoot([at]() -> Element {
+                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markX = at});
+                  }),
+                  400, 200);
+    std::vector<RectF> found;
+    for (const test::DrawCall& c : s.canvas.calls)
+        if (c.kind == test::DrawCall::Kind::FillRect && c.color == Theme::Light().text &&
+            c.rect.w <= 1.f && c.rect.h > 100.f)
+            found.push_back(c.rect);
+    return found;
+}
+
+void test_mark_x() {
+    CHECK(markers(std::nullopt).empty());
+    const auto at0 = markers(0.0);
+    const auto at50 = markers(50.0);
+    const auto at100 = markers(100.0);
+    CHECK(at0.size() == 1 && at50.size() == 1 && at100.size() == 1);
+    if (at0.size() == 1 && at50.size() == 1 && at100.size() == 1) {
+        // Halfway along the x axis, by the plot's own scale.
+        CHECK(std::abs(at50[0].x - (at0[0].x + at100[0].x) / 2.f) <= 1.f);
+        CHECK(at0[0].x < at50[0].x && at50[0].x < at100[0].x);
+    }
+    CHECK(markers(-5.0).empty());   // outside the range shown
+    CHECK(markers(150.0).empty());
+    std::printf("ok: a marker at an x value\n");
+}
+
 void test_legend_and_colors() {
     std::vector<PlotSeries> series(8, ramp(0, 5));
     series[0].label = "Heading";
@@ -334,6 +365,7 @@ int main() {
     test_many_points();
     test_labels_fit();
     test_axis_titles();
+    test_mark_x();
     test_legend_and_colors();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);

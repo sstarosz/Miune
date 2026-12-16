@@ -713,6 +713,9 @@ angle.update([&](PlotSeries& s) {
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
+- **A marker:** `markX` draws a thin vertical line at that x, such as the time a
+  playback has reached: `{.markX = time.get()}`. Nothing shows outside the x
+  range on screen.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
 - **One y axis** for all series: give values of different units a plot each.

@@ -66,6 +66,9 @@ struct PlotOptions {
     // y labels, so no text is turned. Empty: none.
     std::string xTitle;
     std::string yTitle;
+    // A thin vertical line across the plot at this x, such as the time a
+    // playback has reached. None when empty or outside the x range shown.
+    std::optional<double> markX;
 };
 
 namespace detail {
@@ -345,6 +348,13 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         if (!alone.empty()) d.drawPoints(alone, color, std::max(2.f, series[i].width));
     }
     d.popClip();
+
+    // ---- the marker, over the lines
+    if (options.markX && plottable(*options.markX) && *options.markX >= rx.lo &&
+        *options.markX <= rx.hi) {
+        const float x = std::round(toX(*options.markX) - 0.5f);
+        d.fillRect(RectF{x, static_cast<float>(top), 1.f, static_cast<float>(height)}, t.text);
+    }
 }
 
 inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> series,

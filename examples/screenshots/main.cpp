@@ -101,6 +101,14 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(Composer::kTooltipDelayMs);
          }},
+        {"plot-mark-x",
+         560,
+         280,
+         [] {
+             return LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(),
+                             {.markX = 23.5});
+         }},
     };
 }
 
