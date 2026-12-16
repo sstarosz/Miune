@@ -22,7 +22,7 @@ endfunction()
 set(MIUNE_DEMO_DIR ${PROJECT_SOURCE_DIR}/examples/demo)
 
 # ---- unit: headless, fast ----------------------------------------------------
-foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing tooltip)
+foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
 
@@ -60,6 +60,8 @@ endif()
 # ---- backend: the Win32 host loop (opens a real window for a moment) -----------
 if(TARGET miune_win32)
   miune_add_test(app_tests backend/app_tests.cpp LIBS Miune::win32)
+  # Draws into a picture in memory: no window.
+  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::win32)
 endif()
 
 # tests/consumer is NOT part of this build: it is a separate project that

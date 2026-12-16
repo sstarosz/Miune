@@ -13,6 +13,27 @@ While the version is 0.x, a minor release may break the API.
   the pointer once it has rested on the element for half a second, until it
   leaves or a button or key is pressed. Long text wraps. The window host now
   also arms its effect timer after input, so waits that input starts run.
+- **Pictures without a window:** `renderToBitmap(root, width, height, scale)`
+  and `OffscreenView` (`<miune/backend/win32/offscreen.hpp>`) draw a UI into a
+  `Bitmap` with Direct2D and DirectWrite, as a window does, but with no window;
+  an `OffscreenView` also takes input and runs frames, popups included.
+  `D2DCanvas::initOffscreen` and `pixels()` underneath.
+- **Writing PNG files:** `savePng(bitmap, path)` and `encodePng(bitmap)`.
+- **Tabs:** `Tabs(page, Tab(Page::map, "Map", MapView), ...)` switches between
+  views. Each tab names its value (an enum, a number, anything comparable), its
+  title and its view; only the selected view is built. `TabRow` shows only the
+  titles, for tabs apart from their views. Both take a `State` of the value, or
+  the value and an on-select function; one `Tab` stop, the arrows, `Home` and
+  `End` switch tabs.
+- **Command line:** `miune::Arguments` reads the command line into a plain
+  struct: each field is an option named after it (`listScenarios` is
+  `--list-scenarios`), with its initial value as the default. A `bool` is a
+  flag; numbers, strings, `enum class` words, and `std::optional` and
+  `std::variant` of those are values. `describe(o.field, "...")` adds help text.
+  `parse` returns `std::expected<Parsed, std::string>`, with `Parsed::Help` for
+  the built-in `--help` and errors that name the option and point to `--help`.
+  `help()` writes the usage, a summary and one aligned line per option with
+  the defaults. The standard library only, in `<miune/core/arguments.hpp>`.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.

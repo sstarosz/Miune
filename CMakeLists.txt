@@ -71,12 +71,13 @@ endif()
 if(WIN32)
   add_library(miune_win32 STATIC
     src/backend/win32/app.cpp
-    src/backend/win32/d2d_canvas.cpp)
+    src/backend/win32/d2d_canvas.cpp
+    src/backend/win32/offscreen.cpp)
   add_library(Miune::win32 ALIAS miune_win32)
   set_target_properties(miune_win32 PROPERTIES EXPORT_NAME win32)
   # System libs are PUBLIC so consumers link them transitively.
   target_link_libraries(miune_win32
-    PUBLIC Miune::core d2d1 dwrite ole32 user32
+    PUBLIC Miune::core d2d1 dwrite windowscodecs ole32 user32
     PRIVATE $<BUILD_INTERFACE:miune_warnings>)
   if(MIUNE_HAS_VULKAN)
     # The Vulkan canvas plugs into the same app host (--vulkan on the demo).
