@@ -43,6 +43,9 @@ struct PlotSeries {
     // Right: against a second y axis on the right, with its own range, for
     // values of another unit. The legend marks such a series with an "R".
     PlotAxis axis = PlotAxis::Left;
+    // A hidden series keeps its legend entry, dimmed, but its line is not drawn
+    // and its values do not count for the y axis.
+    bool visible = true;
 
     // Forgets the points more than `span` older (in x) than the newest one, so
     // that a series which is appended to forever does not grow forever. One
@@ -67,6 +70,9 @@ struct PlotOptions {
     // whole steps of the axis.
     std::optional<double> minY;
     std::optional<double> maxY;
+    // When set, a click on a legend entry calls it with the index of the series
+    // and the visibility it asks for; the app keeps it in PlotSeries::visible.
+    std::function<void(std::size_t index, bool visible)> onToggle;
     // What the axes show, with the unit, such as "Time (s)" and "Angle (°)".
     // The x title is centered under the x labels; the y title stands above the
     // y labels, so no text is turned. Empty: none.
@@ -228,25 +234,41 @@ inline Color plotColor(const PlotSeries& s, std::size_t index, const Theme& t) {
     return (dark ? kDark : kLight)[index - 1];
 }
 
-// Draws the legend from the top left corner on; returns its height.
+// Where each legend entry is, for clicks on it.
+struct PlotLegendEntry {
+    std::size_t series = 0;
+    Rect rect;
+};
+using PlotLegend = std::vector<PlotLegendEntry>;
+
+// Draws the legend from the top left corner on; returns its height. A hidden
+// series is dimmed; `hovered` (an index into series) gets a veil.
 inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, const Theme& t,
-                          int lineHeight) {
+                          int lineHeight, PlotLegend* legend = nullptr, int hovered = -1) {
     constexpr int kMark = 14, kGap = 6, kBetween = 16;
     int x = 0, y = 0;
     bool any = false;
+    if (legend) legend->clear();
     for (std::size_t i = 0; i < series.size(); ++i) {
         if (series[i].label.empty()) continue;
         const bool right = series[i].axis == PlotAxis::Right;
-        const int text = d.measureText(series[i].label, t.caption).w;
-        const int w = kMark + kGap + text + (right ? kGap + d.measureText("R", t.caption).w : 0);
+        const int textW = d.measureText(series[i].label, t.caption).w;
+        const int w = kMark + kGap + textW + (right ? kGap + d.measureText("R", t.caption).w : 0);
         if (x > 0 && x + w > d.width()) {
             x = 0;
             y += lineHeight;
         }
+        const Rect entry{x - kBetween / 4, y, w + kBetween / 2, lineHeight};
+        if (legend) legend->push_back({i, entry});
+        if (static_cast<int>(i) == hovered)
+            d.fillRoundedRect(entry, 4.f, t.text.withAlpha(20));
+        const bool shown = series[i].visible;
         d.fillRect({x, static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f - 1.5f,
-                    kMark, 3}, plotColor(series[i], i, t));
-        d.drawText(series[i].label, t.caption, t.textSecondary, x + kMark + kGap, y);
-        if (right) d.drawText("R", t.caption, t.textSecondary, x + kMark + kGap + text + kGap, y);
+                    kMark, 3},
+                   shown ? plotColor(series[i], i, t) : t.border);
+        const Color text = shown ? t.textSecondary : t.textSecondary.withAlpha(110);
+        d.drawText(series[i].label, t.caption, text, x + kMark + kGap, y);
+        if (right) d.drawText("R", t.caption, text, x + kMark + kGap + textW + kGap, y);
         x += w + kBetween;
         any = true;
     }
@@ -254,13 +276,14 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
 }
 
 inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
-                         const PlotOptions& options) {
+                         const PlotOptions& options, PlotLegend* legend = nullptr,
+                         int hovered = -1) {
     const Theme t = currentTheme();
     const Font& font = t.caption;
     const int lineHeight = d.measureText("0", font).h;
     constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
 
-    int top = drawPlotLegend(d, series, t, lineHeight);
+    int top = drawPlotLegend(d, series, t, lineHeight, legend, hovered);
     const bool twoAxes = std::ranges::any_of(
         series, [](const PlotSeries& s) { return s.axis == PlotAxis::Right; });
     const std::string& y2Title = twoAxes ? options.y2Title : std::string{};
@@ -279,7 +302,9 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
 
     const PlotRange rx = plotRangeX(series, options.window);
     std::vector<std::vector<std::vector<PlotPoint>>> lines;
-    for (const PlotSeries& s : series) lines.push_back(plotPieces(s.points, rx.lo));
+    for (const PlotSeries& s : series)
+        lines.push_back(s.visible ? plotPieces(s.points, rx.lo)
+                                  : std::vector<std::vector<PlotPoint>>{});
 
     // ---- y axes: the visible values, out to whole steps where not fixed
     struct YAxis {
@@ -401,6 +426,36 @@ inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> s
             options](DrawScope& d) { drawLinePlot(d, *series, options); };
 }
 
+// A plot whose legend entries switch series on and off: a section of its own,
+// so that the hover veil repaints only the plot.
+inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOptions options) {
+    auto data = std::make_shared<const std::vector<PlotSeries>>(std::move(series));
+    return Composable([data, m, options]() -> Element {
+        State<int> hovered = rememberState(-1);
+        auto legend = std::make_shared<PlotLegend>();
+        const auto at = [legend](const PointerEvent& e) -> int {
+            for (const PlotLegendEntry& entry : *legend)
+                if (entry.rect.contains(static_cast<int>(std::floor(e.x)),
+                                        static_cast<int>(std::floor(e.y))))
+                    return static_cast<int>(entry.series);
+            return -1;
+        };
+        Modifier mod = m;
+        mod.pointerInput([data, options, hovered, at](const PointerEvent& e) -> bool {
+            const int i = e.type == PointerEventType::Leave ? -1 : at(e);
+            if (hovered.get() != i) hovered = i;
+            if (e.type == PointerEventType::Press) return i >= 0;   // else declined
+            if (e.type == PointerEventType::Click && i >= 0 && options.onToggle)
+                options.onToggle(static_cast<std::size_t>(i),
+                                 !(*data)[static_cast<std::size_t>(i)].visible);
+            return true;
+        });
+        return DrawArea(std::move(mod), [data, options, legend, hovered](DrawScope& d) {
+            drawLinePlot(d, *data, options, legend.get(), hovered.get());
+        });
+    });
+}
+
 } // namespace detail
 
 // Lines over a common x axis, with labeled axes, a grid, and a legend for the
@@ -420,8 +475,21 @@ inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> s
 //
 // Like a DrawArea it has no size of its own. Series of another unit can go
 // on a second y axis on the right: PlotSeries::axis = PlotAxis::Right.
+//
+// To let the user switch series on and off, keep their visibility and pass
+// onToggle; a click on a legend entry calls it:
+//
+//   auto shown = rememberState(std::vector<bool>{true, true});
+//   series[1].visible = shown.get()[1];
+//   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+//       auto v = shown.get();
+//       v[i] = on;
+//       shown = v;
+//   }});
 inline Element LinePlot(std::vector<PlotSeries> series, Modifier m = {},
                         PlotOptions options = {}) {
+    if (options.onToggle)
+        return detail::togglePlot(std::move(series), std::move(m), std::move(options));
     return DrawArea(std::move(m), detail::linePlotDrawing(std::move(series), options));
 }
 

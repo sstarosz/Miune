@@ -36,19 +36,27 @@ static Runner g_runner;
 const double kNaN = std::numeric_limits<double>::quiet_NaN();
 const double kInf = std::numeric_limits<double>::infinity();
 
-bool near(double a, double b) { return std::abs(a - b) < 0.01; }
+bool near(double a, double b) {
+    return std::abs(a - b) < 0.01;
+}
 
 struct RecordingCanvas : Canvas {
-    struct Line { std::vector<Point> pts; Color color; float width; };
-    struct Label { std::string text; int x, y; };
+    struct Line {
+        std::vector<Point> pts;
+        Color color;
+        float width;
+    };
+    struct Label {
+        std::string text;
+        int x, y;
+    };
     std::vector<Line> lines;
     std::vector<Label> texts;
     std::vector<Point> points;
-    bool sane = true;   // only finite coordinates, of a reasonable size
+    bool sane = true; // only finite coordinates, of a reasonable size
 
     void see(const std::vector<Point>& pts) {
-        for (const Point& p : pts)
-            sane = sane && std::abs(p.x) < 2e4f && std::abs(p.y) < 2e4f;
+        for (const Point& p : pts) sane = sane && std::abs(p.x) < 2e4f && std::abs(p.y) < 2e4f;
     }
     void beginFrame() override {}
     void endFrame() override {}
@@ -88,13 +96,14 @@ struct RecordingCanvas : Canvas {
 };
 
 // Draws one plot of w x h.
-RecordingCanvas draw(std::vector<PlotSeries> series, PlotOptions options = {}, int w = 400,
+RecordingCanvas draw(std::vector<PlotSeries> series,
+                     PlotOptions options = {},
+                     int w = 400,
                      int h = 200) {
     RecordingCanvas cv;
     std::string error;
-    Composer comp(elementRoot([&]() -> Element {
-        return LinePlot(series, Modifier{}.size(w, h), options);
-    }));
+    Composer comp(
+        elementRoot([&]() -> Element { return LinePlot(series, Modifier{}.size(w, h), options); }));
     comp.setErrorHandler([&error](const std::string& e) { error = e; });
     comp.setMeasureCanvas(&cv);
     comp.setViewport(w, h);
@@ -123,7 +132,7 @@ void test_steps_and_labels() {
         return s;
     };
     CHECK(labels({0, 10}, 5) == " 0 5 10");
-    CHECK(labels({-0.31, 0.2}, 0.1) == " -0.3 -0.2 -0.1 0.0 0.1 0.2");   // no -0.0
+    CHECK(labels({-0.31, 0.2}, 0.1) == " -0.3 -0.2 -0.1 0.0 0.1 0.2"); // no -0.0
     CHECK(labels({0, 0.05}, 0.02) == " 0.00 0.02 0.04");
     CHECK(labels({1'700'000'001, 1'700'000'011}, 5) == " 1700000005 1700000010");
     std::printf("ok: steps and labels\n");
@@ -131,12 +140,12 @@ void test_steps_and_labels() {
 
 void test_autoscale() {
     const RecordingCanvas cv = draw({ramp(3, 96)});
-    CHECK(cv.axis(false) == " 0 20 40 60 80 100");   // out to whole steps
-    CHECK(cv.axis(true).starts_with(" 20 40 60 80"));   // x only to the data
+    CHECK(cv.axis(false) == " 0 20 40 60 80 100");    // out to whole steps
+    CHECK(cv.axis(true).starts_with(" 20 40 60 80")); // x only to the data
     CHECK(cv.lines.size() == 1);
     const std::vector<Point>& line = cv.lines[0].pts;
     CHECK(line.front().x < 40.f && line.back().x > 380.f);
-    CHECK(line.front().y > line.back().y);   // up is up
+    CHECK(line.front().y > line.back().y); // up is up
     std::printf("ok: the axes follow the data\n");
 }
 
@@ -144,7 +153,7 @@ void test_fixed_ends() {
     PlotSeries s{.points = {{0, 0}, {1, 1e9}, {2, -1e99}, {3, 5}}};
     CHECK(draw({s}, {.minY = -35, .maxY = 35}).axis(false) == " -30 -20 -10 0 10 20 30");
     CHECK(draw({ramp(3, 96)}, {.minY = -20}).axis(false).starts_with(" -20 0 20"));
-    draw({s}, {.minY = 10, .maxY = -10});   // makes no sense: anything but a crash
+    draw({s}, {.minY = 10, .maxY = -10}); // makes no sense: anything but a crash
     draw({s}, {.minY = kNaN, .maxY = kInf});
     CHECK(draw({ramp(0, 5)}, {.minY = 100}).axis(false).starts_with(" 100"));
     std::printf("ok: fixed ends of the y axis\n");
@@ -178,7 +187,7 @@ void test_window() {
 void test_keep_last() {
     PlotSeries s = ramp(0, 100);
     s.keepLast(10);
-    CHECK(s.points.size() == 12 && s.points.front().x == 89);   // one older point
+    CHECK(s.points.size() == 12 && s.points.front().x == 89); // one older point
     s.keepLast(10);
     CHECK(s.points.size() == 12);
     s.points.push_back({kNaN, kNaN});
@@ -198,7 +207,7 @@ void test_gaps() {
     PlotSeries s{.points = {{0, 1}, {1, 2}, {2, kNaN}, {3, 3}, {4, kInf}, {5, 1}, {6, 2}}};
     const RecordingCanvas cv = draw({s});
     CHECK(cv.lines.size() == 2);
-    CHECK(cv.points.size() == 1);   // (3, 3) has no neighbors
+    CHECK(cv.points.size() == 1); // (3, 3) has no neighbors
     std::printf("ok: gaps\n");
 }
 
@@ -207,16 +216,17 @@ void test_odd_data() {
     draw({PlotSeries{}});
     draw({PlotSeries{}}, {.window = 10});
     CHECK(draw({{.points = {{5, 7}}}}).points.size() == 1);
-    CHECK(draw({{.points = {{0, 5}, {1, 5}}}}).lines.size() == 1);   // flat
+    CHECK(draw({{.points = {{0, 5}, {1, 5}}}}).lines.size() == 1); // flat
     draw({{.points = {{0, 0}, {1, 0}}}});
     draw({{.points = {{0, 1e9}, {1, 1e9 + 1e-7}}}});
     draw({{.points = {{-1e99, -1e99}, {1e99, 1e99}, {kInf, 0}, {0, -kInf}}}});
     draw({{.points = {{0, 1e-99}, {1e-99, 3e-320}}}});
-    draw({{.points = {{5, 1}, {1, 2}, {9, 3}, {2, 4}}}}, {.window = 4});   // not by x
+    draw({{.points = {{5, 1}, {1, 2}, {9, 3}, {2, 4}}}}, {.window = 4}); // not by x
     draw({ramp(0, 10)}, {.window = -1});
     draw({ramp(0, 10)}, {.window = kNaN});
     for (int w : {1, 10, 30, 60})
-        for (int h : {1, 10, 40, 60}) draw({{.label = "label", .points = {{0, 0}, {1, 1}}}}, {}, w, h);
+        for (int h : {1, 10, 40, 60})
+            draw({{.label = "label", .points = {{0, 0}, {1, 1}}}}, {}, w, h);
     std::printf("ok: odd data and small sizes\n");
 }
 
@@ -229,10 +239,9 @@ void test_many_points() {
     CHECK(cv.lines.size() == 1);
     const std::vector<Point>& line = cv.lines[0].pts;
     CHECK(line.size() > 400 && line.size() <= 4 * 2 * 400);
-    const float peak = std::min_element(line.begin(), line.end(), [](Point a, Point b) {
-        return a.y < b.y;
-    })->y;
-    CHECK(peak < 12.f);   // at the top, where 50 is
+    const float peak =
+        std::min_element(line.begin(), line.end(), [](Point a, Point b) { return a.y < b.y; })->y;
+    CHECK(peak < 12.f); // at the top, where 50 is
     CHECK(std::is_sorted(line.begin(), line.end(), [](Point a, Point b) { return a.x < b.x; }));
     std::printf("ok: many points\n");
 }
@@ -247,11 +256,70 @@ void test_labels_fit() {
                 const int right = l.x + static_cast<int>(l.text.size()) * 7;
                 CHECK(l.x >= 0 && right <= w && l.y >= 0 && l.y + 14 <= 150);
                 if (l.y != bottom) continue;
-                CHECK(l.x > end);   // does not touch the one before
+                CHECK(l.x > end); // does not touch the one before
                 end = right;
             }
         }
     std::printf("ok: labels neither overlap nor stick out\n");
+}
+
+void test_hidden_series() {
+    PlotSeries low = ramp(0, 10);
+    low.label = "Low";
+    PlotSeries high{.label = "High", .points = {{0, 500}, {10, 900}}, .visible = false};
+    const RecordingCanvas cv = draw({low, high});
+    CHECK(cv.lines.size() == 1);            // only "Low"
+    CHECK(cv.axis(false).ends_with(" 10")); // "High" does not widen the y axis
+    bool label = false;
+    for (const auto& l : cv.texts) label = label || l.text == "High";
+    CHECK(label); // still in the legend
+    std::printf("ok: a hidden series keeps its legend entry\n");
+}
+
+void test_toggle_from_legend() {
+    State<std::vector<bool>> shown = mutableStateOf(std::vector<bool>{true, true});
+    std::vector<std::pair<std::size_t, bool>> calls;
+    RecordingCanvas cv;
+    Composer comp(elementRoot([&]() -> Element {
+        PlotSeries a = ramp(0, 10), b = ramp(0, 20);
+        a.label = "Aa"; // legend: "Aa" at x 0 to 34, "Bb" from 50
+        b.label = "Bb";
+        a.visible = shown.get()[0];
+        b.visible = shown.get()[1];
+        return LinePlot(
+            {a, b},
+            Modifier{}.size(400, 200),
+            {.onToggle = [&calls,
+                          shown](std::size_t i,
+                                 bool on) { // not mutable: a State is written through a copy
+                calls.emplace_back(i, on);
+                auto v = shown.get();
+                v[i] = on;
+                shown = v;
+            }});
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 200);
+    comp.update();
+    comp.draw(cv);
+    CHECK(cv.lines.size() == 2);
+    const auto click = [&](int x, int y) {
+        comp.handleMouseMove(x, y);
+        comp.handleMouseDown(x, y);
+        comp.handleMouseUp(x, y);
+        comp.update();
+        cv = RecordingCanvas{};
+        comp.draw(cv);
+    };
+    click(60, 5);
+    CHECK(calls.size() == 1 && calls[0] == std::make_pair(std::size_t{1}, false));
+    CHECK(cv.lines.size() == 1);
+    click(60, 5);
+    CHECK(calls.size() == 2 && calls[1] == std::make_pair(std::size_t{1}, true));
+    CHECK(cv.lines.size() == 2);
+    click(200, 100); // the plot, not the legend
+    CHECK(calls.size() == 2);
+    std::printf("ok: a click on the legend toggles a series\n");
 }
 
 void test_axis_titles() {
@@ -276,7 +344,7 @@ void test_axis_titles() {
         if (&l == x || &l == y) continue;
         lowestTick = std::max(lowestTick, l.y);
         highestTick = std::min(highestTick, l.y);
-        CHECK(l.y > y->y + 14 / 2);   // below the y title
+        CHECK(l.y > y->y + 14 / 2); // below the y title
     }
     CHECK(x->y >= lowestTick + 14);
     CHECK(std::abs(x->x + 4 * 7 - 200) < 40);
@@ -345,7 +413,7 @@ void test_legend_and_colors() {
 void test_follows_state() {
     State<PlotSeries> data = mutableStateOf(ramp(0, 10));
     RecordingCanvas cv;
-    Composer comp([data](ComposeScope& s) {   // the classic API, for once
+    Composer comp([data](ComposeScope& s) { // the classic API, for once
         LinePlot(s, {data.get()}, Modifier{}.size(300, 150));
     });
     comp.setMeasureCanvas(&cv);
@@ -374,6 +442,8 @@ int main() {
     test_odd_data();
     test_many_points();
     test_labels_fit();
+    test_hidden_series();
+    test_toggle_from_legend();
     test_axis_titles();
     test_right_axis();
     test_legend_and_colors();
