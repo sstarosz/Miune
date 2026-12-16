@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Tables:** `Table({{"Name"}, {"Value", TextAlign::End}}, rows)` lines up
+  text in columns under a header row, each column as wide as its widest cell.
 - **Screenshots tool:** `miune_screenshots` draws a scene for each kind of
   element into PNG files with no window (`--out`, `--only`, `--scale`, `--list`).
 - **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",

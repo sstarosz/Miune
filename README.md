@@ -721,6 +721,23 @@ angle.update([&](PlotSeries& s) {
 
 Demo: `miune_live_demo` (`examples/live`).
 
+## Tables
+
+`Table(columns, rows, Modifier)` shows text in columns that line up, under a
+header row. Each column names its title and where its text goes; each row lists
+its cells:
+
+```cpp
+Table({{"Zig-zag 10/10"}, {"Trial", TextAlign::End}, {"Model", TextAlign::End}},
+      {{"First overshoot", "8.8°", "8.8°"},
+       {"Second overshoot", "8.1°", "17.8°"}},
+      Modifier{}.fillMaxWidth())
+```
+
+Each column is as wide as its widest cell; the first takes the room left when
+the table is wider (or gives it up when narrower, cutting its text off). The
+header is in the label font, and thin lines separate the rows.
+
 ## Pointer input
 
 `Modifier::pointerInput(f)` gives an element the mouse itself: positions, all
