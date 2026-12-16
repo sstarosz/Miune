@@ -139,6 +139,13 @@ inline double niceStep(double least) {
     return 10.0 * base;
 }
 
+// The next of 1, 2, 5, 10, ... below `step`.
+inline double smallerNiceStep(double step) {
+    const double base = std::pow(10.0, std::floor(std::log10(step) + 1e-9));
+    const double m = step / base;
+    return m > 4.5 ? 2.0 * base : m > 1.5 ? base : 0.5 * base;
+}
+
 // The x axis: all the data, or the window at its end. A point without a y
 // counts, so that the time goes on while a sensor has nothing to report.
 inline PlotRange plotRangeX(const std::vector<PlotSeries>& series, double window) {
@@ -370,10 +377,17 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         if (fixedLo) ry.lo = *minY;
         if (fixedHi) ry.hi = *maxY;
         ry = widened(ry, fixedLo, fixedHi);
-        const double step = niceStep(ry.span() / std::max(1, height * 4 / (lineHeight * 7)));
+        double step = niceStep(ry.span() / std::max(1, height * 4 / (lineHeight * 7)));
         if (!fixedLo) ry.lo = std::floor(ry.lo / step + 1e-9) * step;
         if (!fixedHi) ry.hi = std::ceil(ry.hi / step - 1e-9) * step;
-        return YAxis{ry, plotTicks(ry, step)};
+        std::vector<PlotTick> ticks = plotTicks(ry, step);
+        // Fixed ends may hold a single step of that size or less, such as 0 in
+        // -40..40 with a step of 100: smaller steps, until there are two labels.
+        for (int i = 0; i < 6 && ticks.size() < 2; ++i) {
+            step = smallerNiceStep(step);
+            ticks = plotTicks(ry, step);
+        }
+        return YAxis{ry, std::move(ticks)};
     };
     const YAxis leftAxis = yAxis(PlotAxis::Left, options.minY, options.maxY);
     const PlotRange& ry = leftAxis.range;
