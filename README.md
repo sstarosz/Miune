@@ -788,6 +788,79 @@ exist while a thread posts to it.
 
 Demo: `miune_live_demo` (`examples/live`).
 
+## Reading the command line
+
+`miune::Arguments` (in `<miune/core/arguments.hpp>`, part of `miune.hpp`) reads
+the command line into a plain struct. Each field is an option named after the
+field, and its initial value is the default. It uses the standard library only,
+so it also works in a program without a window.
+
+```cpp
+enum class Fit { width, height, both };
+
+struct Options {
+    bool fullscreen = false;              // a flag: --fullscreen
+    int zoom = 100;                       // --zoom N, 100 when not given
+    Fit fit = Fit::both;                  // --fit width|height|both
+    std::optional<std::string> file;      // --file TEXT, empty when not given
+};
+
+Options o;
+miune::Arguments args(o, "viewer", "Shows a picture.");
+args.describe(o.fullscreen, "start in full screen")
+    .describe(o.file, "PATH", "the picture to open");   // PATH instead of TEXT
+
+const auto parsed = args.parse(argc, argv);   // std::expected<Parsed, std::string>
+if (!parsed) {                                // names the option, points to --help
+    std::println(stderr, "{}", parsed.error());
+    return 2;
+}
+if (*parsed == miune::Parsed::Help) {
+    std::print("{}", args.help());
+    return 0;
+}
+// o holds what was given.
+```
+
+- A field `listScenarios` or `list_scenarios` is the option `--list-scenarios`.
+- A `bool` is a flag. An integer, a floating-point number, a `std::string`, an
+  `enum class` (its enumerators, valued 0 to 63, are the words it takes), or a
+  `std::optional` or `std::variant` of those is a value, given as
+  `--name value` or `--name=value`. A `std::variant` takes the first
+  alternative that fits: `std::variant<double, Pace>` with
+  `enum class Pace { fastest }` takes `--speed 10` and `--speed fastest`.
+  If a value is given twice, the last one counts.
+- `describe(field, help)` or `describe(field, placeholder, help)` adds the help
+  text of an option. The field is found by its address, so it must be a field
+  of the struct passed in.
+- `--help` is always there, unless the struct has a field called `help`. With
+  `--help` anywhere, `parse` writes nothing and returns `Parsed::Help`.
+- The errors: an unknown option, a value missing, a value given to a flag, a
+  value that does not fit (`--zoom takes a whole number, got "big"`), or a word
+  that is not an option. Each ends with `Run viewer --help to see the options.`
+  Rules of the program's own, such as a number above 0, are checked after
+  parsing.
+- The struct must be an aggregate (public fields, no constructors, no base
+  classes) with at most 32 fields. The field names are read at compile time
+  from the name the compiler gives a template instantiated for each field, as
+  Boost.PFR does; this works with MSVC, GCC and Clang.
+
+`help()` writes the usage, the summary and one aligned line per option, with
+the defaults:
+
+```
+Usage: viewer [options]
+
+Shows a picture.
+
+Options:
+  --fullscreen             start in full screen
+  --zoom N                 (default 100)
+  --fit width|height|both  (default both)
+  --file PATH              the picture to open
+  --help                   print this help and stop
+```
+
 ## Classic API (legacy)
 
 The same engine can also be driven through an explicit `ComposeScope&`. This
