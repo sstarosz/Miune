@@ -408,6 +408,63 @@ void test_markers() {
     std::printf("ok: markers at x values\n");
 }
 
+// The calls of a plot with these markers, on a 0..100 ramp (y 0..100).
+std::vector<test::DrawCall> markerCalls(std::vector<PlotMarker> list) {
+    test::Scene s(elementRoot([list]() -> Element {
+                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markers = list});
+                  }),
+                  400,
+                  200);
+    return s.canvas.calls;
+}
+
+void test_horizontal_and_point_markers() {
+    const Color red = Colors::danger;
+    // A horizontal line: wide and one pixel tall, the label above its right end.
+    const auto across = [&](double y) {
+        std::vector<RectF> found;
+        for (const test::DrawCall& c : markerCalls({{.y = y, .label = "L", .color = red}}))
+            if (c.kind == test::DrawCall::Kind::FillRect && c.color == red && c.rect.h <= 1.f &&
+                c.rect.w > 100.f)
+                found.push_back(c.rect);
+        return found;
+    };
+    const auto low = across(0), mid = across(50), high = across(100);
+    CHECK(low.size() == 1 && mid.size() == 1 && high.size() == 1);
+    if (low.size() == 1 && mid.size() == 1 && high.size() == 1) {
+        CHECK(std::abs(mid[0].y - (low[0].y + high[0].y) / 2.f) <= 1.f);
+        CHECK(high[0].y < mid[0].y && mid[0].y < low[0].y); // up is higher
+    }
+    CHECK(across(-5).empty() && across(150).empty());
+
+    // A point: a dot at (x, y), its label above and right of it, and no line.
+    const auto calls = markerCalls({{.x = 50, .y = 50, .label = "P", .color = red}});
+    const test::DrawCall* dot = nullptr;
+    const test::DrawCall* label = nullptr;
+    int lines = 0;
+    for (const test::DrawCall& c : calls) {
+        if (c.kind == test::DrawCall::Kind::Points && c.color == red) dot = &c;
+        if (c.kind == test::DrawCall::Kind::Text && c.text == "P") label = &c;
+        if (c.kind == test::DrawCall::Kind::FillRect && c.color == red) ++lines;
+    }
+    CHECK(dot && dot->points.size() == 1);
+    CHECK(lines == 0);
+    if (dot && dot->points.size() == 1 && mid.size() == 1 && label) {
+        const auto at50 = markers({{.x = 50}});
+        if (at50.size() == 1) CHECK(std::abs(dot->points[0].x - at50[0].x) <= 1.f);
+        CHECK(std::abs(dot->points[0].y - mid[0].y) <= 1.f);
+        CHECK(label->rect.x > dot->points[0].x && label->rect.y < dot->points[0].y);
+    }
+    // Outside the y range, the point is left out.
+    bool any = false;
+    for (const test::DrawCall& c : markerCalls({{.x = 50, .y = 500, .color = red}}))
+        any = any || (c.kind == test::DrawCall::Kind::Points && c.color == red);
+    CHECK(!any);
+    // Neither x nor y: nothing.
+    CHECK(markerCalls({{.label = "none"}}).size() == markerCalls({}).size());
+    std::printf("ok: horizontal lines and points\n");
+}
+
 void test_right_axis() {
     // Left: 0..100; right: 0..2, labels at the right edge.
     PlotSeries angle = ramp(0, 100, 10);
@@ -446,6 +503,48 @@ void test_right_axis() {
     const RecordingCanvas same = draw({angle}, {.y2Title = "Rate (deg/s)"});
     CHECK(same.texts.size() == one.texts.size());
     std::printf("ok: a second y axis on the right\n");
+}
+
+// The lines a plot draws, with their style: the legend marks and the series.
+std::vector<test::DrawCall> lineCalls(std::vector<PlotSeries> series) {
+    test::Scene s(
+        elementRoot([series]() -> Element { return LinePlot(series, Modifier{}.size(400, 200)); }),
+        400,
+        200);
+    std::vector<test::DrawCall> found;
+    for (const test::DrawCall& c : s.canvas.calls)
+        if (c.kind == test::DrawCall::Kind::Line) found.push_back(c);
+    return found;
+}
+
+void test_dashed_series() {
+    PlotSeries solid = ramp(0, 100);
+    solid.label = "Actual";
+    PlotSeries dashed = ramp(0, 50);
+    dashed.label = "Ordered";
+    dashed.dash = {6, 4};
+    const auto calls = lineCalls({solid, dashed});
+    // The dashed series has the pattern; its legend mark shows two dashes and a
+    // gap at the pattern's proportions. The solid series has no pattern.
+    int line = 0, mark = 0, without = 0;
+    for (const test::DrawCall& c : calls) {
+        if (c.stroke.dash == std::vector<float>{6, 4}) {
+            ++line;
+        } else if (c.stroke.dash.size() == 2 && c.points.size() == 2) {
+            ++mark;
+            const float length = c.points[1].x - c.points[0].x;
+            CHECK(std::abs(2 * c.stroke.dash[0] + c.stroke.dash[1] - length) < 0.01f);
+            CHECK(std::abs(c.stroke.dash[0] / c.stroke.dash[1] - 1.5f) < 0.01f);
+        } else if (c.stroke.dash.empty()) {
+            ++without;
+        }
+    }
+    CHECK(line == 1);    // the dashed series
+    CHECK(mark == 1);    // its legend mark
+    CHECK(without == 1); // the solid line
+    // Without a dash, nothing changes: every line is solid.
+    for (const test::DrawCall& c : lineCalls({solid})) CHECK(c.stroke.dash.empty());
+    std::printf("ok: a dashed series\n");
 }
 
 void test_legend_and_colors() {
@@ -500,7 +599,9 @@ int main() {
     test_toggle_from_legend();
     test_axis_titles();
     test_markers();
+    test_horizontal_and_point_markers();
     test_right_axis();
+    test_dashed_series();
     test_legend_and_colors();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);

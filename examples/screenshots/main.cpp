@@ -137,9 +137,7 @@ std::vector<Scene> Scenes() {
                  Modifier{}.fillMaxWidth().fillMaxHeight(),
                  {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"});
          }},
-        {"plot-markers",
-         560,
-         280,
+        {"plot-markers", 560, 280,
          [] {
              return LinePlot(
                  {Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
@@ -149,6 +147,15 @@ std::vector<Scene> Scenes() {
                               {.x = 17.5, .label = "17.5 s", .color = currentTheme().primary},
                               {.x = 45, .y = 35, .label = "Peak 35°"},
                               {.y = -30, .label = "Limit -30°", .color = Colors::danger}}});
+         }},
+        {"plot-dashed", 560, 280,
+         [] {
+             PlotSeries ordered = Wave("Ordered rudder", 35, 20);
+             ordered.dash = {8, 5};
+             PlotSeries actual = Wave("Actual rudder", 30, 20);
+             return LinePlot({ordered, actual},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(),
+                             {.xTitle = "Time (s)", .yTitle = "Angle (°)"});
          }},
     };
 }

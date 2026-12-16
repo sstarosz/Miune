@@ -663,7 +663,7 @@ Element tabs(std::function<T()> current, std::function<void(T)> onSelect,
 
 template <class T>
 std::function<void(T)> writeTo(State<T> state) {
-    return [state](T v) mutable { state = std::move(v); };
+    return [state](T v) { state = std::move(v); };
 }
 
 inline Modifier fillAll() { return Modifier{}.fillMaxWidth().fillMaxHeight(); }

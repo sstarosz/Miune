@@ -273,6 +273,7 @@ private:
         struct Run {
             std::vector<Point> pts;
             bool closed;
+            RectF reach;   // nothing outside it is on this run's stroke
         };
         std::vector<Run> runs;
         const RectF all{0, 0, width, height};
@@ -282,13 +283,30 @@ private:
         seen = {seen.x - room, seen.y - room, seen.w + 2.f * room, seen.h + 2.f * room};
         detail::strokeRuns(pts, ring, s, 1.f / transform().scaleFactor(), seen,
                            [&](const std::vector<Point>& r, bool closed) {
-                               runs.push_back({r, closed});
+                               runs.push_back({r, closed, reach(r, s)});
                            });
-        paint(transform().inverse().bounds(all), transform(), [&](Point p) -> const Color* {
+        if (runs.empty()) return;
+        // Only the pixels near a run are tested, which keeps long plot lines fast.
+        RectF area = runs[0].reach;
+        for (const Run& r : runs) area = united(area, r.reach);
+        paint(area, transform(), [&](Point p) -> const Color* {
             for (const Run& r : runs)
-                if (onStroke(p, r.pts, r.closed, s)) return &c;
+                if (r.reach.contains(p) && onStroke(p, r.pts, r.closed, s)) return &c;
             return nullptr;
         });
+    }
+
+    // The bounds of a run, grown by the farthest a stroke reaches past its
+    // points: a miter tip, or half the width for caps and round joins.
+    static RectF reach(const std::vector<Point>& r, const StrokeStyle& s) {
+        RectF box{r[0].x, r[0].y, 0, 0};
+        for (const Point& p : r) box = united(box, RectF{p.x, p.y, 0, 0});
+        const float grow = s.width / 2.f * std::max(kMiterLimit, 2.f) + 1.f;   // as in onStroke
+        return {box.x - grow, box.y - grow, box.w + 2.f * grow, box.h + 2.f * grow};
+    }
+    static RectF united(const RectF& a, const RectF& b) {
+        const float x = std::min(a.x, b.x), y = std::min(a.y, b.y);
+        return {x, y, std::max(a.right(), b.right()) - x, std::max(a.bottom(), b.bottom()) - y};
     }
 
     static bool onStroke(Point p, const std::vector<Point>& r, bool closed, const StrokeStyle& s) {
@@ -306,8 +324,14 @@ private:
             const float length = std::hypot(b.x - a.x, b.y - a.y);
             return Point{(b.x - a.x) / length, (b.y - a.y) / length};
         };
+        const float grow = half * std::max(kMiterLimit, 2.f) + 1.f;
         for (std::size_t i = 0; i < segments; ++i) {
-            const Point a = r[i], b = r[(i + 1) % n], u = direction(i);
+            const Point a = r[i], b = r[(i + 1) % n];
+            // Too far from this segment, and from the corner at a, to be on either.
+            if (p.x < std::min(a.x, b.x) - grow || p.x > std::max(a.x, b.x) + grow ||
+                p.y < std::min(a.y, b.y) - grow || p.y > std::max(a.y, b.y) + grow)
+                continue;
+            const Point u = direction(i);
             const float x = (p.x - a.x) * u.x + (p.y - a.y) * u.y;
             const float y = (p.y - a.y) * u.x - (p.x - a.x) * u.y;
             const float end = s.cap == StrokeCap::Square && !closed ? half : 0.f;
