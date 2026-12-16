@@ -9,6 +9,15 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Command line:** `miune::Arguments` reads the command line into a plain
+  struct: each field is an option named after it (`listScenarios` is
+  `--list-scenarios`), with its initial value as the default. A `bool` is a
+  flag; numbers, strings, `enum class` words, and `std::optional` and
+  `std::variant` of those are values. `describe(o.field, "...")` adds help text.
+  `parse` returns `std::expected<Parsed, std::string>`, with `Parsed::Help` for
+  the built-in `--help` and errors that name the option and point to `--help`.
+  `help()` writes the usage, a summary and one aligned line per option with
+  the defaults. The standard library only, in `<miune/core/arguments.hpp>`.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.
