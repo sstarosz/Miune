@@ -158,6 +158,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Plot labels with fixed ends:** a short `LinePlot` with fixed ends on a y
+  axis (`minY`/`maxY`, `minY2`/`maxY2`), such as -40..40, showed only "0"
+  there: it now takes smaller steps until there are at least two labels.
 - **Fixed sizes:** the children of a node with a fixed `size`, `width` or
   `height` get that size, less the padding, as their room. `fillMaxHeight()` in
   a `Row(Modifier{}.height(58))` now fills the row, also inside a

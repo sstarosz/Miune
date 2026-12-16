@@ -558,6 +558,34 @@ void test_right_axis() {
     std::printf("ok: a second y axis on the right\n");
 }
 
+// A short plot with fixed ends that one nice step would overshoot, such as
+// -40..40 when the step for its height is 100: still a label at each side of 0.
+void test_short_fixed_range() {
+    PlotSeries angle = ramp(0, 100, 10);
+    PlotSeries rudder{.label = "Rudder",
+                      .points = {{0, -35}, {50, 35}, {100, 0}},
+                      .axis = PlotAxis::Right};
+    const auto labels = [](const RecordingCanvas& cv, bool right) {
+        std::vector<std::string> found;
+        int bottom = 0;
+        for (const auto& l : cv.texts) bottom = std::max(bottom, l.y);
+        for (const auto& l : cv.texts)
+            if (l.y != bottom && l.text != "Rudder" && l.text != "R" && (l.x > 200) == right)
+                found.push_back(l.text);
+        return found;
+    };
+    for (const int h : {90, 120, 200}) {
+        const RecordingCanvas cv = draw({angle, rudder}, {.minY2 = -40, .maxY2 = 40}, 400, h);
+        const auto right = labels(cv, true);
+        CHECK(right.size() >= 2);
+        CHECK(std::ranges::find(right, "0") != right.end());
+        // The same on the left, with fixed ends there.
+        const RecordingCanvas left = draw({angle}, {.minY = -40, .maxY = 40}, 400, h);
+        CHECK(labels(left, false).size() >= 2);
+    }
+    std::printf("ok: a short plot with fixed ends keeps two labels or more\n");
+}
+
 // The lines a plot draws, with their style: the legend marks and the series.
 std::vector<test::DrawCall> lineCalls(std::vector<PlotSeries> series) {
     test::Scene s(
@@ -655,6 +683,7 @@ int main() {
     test_horizontal_and_point_markers();
     test_marker_labels_above();
     test_right_axis();
+    test_short_fixed_range();
     test_dashed_series();
     test_legend_and_colors();
     test_follows_state();

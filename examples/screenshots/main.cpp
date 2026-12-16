@@ -177,6 +177,14 @@ std::vector<Scene> Scenes() {
                            plot(PlotMarkerLabels::Inside), Spacer(Modifier{}.height(16)),
                            plot(PlotMarkerLabels::Above));
          }},
+        {"plot-short-fixed-axis", 560, 170,
+         [] {
+             PlotSeries rudder = Wave("Rudder", 35, 20);
+             rudder.axis = PlotAxis::Right;
+             return LinePlot({Wave("Heading change", 60, 40), rudder},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(),
+                             {.minY2 = -40, .maxY2 = 40});
+         }},
     };
 }
 
