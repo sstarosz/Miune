@@ -727,6 +727,9 @@ angle.update([&](PlotSeries& s) {
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
+- **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
+  dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
+  legend mark shows the same pattern, fitted to two dashes.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
 - **A second y axis:** a series with `axis = PlotAxis::Right` is read against a

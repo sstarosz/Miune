@@ -13,6 +13,7 @@
 #include "miune/core/element.hpp"
 #include "miune/core/plot.hpp"
 #include "miune/core/state.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -376,10 +377,9 @@ void test_right_axis() {
         }
     }
     CHECK(title && mark);
-    CHECK(leftLabels == one.axis(false));   // the left axis is as without
+    CHECK(leftLabels == one.axis(false)); // the left axis is as without
     CHECK(rightLabels.starts_with(" 0.0") && rightLabels.ends_with(" 2.0"));
-    for (const auto& l : cv.texts)
-        CHECK(l.x + static_cast<int>(l.text.size()) * 7 <= 400);
+    for (const auto& l : cv.texts) CHECK(l.x + static_cast<int>(l.text.size()) * 7 <= 400);
     // The right line spans the whole height: 0.1 near the bottom, 1.9 near the top.
     CHECK(cv.lines.size() == 2);
     float lo = 1e9f, hi = -1e9f;
@@ -392,6 +392,48 @@ void test_right_axis() {
     const RecordingCanvas same = draw({angle}, {.y2Title = "Rate (deg/s)"});
     CHECK(same.texts.size() == one.texts.size());
     std::printf("ok: a second y axis on the right\n");
+}
+
+// The lines a plot draws, with their style: the legend marks and the series.
+std::vector<test::DrawCall> lineCalls(std::vector<PlotSeries> series) {
+    test::Scene s(
+        elementRoot([series]() -> Element { return LinePlot(series, Modifier{}.size(400, 200)); }),
+        400,
+        200);
+    std::vector<test::DrawCall> found;
+    for (const test::DrawCall& c : s.canvas.calls)
+        if (c.kind == test::DrawCall::Kind::Line) found.push_back(c);
+    return found;
+}
+
+void test_dashed_series() {
+    PlotSeries solid = ramp(0, 100);
+    solid.label = "Actual";
+    PlotSeries dashed = ramp(0, 50);
+    dashed.label = "Ordered";
+    dashed.dash = {6, 4};
+    const auto calls = lineCalls({solid, dashed});
+    // The dashed series has the pattern; its legend mark shows two dashes and a
+    // gap at the pattern's proportions. The solid series has no pattern.
+    int line = 0, mark = 0, without = 0;
+    for (const test::DrawCall& c : calls) {
+        if (c.stroke.dash == std::vector<float>{6, 4}) {
+            ++line;
+        } else if (c.stroke.dash.size() == 2 && c.points.size() == 2) {
+            ++mark;
+            const float length = c.points[1].x - c.points[0].x;
+            CHECK(std::abs(2 * c.stroke.dash[0] + c.stroke.dash[1] - length) < 0.01f);
+            CHECK(std::abs(c.stroke.dash[0] / c.stroke.dash[1] - 1.5f) < 0.01f);
+        } else if (c.stroke.dash.empty()) {
+            ++without;
+        }
+    }
+    CHECK(line == 1);    // the dashed series
+    CHECK(mark == 1);    // its legend mark
+    CHECK(without == 1); // the solid line
+    // Without a dash, nothing changes: every line is solid.
+    for (const test::DrawCall& c : lineCalls({solid})) CHECK(c.stroke.dash.empty());
+    std::printf("ok: a dashed series\n");
 }
 
 void test_legend_and_colors() {
@@ -446,6 +488,7 @@ int main() {
     test_toggle_from_legend();
     test_axis_titles();
     test_right_axis();
+    test_dashed_series();
     test_legend_and_colors();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);

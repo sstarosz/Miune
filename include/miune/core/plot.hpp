@@ -40,6 +40,9 @@ struct PlotSeries {
     std::vector<PlotPoint> points;
     std::optional<Color> color;      // default: by position, from the theme
     float width = 2.f;
+    // The lengths of dashes and gaps in turn, in pixels, as in StrokeStyle;
+    // empty for a solid line. The legend shows the same pattern.
+    std::vector<float> dash;
     // Right: against a second y axis on the right, with its own range, for
     // values of another unit. The legend marks such a series with an "R".
     PlotAxis axis = PlotAxis::Left;
@@ -241,6 +244,15 @@ struct PlotLegendEntry {
 };
 using PlotLegend = std::vector<PlotLegendEntry>;
 
+// The pattern of a dashed series, scaled so that its legend mark shows two
+// dashes with the gap between them.
+inline std::vector<float> legendDash(std::vector<float> dash, int mark) {
+    if (dash.size() < 2 || 2.f * dash[0] + dash[1] <= 0.f) return dash;
+    const float scale = static_cast<float>(mark) / (2.f * dash[0] + dash[1]);
+    for (float& f : dash) f *= scale;
+    return dash;
+}
+
 // Draws the legend from the top left corner on; returns its height. A hidden
 // series is dimmed; `hovered` (an index into series) gets a veil.
 inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, const Theme& t,
@@ -263,9 +275,12 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
         if (static_cast<int>(i) == hovered)
             d.fillRoundedRect(entry, 4.f, t.text.withAlpha(20));
         const bool shown = series[i].visible;
-        d.fillRect({x, static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f - 1.5f,
-                    kMark, 3},
-                   shown ? plotColor(series[i], i, t) : t.border);
+        const Color mark = shown ? plotColor(series[i], i, t) : t.border;
+        const float midY = static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f;
+        if (series[i].dash.empty()) d.fillRect({x, midY - 1.5f, kMark, 3}, mark);
+        else
+            d.drawPolyline({{static_cast<float>(x), midY}, {static_cast<float>(x + kMark), midY}},
+                           mark, {.width = 3.f, .dash = legendDash(series[i].dash, kMark)});
         const Color text = shown ? t.textSecondary : t.textSecondary.withAlpha(110);
         d.drawText(series[i].label, t.caption, text, x + kMark + kGap, y);
         if (right) d.drawText("R", t.caption, text, x + kMark + kGap + textW + kGap, y);
@@ -412,7 +427,9 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
             if (pts.size() == 1) alone.push_back(pts[0]);
             else d.drawPolyline(thinnedOut(pts), color,
                                 // Pointed corners would look like higher peaks.
-                                {.width = series[i].width, .join = StrokeJoin::Round});
+                                {.width = series[i].width,
+                                 .dash = series[i].dash,
+                                 .join = StrokeJoin::Round});
         }
         if (!alone.empty()) d.drawPoints(alone, color, std::max(2.f, series[i].width));
     }

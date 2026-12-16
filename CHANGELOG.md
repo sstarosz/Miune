@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Dashed plot lines:** `PlotSeries::dash` draws a series dashed, with the
+  same pattern, fitted to two dashes, in its legend entry.
 - **Second plot axis:** `PlotSeries::axis = PlotAxis::Right` reads a series
   against a y axis on the right, with its own range (`minY2`, `maxY2`)
   and `y2Title`.
