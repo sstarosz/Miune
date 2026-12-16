@@ -460,17 +460,29 @@ as a `State` or a `SharedState`.
 
 ### Tabs
 
-`TabRow` switches between views: a row of tab titles, each as wide as its title,
-with a bar under the selected one. It takes the same two forms of the index; the
-app shows the view of the selected tab below it.
+`Tabs` switches between views. Each `Tab` names the value it stands for, its
+title and the view it shows, so the code reads like the screen:
 
 ```cpp
-auto tab = rememberState(0);
-return Column(Modifier{}.fillMaxWidth().fillMaxHeight(),
-              TabRow(tab, {"Map", "Dynamics"}, Modifier{}.fillMaxWidth()),
-              If(tab.get() == 0, MapView()),
-              If(tab.get() == 1, DynamicsView()));   // e.g. a DrawArea with weight(1)
+enum class Page { map, dynamics };
+auto page = rememberState(Page::map);
+
+return Tabs(page,
+            Tab(Page::map, "Map", MapView),
+            Tab(Page::dynamics, "Dynamics", DynamicsView));
 ```
+
+- **The value** can be an `enum class`, a number, a string, anything comparable.
+  Pass a `State` that the tabs write, or the value and a function told about a
+  choice when the app keeps it: `Tabs(page, [](Page p) { ... }, Tab(...), ...)`.
+- **Views:** any function returning an `Element`. Only the selected one is built,
+  each in its own place, so each keeps its own state.
+- **Layout:** the titles fill the width, each tab as wide as its title, with a bar
+  under the selected one; the view goes below. `Tabs` fills the room it is given;
+  `Tabs(page, Modifier{}..., Tab...)` sizes it otherwise. A view that should take
+  all the height left gives itself `weight(1)`.
+- **Titles apart from the views**, such as in a toolbar: `TabRow` takes the same
+  arguments, with tabs that have no view: `TabRow(page, Tab(Page::map, "Map"), ...)`.
 
 It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
 

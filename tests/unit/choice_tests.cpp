@@ -103,7 +103,7 @@ void test_segmented_buttons() {
     CHECK(sel.get() == 1);
     s.click(299, 25);
     CHECK(sel.get() == 2);
-    s.click(150, 40);   // below it
+    s.click(150, 40); // below it
     CHECK(sel.get() == 2);
     // Pressed on one, released on another or outside: no choice.
     s.comp.handleMouseDown(10, 10);
@@ -115,22 +115,22 @@ void test_segmented_buttons() {
 }
 
 void test_radio_group() {
-    State<int> sel = mutableStateOf(-1);   // none
+    State<int> sel = mutableStateOf(-1); // none
     Scene s(elementRoot([sel]() -> Element {
         return RadioGroup(sel, {"one", "two", "three"}, Modifier{}.padding(10));
     }));
     CHECK(s.comp.rootNode()->bounds.h == 20 + 3 * 26);
-    s.click(60, 10 + 26 + 5);   // the label counts too
+    s.click(60, 10 + 26 + 5); // the label counts too
     CHECK(sel.get() == 1);
     s.click(15, 10 + 2 * 26 + 5);
     CHECK(sel.get() == 2);
-    s.click(15, 5);   // the padding
+    s.click(15, 5); // the padding
     CHECK(sel.get() == 2);
     std::printf("ok: radio group takes clicks\n");
 }
 
 void test_keyboard() {
-    for (int kind = 0; kind < 3; ++kind) {   // a closed dropdown is the same
+    for (int kind = 0; kind < 3; ++kind) { // a closed dropdown is the same
         State<int> sel = mutableStateOf(-1);
         Scene s(elementRoot([sel, kind]() -> Element {
             const std::vector<std::string> o = {"a", "b", "c"};
@@ -138,13 +138,18 @@ void test_keyboard() {
                    : kind == 1 ? RadioGroup(sel, o)
                                : Dropdown(sel, o);
         }));
-        s.comp.handleKeyDown(Key::Down);   // not focused
+        s.comp.handleKeyDown(Key::Down); // not focused
         CHECK(sel.get() == -1);
         s.comp.handleKeyDown(Key::Tab);
         CHECK(s.comp.focusedNode() == s.comp.rootNode() && sel.get() == -1);
-        const std::pair<Key, int> steps[] = {{Key::Down, 0}, {Key::Right, 1}, {Key::Down, 2},
-                                             {Key::Down, 2}, {Key::Left, 1},  {Key::Home, 0},
-                                             {Key::Up, 0},   {Key::End, 2}};
+        const std::pair<Key, int> steps[] = {{Key::Down, 0},
+                                             {Key::Right, 1},
+                                             {Key::Down, 2},
+                                             {Key::Down, 2},
+                                             {Key::Left, 1},
+                                             {Key::Home, 0},
+                                             {Key::Up, 0},
+                                             {Key::End, 2}};
         for (auto [key, expected] : steps) {
             s.comp.handleKeyDown(key);
             CHECK(sel.get() == expected);
@@ -171,14 +176,14 @@ void test_dropdown_mouse() {
     CHECK(s.frame() == "idle");
     s.click(50, 10);
     CHECK(s.comp.popupNode() != nullptr);
-    CHECK(s.frame() == " a under a b c");   // the list on top
+    CHECK(s.frame() == " a under a b c"); // the list on top
     CHECK(s.dirty().bottom() >= 28 + 3 * 26 + 8);
-    s.click(50, 40 + 26);   // "b", over the button
+    s.click(50, 40 + 26); // "b", over the button
     CHECK(f.sel.get() == 1 && f.clicks.get() == 0);
     CHECK(s.comp.popupNode() == nullptr);
     CHECK(s.frame() == " b under");
-    CHECK(s.dirty().bottom() >= 28 + 3 * 26 + 8);   // what was under the list
-    s.click(50, 40);   // the button again
+    CHECK(s.dirty().bottom() >= 28 + 3 * 26 + 8); // what was under the list
+    s.click(50, 40);                              // the button again
     CHECK(f.clicks.get() == 1);
     std::printf("ok: dropdown with the mouse\n");
 }
@@ -187,20 +192,20 @@ void test_dropdown_closes() {
     Form f;
     Scene& s = f.s;
     s.click(50, 10);
-    s.click(50, 10);   // on the box: closes, and does not open again
+    s.click(50, 10); // on the box: closes, and does not open again
     CHECK(s.comp.popupNode() == nullptr && f.sel.get() == 0);
     s.click(50, 10);
-    s.click(300, 200);   // beside it
+    s.click(300, 200); // beside it
     CHECK(s.comp.popupNode() == nullptr && f.sel.get() == 0);
     s.click(50, 10);
-    s.comp.handleMouseDown(50, 10 + 60, PointerButton::Right);   // in the list: nothing
+    s.comp.handleMouseDown(50, 10 + 60, PointerButton::Right); // in the list: nothing
     s.comp.handleMouseUp(50, 10 + 60, PointerButton::Right);
     CHECK(s.comp.popupNode() != nullptr && f.sel.get() == 0);
-    s.comp.handleKeyDown(Key::Escape);   // the list first, the focus stays
+    s.comp.handleKeyDown(Key::Escape); // the list first, the focus stays
     CHECK(s.comp.popupNode() == nullptr && s.comp.focusedNode() != nullptr);
     s.comp.handleKeyDown(Key::Enter);
     CHECK(s.comp.popupNode() != nullptr);
-    s.comp.handleKeyDown(Key::Tab);   // on to the button
+    s.comp.handleKeyDown(Key::Tab); // on to the button
     CHECK(s.comp.popupNode() == nullptr && f.sel.get() == 0);
     // A press in the list that is released outside of it.
     s.click(50, 10);
@@ -213,14 +218,14 @@ void test_dropdown_closes() {
 void test_dropdown_keyboard() {
     Form f;
     Scene& s = f.s;
-    s.comp.handleMouseMove(50, 66);   // at rest where the list will open
+    s.comp.handleMouseMove(50, 66); // at rest where the list will open
     s.comp.handleKeyDown(Key::Tab);
     s.comp.handleKeyDown(Key::Space);
     CHECK(s.comp.popupNode() != nullptr);
     s.comp.handleKeyDown(Key::Down);
     s.comp.handleKeyDown(Key::Down);
-    CHECK(f.sel.get() == 0);   // only marked
-    f.clicks = 5;              // a recomposition in between
+    CHECK(f.sel.get() == 0); // only marked
+    f.clicks = 5;            // a recomposition in between
     s.frame();
     s.comp.handleKeyDown(Key::Enter);
     CHECK(f.sel.get() == 2 && s.comp.popupNode() == nullptr);
@@ -236,7 +241,8 @@ void test_popup_owns_the_mouse() {
                       DrawArea(Modifier{}.size(300, 200).pointerInput([&](const PointerEvent& e) {
                           moves += e.type == PointerEventType::Move;
                           wheels += e.type == PointerEventType::Wheel;
-                      }), [](DrawScope&) {}));
+                      }),
+                               [](DrawScope&) {}));
     }));
     s.comp.handleMouseMove(200, 100);
     CHECK(moves == 1);
@@ -253,9 +259,8 @@ void test_popup_owns_the_mouse() {
 
 void test_long_list() {
     State<int> sel = mutableStateOf(50);
-    Scene s(elementRoot([sel]() -> Element {
-        return Dropdown(sel, numbers(100), Modifier{}.width(100));
-    }));
+    Scene s(elementRoot(
+        [sel]() -> Element { return Dropdown(sel, numbers(100), Modifier{}.width(100)); }));
     s.click(50, 10);
     // Eight rows, the selected one among them. Rows begin at 32.
     CHECK(s.frame() == " 50 43 44 45 46 47 48 49 50");
@@ -281,12 +286,14 @@ void test_long_list() {
 void test_placement() {
     State<int> sel = mutableStateOf(0);
     Scene s(elementRoot([sel]() -> Element {
-        return Column(Spacer(Modifier{}.size(10, 100)),
-                      ScrollColumn(Modifier{}.height(30), Dropdown(sel, numbers(3))));
-    }), 60, 140);
+                return Column(Spacer(Modifier{}.size(10, 100)),
+                              ScrollColumn(Modifier{}.height(30), Dropdown(sel, numbers(3))));
+            }),
+            60,
+            140);
     s.click(5, 110);
     CHECK(s.frame() == " 0 0 1 2");
-    s.click(20, 98 - 4 - 5);   // the last row, above the box
+    s.click(20, 98 - 4 - 5); // the last row, above the box
     CHECK(sel.get() == 2);
     Scene tiny(elementRoot([sel]() -> Element { return Dropdown(sel, numbers(30)); }), 12, 9);
     tiny.click(5, 5);
@@ -303,8 +310,8 @@ void test_changes_while_open() {
     s.click(10, 20);
     CHECK(s.frame() == " t 4 0 1 2 3 4");
     n = 2;
-    CHECK(s.frame() == " t 0 1");   // 4 is no option any more
-    s.comp.handleKeyDown(Key::Enter);   // nothing marked
+    CHECK(s.frame() == " t 0 1");     // 4 is no option any more
+    s.comp.handleKeyDown(Key::Enter); // nothing marked
     CHECK(sel.get() == 4 && s.comp.popupNode() == nullptr);
     s.comp.handleKeyDown(Key::Enter);
     s.frame();
@@ -312,7 +319,7 @@ void test_changes_while_open() {
     n = 0;
     s.frame();
     CHECK(s.comp.popupNode() == nullptr);
-    s.comp.handleKeyDown(Key::Enter);   // no options: nothing to open
+    s.comp.handleKeyDown(Key::Enter); // no options: nothing to open
     s.comp.handleKeyDown(Key::Down);
     CHECK(s.comp.popupNode() == nullptr && sel.get() == 4);
     n = 3;
@@ -324,7 +331,7 @@ void test_changes_while_open() {
     n = -1;
     CHECK(s.frame() == " t");
     CHECK(s.comp.popupNode() == nullptr);
-    CHECK(s.dirty().bottom() > 100);   // where the list was
+    CHECK(s.dirty().bottom() > 100); // where the list was
     s.comp.handleMouseUp(10, 50);
     std::printf("ok: changes while the list is open\n");
 }
@@ -337,7 +344,7 @@ void test_hover_repaints() {
     s.comp.handleMouseMove(110, 10);
     CHECK(s.frame() != "idle");
     s.comp.handleMouseMove(120, 10);
-    CHECK(s.frame() == "idle");   // still on "b"
+    CHECK(s.frame() == "idle"); // still on "b"
     s.comp.handleMouseMove(210, 10);
     CHECK(s.frame() != "idle");
     std::printf("ok: only a new option under the mouse repaints\n");
@@ -346,21 +353,23 @@ void test_hover_repaints() {
 // The app keeps the index: a choice only calls back, and what is shown follows
 // the index that is passed.
 void test_controlled() {
-    State<int> current = mutableStateOf(0);   // what the app reports
+    State<int> current = mutableStateOf(0); // what the app reports
     std::vector<int> asked;
     Scene s(elementRoot([&asked, current]() -> Element {
-        return Column(Dropdown(current.get(), {"a", "b", "c"},
-                               [&asked](int i) { asked.push_back(i); },
-                               Modifier{}.width(100)));
+        return Column(Dropdown(
+            current.get(),
+            {"a", "b", "c"},
+            [&asked](int i) { asked.push_back(i); },
+            Modifier{}.width(100)));
     }));
     s.click(50, 10);
     s.frame();
-    s.click(50, 40 + 26);   // "b"
+    s.click(50, 40 + 26); // "b"
     CHECK((asked == std::vector<int>{1}) && s.comp.popupNode() == nullptr);
-    CHECK(s.frame() == " a");   // the app has not taken it over
+    CHECK(s.frame() == " a"); // the app has not taken it over
     current = 2;
     CHECK(s.frame() == " c");
-    s.comp.handleKeyDown(Key::End);   // already selected
+    s.comp.handleKeyDown(Key::End); // already selected
     CHECK((asked == std::vector<int>{1}));
     s.comp.handleKeyDown(Key::Home);
     CHECK((asked == std::vector<int>{1, 0}));
@@ -382,64 +391,97 @@ void test_controlled_widgets() {
         CHECK((asked == std::vector<int>{2}));
     }
     // Without a callback it only shows.
-    Scene s([](ComposeScope& c) {
-        SegmentedButtons(c, 1, {"a", "b"}, nullptr);
-    });
+    Scene s([](ComposeScope& c) { SegmentedButtons(c, 1, {"a", "b"}, nullptr); });
     s.comp.handleKeyDown(Key::Tab);
     s.comp.handleKeyDown(Key::Home);
     CHECK(s.frame() != "idle");
     std::printf("ok: each widget can be controlled\n");
 }
 
+enum class Page { map, dynamics, log };
+
 void test_tab_row() {
-    State<int> sel = mutableStateOf(0);
-    // Tabs as wide as their titles plus 32: 53, 53, 67; 34 high. The row fills
+    State<Page> page = mutableStateOf(Page::map);
+    // Tabs as wide as their titles plus 32: 53, 88, 53; 34 high. The row fills
     // the 400 wide window.
-    Scene s(elementRoot([sel]() -> Element {
-        return TabRow(sel, {"one", "two", "three"}, Modifier{}.fillMaxWidth());
+    Scene s(elementRoot([page]() -> Element {
+        return TabRow(page,
+                      Tab(Page::map, "Map"),
+                      Tab(Page::dynamics, "Dynamics"),
+                      Tab(Page::log, "Log"));
     }));
     const Node* row = s.comp.rootNode();
     CHECK(row->bounds.w == 400 && row->bounds.h == 34);
     s.click(60, 10);
-    CHECK(sel.get() == 1);
-    s.click(110, 33);
-    CHECK(sel.get() == 2);
-    s.click(300, 10);   // the row past the last tab
-    CHECK(sel.get() == 2);
+    CHECK(page.get() == Page::dynamics);
+    s.click(150, 33);
+    CHECK(page.get() == Page::log);
+    s.click(300, 10); // the row past the last tab
+    CHECK(page.get() == Page::log);
     s.comp.handleKeyDown(Key::Home);
-    CHECK(sel.get() == 0);
+    CHECK(page.get() == Page::map);
     s.comp.handleKeyDown(Key::Right);
-    CHECK(sel.get() == 1);
-    CHECK(s.frame() == " one two three");
+    CHECK(page.get() == Page::dynamics);
+    CHECK(s.frame() == " Map Dynamics Log");
     std::printf("ok: tab row takes clicks and keys\n");
 }
 
-// The app keeps the tab and swaps the view below; the view fills what is left.
-void test_tab_row_switches_views() {
-    State<int> tab = mutableStateOf(0); // the app's, read and written by it
+int g_mapBuilds = 0;
+Element MapView() {
+    ++g_mapBuilds;
+    return Text("the map");
+}
+
+// Each tab shows its view below the row, only the selected one is built, and
+// a view with weight(1) fills what is left.
+void test_tabs() {
+    State<Page> page = mutableStateOf(Page::map);
     Rect drawn{};
     test::Scene s(
         elementRoot([&]() -> Element {
-            return Column(
-                Modifier{}.fillMaxWidth().fillMaxHeight(),
-                TabRow(tab.get(), {"Map", "Dynamics"}, [&](int i) { tab = i; }),
-                If(tab.get() == 0, Text("the map")),
-                If(tab.get() == 1, DrawArea(Modifier{}.fillMaxWidth().weight(1), [&](DrawScope& d) {
-                       drawn = {0, 0, d.width(), d.height()};
-                   })));
+            return Tabs(page, Tab(Page::map, "Map", MapView), Tab(Page::dynamics, "Dynamics", [&] {
+                            return DrawArea(Modifier{}.fillMaxWidth().weight(1), [&](DrawScope& d) {
+                                drawn = {0, 0, d.width(), d.height()};
+                            });
+                        }));
         }),
         400,
         300);
     CHECK(s.canvas.findText("the map"));
+    CHECK(g_mapBuilds == 1);
+    CHECK(drawn.w == 0); // not built
     CHECK(s.clickText("Dynamics"));
-    CHECK(tab.get() == 1);
-    s.frame(); // the app passed tab 1: the view changed
+    CHECK(page.get() == Page::dynamics);
+    s.frame();
     CHECK(!s.canvas.findText("the map"));
     CHECK(drawn.w == 400 && drawn.h == 300 - 34);
+    CHECK(g_mapBuilds == 1);
     CHECK(s.clickText("Map"));
     s.frame();
     CHECK(s.canvas.findText("the map"));
-    std::printf("ok: tab row switches views, a weighted view fills the rest\n");
+    CHECK(s.errors.empty());
+    std::printf("ok: tabs switch views\n");
+}
+
+// The app keeps the selection; any comparable value works.
+void test_tabs_controlled() {
+    State<std::string> shown = mutableStateOf(std::string("b")); // the app's
+    test::Scene s(elementRoot([&]() -> Element {
+                      return Tabs(
+                          shown.get(),
+                          [&](std::string v) { shown = std::move(v); },
+                          Tab(std::string("a"), "First", [] { return Text("first view"); }),
+                          Tab(std::string("b"), "Second", [] { return Text("second view"); }));
+                  }),
+                  400,
+                  300);
+    CHECK(s.canvas.findText("second view"));
+    CHECK(s.clickText("First"));
+    CHECK(shown.get() == "a");
+    s.frame();
+    CHECK(s.canvas.findText("first view"));
+    CHECK(!s.canvas.findText("second view"));
+    std::printf("ok: tabs with a selection the app keeps\n");
 }
 
 void test_classic_api() {
@@ -473,7 +515,8 @@ int main() {
     test_controlled();
     test_controlled_widgets();
     test_tab_row();
-    test_tab_row_switches_views();
+    test_tabs();
+    test_tabs_controlled();
     test_classic_api();
     std::printf("Choice tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
