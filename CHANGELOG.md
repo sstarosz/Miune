@@ -9,6 +9,11 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Second plot axis:** `PlotSeries::axis = PlotAxis::Right` reads a series
+  against a y axis on the right, with its own range (`minY2`, `maxY2`)
+  and `y2Title`.
+- **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",
+  centered under the x labels and above the y labels.
 - **Plot series on and off:** `PlotSeries::visible` hides a line but keeps its
   legend entry, dimmed; `PlotOptions::onToggle` makes the legend entries
   clickable, with a hover veil.
