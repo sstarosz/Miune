@@ -684,7 +684,8 @@ x, with labeled axes, a grid and a legend:
 static Element Rudder(SharedState<PlotSeries> angle, SharedState<PlotSeries> order) {
     return LinePlot({angle.get(), order.get()},
                     Modifier{}.fillMaxWidth().height(160),
-                    {.window = 60, .minY = -35, .maxY = 35});
+                    {.window = 60, .minY = -35, .maxY = 35,
+                     .xTitle = "Time (s)", .yTitle = "Angle (°)"});
 }
 
 // in main():
@@ -704,6 +705,9 @@ angle.update([&](PlotSeries& s) {
   view, so the series does not grow forever. Without a window, all points are shown.
 - **The y axis** follows the visible values in whole steps. `minY` and `maxY` fix
   one end or both; lines are cut off there.
+- **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
+  The x title is centered under the x labels, the y title stands above the y
+  labels; the plot gives up the room they take.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
 - **One y axis** for all series: give values of different units a plot each.
