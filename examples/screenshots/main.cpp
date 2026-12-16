@@ -85,6 +85,22 @@ std::vector<Scene> Scenes() {
              return LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
                              Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
+        {"tooltip",
+         420,
+         160,
+         [] {
+             return Row(Modifier{}.fillMaxWidth(),
+                        Text("Turn gain K'  "),
+                        Box(Modifier{}.tooltip("How fast the turn rate grows per degree of "
+                                               "rudder, in 1/s"),
+                            Text("0.42")));
+         },
+         // Rest the pointer on the value until the tooltip shows.
+         [](OffscreenView& v) {
+             v.composer().handleMouseMove(16 + 100, 16 + 8);
+             v.advance(0);
+             v.advance(Composer::kTooltipDelayMs);
+         }},
     };
 }
 
