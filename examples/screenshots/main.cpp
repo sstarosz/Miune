@@ -101,6 +101,18 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(Composer::kTooltipDelayMs);
          }},
+        {"plot-hide-series",
+         560,
+         280,
+         [] {
+             PlotSeries heading = Wave("Heading change", 20, 30);
+             heading.visible = false;
+             return LinePlot({Wave("Rudder", 35, 20), heading, Wave("Turn rate", 8, 25)},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(),
+                             {.onToggle = [](std::size_t, bool) {}});
+         },
+         // The pointer over the hidden entry.
+         [](OffscreenView& v) { v.composer().handleMouseMove(16 + 150, 16 + 8); }},
     };
 }
 
