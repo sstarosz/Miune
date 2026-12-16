@@ -13,6 +13,9 @@ While the version is 0.x, a minor release may break the API.
   horizontal lines (`.y`) and points (both) over the series, each with an
   optional short label and its own color, such as events, the time a playback
   has reached, a limit or a peak.
+- **Marker labels above a plot:** `PlotOptions::markerLabels =
+  PlotMarkerLabels::Above` draws the labels of vertical markers in a strip
+  above the plot area, moved apart where they would overlap.
 - **Dashed plot lines:** `PlotSeries::dash` draws a series dashed, with the
   same pattern, fitted to two dashes, in its legend entry.
 - **Second plot axis:** `PlotSeries::axis = PlotAxis::Right` reads a series

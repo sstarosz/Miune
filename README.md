@@ -733,6 +733,8 @@ angle.update([&](PlotSeries& s) {
   playback has reached; `{.y = -30, .label = "Limit"}` a horizontal line;
   `{.x = 45, .y = 35, .label = "Peak"}` a point. `axis = PlotAxis::Right`
   reads y against the right axis. Nothing shows outside the ranges on screen.
+  With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
+  their labels in a strip above the plot, clear of the lines.
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
   dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
   legend mark shows the same pattern, fitted to two dashes.

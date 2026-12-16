@@ -46,6 +46,10 @@ struct PlotMarker {
     PlotAxis axis = PlotAxis::Left;   // which y axis y is read against
 };
 
+// Where the labels of vertical markers go: Inside the plot at its top edge, or
+// in a strip Above it, clear of the lines.
+enum class PlotMarkerLabels { Inside, Above };
+
 // One line of a LinePlot.
 struct PlotSeries {
     std::string label;               // in the legend; none when empty
@@ -97,6 +101,7 @@ struct PlotOptions {
     // Lines and points over the series. One outside the ranges shown is left
     // out.
     std::vector<PlotMarker> markers;
+    PlotMarkerLabels markerLabels = PlotMarkerLabels::Inside;
     // The right y axis, when a series uses it: fixed ends and a title, as for
     // the left one. The grid follows the left axis.
     std::optional<double> minY2;
@@ -325,6 +330,11 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
                        d.width() - d.measureText(y2Title, font).w, top);
         top += lineHeight + kGapY;
     }
+    // The strip for the markers' labels, kept even while none shows, so that
+    // the plot does not jump as markers come and go.
+    const bool labelsAbove = options.markerLabels == PlotMarkerLabels::Above;
+    const int strip = top;
+    if (labelsAbove) top += lineHeight + kGapY;
     // Half a line of space for the topmost label, which is centered on its tick.
     top += lineHeight / 2 + 1;
     const int below = options.xTitle.empty() ? 0 : kGapY + lineHeight;   // the x title
@@ -460,6 +470,11 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         d.fillRoundedRect(Rect{x - 2, y, s.w + 4, s.h}, 3.f, t.background.withAlpha(230));
         d.drawText(text, font, color, x, y);
     };
+    struct Above {
+        int x;   // the line's
+        const PlotMarker* marker;
+    };
+    std::vector<Above> above;
     for (const PlotMarker& m : options.markers) {
         const Color color = m.color.value_or(t.text);
         const PlotRange& yr = m.axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
@@ -476,6 +491,10 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         } else if (hasX) {    // a vertical line, its label at the top
             const float x = std::round(toX(*m.x) - 0.5f);
             d.fillRect(RectF{x, static_cast<float>(top), 1.f, static_cast<float>(height)}, color);
+            if (labelsAbove) {
+                if (!m.label.empty()) above.push_back({static_cast<int>(x), &m});
+                continue;
+            }
             const int w = d.measureText(m.label, font).w;
             label(m.label, color,
                   static_cast<int>(x) + 3 + w <= left + width ? static_cast<int>(x) + 3
@@ -487,6 +506,18 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
             const int w = d.measureText(m.label, font).w;
             label(m.label, color, left + width - w - 4, static_cast<int>(y) - lineHeight - 1);
         }
+    }
+    // ---- the labels in the strip: centered on their lines, from left to right,
+    // each moved right of the one before it; one that no longer fits is left out
+    std::ranges::stable_sort(above, {}, &Above::x);
+    constexpr int kApart = 4;
+    int free = left;
+    for (const Above& a : above) {
+        const int w = d.measureText(a.marker->label, font).w;
+        const int x = std::max(std::clamp(a.x - w / 2, left, std::max(left, left + width - w)), free);
+        if (x + w > left + width) continue;
+        d.drawText(a.marker->label, font, a.marker->color.value_or(t.text), x, strip);
+        free = x + w + kApart;
     }
 }
 
