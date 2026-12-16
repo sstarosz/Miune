@@ -254,6 +254,37 @@ void test_labels_fit() {
     std::printf("ok: labels neither overlap nor stick out\n");
 }
 
+void test_axis_titles() {
+    const PlotOptions titles{.xTitle = "Time (s)", .yTitle = "Angle (deg)"};
+    const RecordingCanvas without = draw({ramp(0, 100)}, {}, 400, 200);
+    const RecordingCanvas cv = draw({ramp(0, 100)}, titles, 400, 200);
+    const auto find = [&](const std::string& text) -> const RecordingCanvas::Label* {
+        for (const auto& l : cv.texts)
+            if (l.text == text) return &l;
+        return nullptr;
+    };
+    const auto* x = find("Time (s)");
+    const auto* y = find("Angle (deg)");
+    CHECK(x && y);
+    if (!x || !y) return;
+    // The y title at the top left, above every tick label.
+    CHECK(y->x == 0 && y->y == 0);
+    // The x title last, at the bottom, under the x labels, about in the middle.
+    CHECK(x->y + 14 <= 200);
+    int lowestTick = 0, highestTick = 200;
+    for (const auto& l : cv.texts) {
+        if (&l == x || &l == y) continue;
+        lowestTick = std::max(lowestTick, l.y);
+        highestTick = std::min(highestTick, l.y);
+        CHECK(l.y > y->y + 14 / 2);   // below the y title
+    }
+    CHECK(x->y >= lowestTick + 14);
+    CHECK(std::abs(x->x + 4 * 7 - 200) < 40);
+    // The tick labels are the same, in less room.
+    CHECK(cv.texts.size() == without.texts.size() + 2);
+    std::printf("ok: axis titles\n");
+}
+
 void test_legend_and_colors() {
     std::vector<PlotSeries> series(8, ramp(0, 5));
     series[0].label = "Heading";
@@ -302,6 +333,7 @@ int main() {
     test_odd_data();
     test_many_points();
     test_labels_fit();
+    test_axis_titles();
     test_legend_and_colors();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);

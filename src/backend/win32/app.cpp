@@ -566,6 +566,7 @@ void App::updateViewport() {
 void App::invalidateIfNeeded() {
     if (hwnd_ && composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
     updateCursor();
+    if (hwnd_) scheduleEffectTimer();   // input may start a wait, such as a tooltip's
 }
 
 // WM_SETCURSOR only comes when the mouse moves and the window is not capturing
