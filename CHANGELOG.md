@@ -9,6 +9,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Tooltips:** `Modifier::tooltip(text)` shows the text in a small box near
+  the pointer once it has rested on the element for half a second, until it
+  leaves or a button or key is pressed. Long text wraps. The window host now
+  also arms its effect timer after input, so waits that input starts run.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.
