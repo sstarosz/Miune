@@ -15,6 +15,7 @@
 #include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/pointer.hpp"
+#include "miune/core/theme.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -39,6 +40,7 @@ struct Modifier {
     struct BorderSpec     { Color color; float width = 1.f; };
     struct ClickableSpec  { std::function<void()> onClick; };
     struct PointerSpec    { std::function<bool(const PointerEvent&)> onEvent; };
+    struct TooltipSpec    { std::string text; Theme theme; };
 
     enum class Align { Start, Center, End };
 
@@ -48,6 +50,7 @@ struct Modifier {
     std::optional<BorderSpec>     border_;
     std::optional<ClickableSpec>  clickable_;
     std::optional<PointerSpec>    pointerInput_;
+    std::optional<TooltipSpec>    tooltip_;
     std::optional<Align>          align_;
     Cursor cursor_ = Cursor::Default;
     std::vector<std::function<bool(const KeyEvent&)>> onKey_;
@@ -147,6 +150,17 @@ struct Modifier {
     //
     //   Modifier{}.cursor(dragging ? Cursor::Grabbing : Cursor::Grab)
     Modifier& cursor(Cursor c) { cursor_ = c; return *this; }
+    // A line of text shown in a small box near the pointer once it has rested
+    // on this element for a moment (Composer::kTooltipDelayMs), until it
+    // leaves or a button or key is pressed. Long text wraps. Drawn above
+    // everything else, in the colors of the theme in effect here, inverted.
+    //
+    //   Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
+    Modifier& tooltip(std::string text) {
+        if (text.empty()) tooltip_.reset();
+        else tooltip_ = TooltipSpec{std::move(text), currentTheme()};
+        return *this;
+    }
     Modifier& align(Align a) { align_ = a; return *this; }
     // In a Row or Column: the children without weight() are measured first, and
     // the weighted ones split the width (Column: height) that is left, in

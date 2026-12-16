@@ -430,6 +430,32 @@ void test_load_file() {
     std::printf("ok: loadPng\n");
 }
 
+void test_encode() {
+    // Every byte value, in a bitmap bigger than one stored deflate block.
+    std::vector<std::uint8_t> rgba(std::size_t{150} * 130 * 4);
+    for (std::size_t i = 0; i < rgba.size(); ++i) rgba[i] = static_cast<std::uint8_t>(i * 7 + i / 600);
+    const Bitmap b(150, 130, rgba);
+    std::string error;
+    const auto back = decodePng(encodePng(b), &error);
+    CHECK(error.empty());
+    CHECK(back && back->width() == 150 && back->height() == 130 && back->rgba() == rgba);
+
+    const auto one = decodePng(encodePng(Bitmap(1, 1, {1, 2, 3, 4})));
+    CHECK(one && one->rgba() == (std::vector<std::uint8_t>{1, 2, 3, 4}));
+    CHECK(encodePng(Bitmap{}).empty());
+
+    const auto path = std::filesystem::temp_directory_path() / "miune_png_save_test.png";
+    CHECK(savePng(b, path, &error));
+    const auto loaded = loadPng(path);
+    CHECK(loaded && loaded->rgba() == rgba);
+    std::filesystem::remove(path);
+    CHECK(!savePng(Bitmap{}, path, &error));
+    CHECK(error == "the bitmap is empty");
+    CHECK(!savePng(b, std::filesystem::temp_directory_path() / "no such folder" / "x.png", &error));
+    CHECK(error == "the file cannot be created");
+    std::printf("ok: encodePng and savePng\n");
+}
+
 void test_bitmap_shares_pixels() {
     Bitmap a(1, 1, {1, 2, 3, 4});
     const Bitmap b = a;
@@ -587,6 +613,7 @@ int main() {
     test_inflate_checks();
     test_fuzz();
     test_load_file();
+    test_encode();
     test_bitmap_shares_pixels();
     test_image_size();
     test_content_scale();
