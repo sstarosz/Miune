@@ -45,6 +45,11 @@ so an idle window costs **zero** GPU work.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
   `fillMaxHeight`, `key`.
+- **Filling the rest** — in a `Column` with a bounded height, a child with
+  `fillMaxHeight()` takes the height left below the children before it; in a
+  `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
+  keep their size, also past the end. `weight` shares out what is left after all
+  of them.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /

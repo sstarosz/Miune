@@ -121,7 +121,9 @@ struct ColumnNode : Node {
             const bool weighted =
                 totalWeight > 0.f && room < Constraints::kUnbounded;
 
-            // First the children that size themselves...
+            // First the children that size themselves. One that fills the height
+            // is offered the height still left, so that it takes the rest; the
+            // others are measured without a limit, and may run past the end...
             childSizes_.resize(flatChildren_.size());
             int maxW = 0;
             int sumH = 0;
@@ -129,7 +131,10 @@ struct ColumnNode : Node {
                 Node* ch = flatChildren_[i];
                 if (i > 0) sumH += spacing;
                 if (weighted && ch->mod.weight_ > 0.f) continue;
-                Constraints cc{0, ic.maxW, 0, Constraints::kUnbounded};
+                const int leftH = room >= Constraints::kUnbounded || !ch->mod.fillMaxHeight_
+                                      ? Constraints::kUnbounded
+                                      : std::max(0, room - sumH);
+                Constraints cc{0, ic.maxW, 0, leftH};
                 ch->measuredSize = ch->measure(cc, comp);
                 childSizes_[i] = ch->measuredSize;
                 maxW = std::max(maxW, childSizes_[i].w);
@@ -216,7 +221,10 @@ struct RowNode : Node {
                 Node* ch = flatChildren_[i];
                 if (i > 0) sumW += spacing;
                 if (weighted && ch->mod.weight_ > 0.f) continue;
-                Constraints cc{0, Constraints::kUnbounded, 0, ic.maxH};
+                const int leftW = room >= Constraints::kUnbounded || !ch->mod.fillMaxWidth_
+                                      ? Constraints::kUnbounded
+                                      : std::max(0, room - sumW);
+                Constraints cc{0, leftW, 0, ic.maxH};
                 ch->measuredSize = ch->measure(cc, comp);
                 childSizes_[i] = ch->measuredSize;
                 maxH = std::max(maxH, childSizes_[i].h);
