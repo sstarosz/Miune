@@ -48,6 +48,11 @@ ctest --preset default -E app_tests
 - Comments describe the code as it is now. Leave history and "changed from" notes
   to commits and PRs.
 - No people's names in files.
+- No `mutable` lambdas in the API, its examples and new code: they read like a
+  workaround. A `State` is written through a const copy, so a lambda that
+  captures one by value needs no `mutable`; keep other changing values in a
+  `State` or outside the lambda. Only library internals that move a captured
+  value out of the lambda may still need it.
 - Use the standard library only. Never use a Google library.
 
 ## Tests
