@@ -710,6 +710,20 @@ angle.update([&](PlotSeries& s) {
   view, so the series does not grow forever. Without a window, all points are shown.
 - **The y axis** follows the visible values in whole steps. `minY` and `maxY` fix
   one end or both; lines are cut off there.
+- **Showing and hiding series:** a series with `visible = false` keeps its legend
+  entry, dimmed, but its line is not drawn and it does not count for the y axis.
+  With `onToggle`, a click on a legend entry calls it with the series' index and
+  the visibility it asks for; the app keeps it:
+
+  ```cpp
+  auto shown = rememberState(std::vector<bool>{true, true});
+  series[1].visible = shown.get()[1];
+  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+      auto v = shown.get();
+      v[i] = on;
+      shown = v;
+  }});
+  ```
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
@@ -718,11 +732,31 @@ angle.update([&](PlotSeries& s) {
   range on screen.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
-- **One y axis** for all series: give values of different units a plot each.
+- **A second y axis:** a series with `axis = PlotAxis::Right` is read against a
+  y axis on the right, with its own range (or `minY2` / `maxY2`) and title
+  (`y2Title`), for values of another unit. The grid follows the left axis; the
+  legend marks such a series with an "R" after its label.
 - **Size:** like a `DrawArea` it has none of its own. Long series are fine: what
   is drawn depends on the width of the plot, not on the number of points.
 
 Demo: `miune_live_demo` (`examples/live`).
+
+## Tables
+
+`Table(columns, rows, Modifier)` shows text in columns that line up, under a
+header row. Each column names its title and where its text goes; each row lists
+its cells:
+
+```cpp
+Table({{"Zig-zag 10/10"}, {"Trial", TextAlign::End}, {"Model", TextAlign::End}},
+      {{"First overshoot", "8.8°", "8.8°"},
+       {"Second overshoot", "8.1°", "17.8°"}},
+      Modifier{}.fillMaxWidth())
+```
+
+Each column is as wide as its widest cell; the first takes the room left when
+the table is wider (or gives it up when narrower, cutting its text off). The
+header is in the label font, and thin lines separate the rows.
 
 ## Pointer input
 

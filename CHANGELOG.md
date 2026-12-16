@@ -11,6 +11,16 @@ While the version is 0.x, a minor release may break the API.
 
 - **Plot marker:** `PlotOptions::markX` draws a thin vertical line at an x
   value, such as the time a playback has reached.
+- **Second plot axis:** `PlotSeries::axis = PlotAxis::Right` reads a series
+  against a y axis on the right, with its own range (`minY2`, `maxY2`)
+  and `y2Title`.
+- **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",
+  centered under the x labels and above the y labels.
+- **Plot series on and off:** `PlotSeries::visible` hides a line but keeps its
+  legend entry, dimmed; `PlotOptions::onToggle` makes the legend entries
+  clickable, with a hover veil.
+- **Tables:** `Table({{"Name"}, {"Value", TextAlign::End}}, rows)` lines up
+  text in columns under a header row, each column as wide as its widest cell.
 - **Screenshots tool:** `miune_screenshots` draws a scene for each kind of
   element into PNG files with no window (`--out`, `--only`, `--scale`, `--list`).
 - **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",

@@ -101,13 +101,43 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(Composer::kTooltipDelayMs);
          }},
-        {"plot-mark-x",
+        {"plot-hide-series",
          560,
          280,
          [] {
-             return LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+             PlotSeries heading = Wave("Heading change", 20, 30);
+             heading.visible = false;
+             return LinePlot({Wave("Rudder", 35, 20), heading, Wave("Turn rate", 8, 25)},
                              Modifier{}.fillMaxWidth().fillMaxHeight(),
-                             {.markX = 23.5});
+                             {.onToggle = [](std::size_t, bool) {}});
+         },
+         // The pointer over the hidden entry.
+         [](OffscreenView& v) { v.composer().handleMouseMove(16 + 150, 16 + 8); }},
+        {"table",
+         480,
+         200,
+         [] {
+             return Table({{"Zig-zag 10/10"},
+                           {"Trial", TextAlign::End},
+                           {"Model", TextAlign::End},
+                           {"Difference", TextAlign::End}},
+                          {{"First overshoot", "8.8°", "8.8°", "+0.0°"},
+                           {"Second overshoot", "8.1°", "17.8°", "+9.7°"},
+                           {"Time to first overshoot", "34 s", "54 s", "+20 s"}},
+                          Modifier{}.fillMaxWidth());
+         }},
+        {"plot-second-axis", 560, 300,
+         [] {
+             PlotSeries rate = Wave("Turn rate", 1.2, 30);
+             rate.axis = PlotAxis::Right;
+             return LinePlot(
+                 {Wave("Rudder", 35, 20), rate}, Modifier{}.fillMaxWidth().fillMaxHeight(),
+                 {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"});
+         }},
+        {"plot-mark-x", 560, 280,
+         [] {
+             return LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(), {.markX = 23.5});
          }},
     };
 }
