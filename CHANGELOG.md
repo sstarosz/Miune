@@ -10,8 +10,8 @@ While the version is 0.x, a minor release may break the API.
 ### Added
 
 - **Second plot axis:** `PlotSeries::axis = PlotAxis::Right` reads a series
-  against a y axis on the right, with its own range (`minRight`, `maxRight`)
-  and `rightTitle`.
+  against a y axis on the right, with its own range (`minY2`, `maxY2`)
+  and `y2Title`.
 - **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",
   centered under the x labels and above the y labels.
 - **Screenshots tool:** `miune_screenshots` draws a scene for each kind of

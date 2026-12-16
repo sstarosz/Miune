@@ -74,9 +74,9 @@ struct PlotOptions {
     std::string yTitle;
     // The right y axis, when a series uses it: fixed ends and a title, as for
     // the left one. The grid follows the left axis.
-    std::optional<double> minRight;
-    std::optional<double> maxRight;
-    std::string rightTitle;
+    std::optional<double> minY2;
+    std::optional<double> maxY2;
+    std::string y2Title;
 };
 
 namespace detail {
@@ -263,12 +263,12 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     int top = drawPlotLegend(d, series, t, lineHeight);
     const bool twoAxes = std::ranges::any_of(
         series, [](const PlotSeries& s) { return s.axis == PlotAxis::Right; });
-    const std::string& rightTitle = twoAxes ? options.rightTitle : std::string{};
-    if (!options.yTitle.empty() || !rightTitle.empty()) {
+    const std::string& y2Title = twoAxes ? options.y2Title : std::string{};
+    if (!options.yTitle.empty() || !y2Title.empty()) {
         if (!options.yTitle.empty()) d.drawText(options.yTitle, font, t.textSecondary, 0, top);
-        if (!rightTitle.empty())
-            d.drawText(rightTitle, font, t.textSecondary,
-                       d.width() - d.measureText(rightTitle, font).w, top);
+        if (!y2Title.empty())
+            d.drawText(y2Title, font, t.textSecondary,
+                       d.width() - d.measureText(y2Title, font).w, top);
         top += lineHeight + kGapY;
     }
     // Half a line of space for the topmost label, which is centered on its tick.
@@ -313,7 +313,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     const PlotRange& ry = leftAxis.range;
     const std::vector<PlotTick>& ticksY = leftAxis.ticks;
     const std::optional<YAxis> rightAxis =
-        twoAxes ? std::optional(yAxis(PlotAxis::Right, options.minRight, options.maxRight))
+        twoAxes ? std::optional(yAxis(PlotAxis::Right, options.minY2, options.maxY2))
                 : std::nullopt;
     const int left = widestLabel(d, ticksY, font) + kGapX;
     const int rightLabels = rightAxis ? widestLabel(d, rightAxis->ticks, font) + kGapX : 0;

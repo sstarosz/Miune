@@ -292,7 +292,7 @@ void test_right_axis() {
                     .points = {{0, 0.1}, {50, 1.9}, {100, 1.0}},
                     .axis = PlotAxis::Right};
     const RecordingCanvas one = draw({angle});
-    const RecordingCanvas cv = draw({angle, rate}, {.rightTitle = "Rate (deg/s)"});
+    const RecordingCanvas cv = draw({angle, rate}, {.y2Title = "Rate (deg/s)"});
     std::string leftLabels, rightLabels;
     int bottom = 0;
     for (const auto& l : cv.texts) bottom = std::max(bottom, l.y);
@@ -321,7 +321,7 @@ void test_right_axis() {
     }
     CHECK(hi - lo > 100.f);
     // No right series: no right title, nothing changes.
-    const RecordingCanvas same = draw({angle}, {.rightTitle = "Rate (deg/s)"});
+    const RecordingCanvas same = draw({angle}, {.y2Title = "Rate (deg/s)"});
     CHECK(same.texts.size() == one.texts.size());
     std::printf("ok: a second y axis on the right\n");
 }

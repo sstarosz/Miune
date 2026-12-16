@@ -101,6 +101,17 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(Composer::kTooltipDelayMs);
          }},
+        {"plot-second-axis",
+         560,
+         300,
+         [] {
+             PlotSeries rate = Wave("Turn rate", 1.2, 30);
+             rate.axis = PlotAxis::Right;
+             return LinePlot(
+                 {Wave("Rudder", 35, 20), rate},
+                 Modifier{}.fillMaxWidth().fillMaxHeight(),
+                 {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"});
+         }},
     };
 }
 
