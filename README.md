@@ -713,7 +713,7 @@ angle.update([&](PlotSeries& s) {
   ```cpp
   auto shown = rememberState(std::vector<bool>{true, true});
   series[1].visible = shown.get()[1];
-  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) mutable {
+  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
       auto v = shown.get();
       v[i] = on;
       shown = v;

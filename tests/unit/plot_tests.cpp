@@ -286,14 +286,17 @@ void test_toggle_from_legend() {
         b.label = "Bb";
         a.visible = shown.get()[0];
         b.visible = shown.get()[1];
-        return LinePlot({a, b},
-                        Modifier{}.size(400, 200),
-                        {.onToggle = [&](std::size_t i, bool on) {
-                            calls.emplace_back(i, on);
-                            auto v = shown.get();
-                            v[i] = on;
-                            shown = v;
-                        }});
+        return LinePlot(
+            {a, b},
+            Modifier{}.size(400, 200),
+            {.onToggle = [&calls,
+                          shown](std::size_t i,
+                                 bool on) { // not mutable: a State is written through a copy
+                calls.emplace_back(i, on);
+                auto v = shown.get();
+                v[i] = on;
+                shown = v;
+            }});
     }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 200);
@@ -341,7 +344,7 @@ void test_axis_titles() {
         if (&l == x || &l == y) continue;
         lowestTick = std::max(lowestTick, l.y);
         highestTick = std::min(highestTick, l.y);
-        CHECK(l.y > y->y + 14 / 2);   // below the y title
+        CHECK(l.y > y->y + 14 / 2); // below the y title
     }
     CHECK(x->y >= lowestTick + 14);
     CHECK(std::abs(x->x + 4 * 7 - 200) < 40);

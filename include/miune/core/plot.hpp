@@ -394,7 +394,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
             return -1;
         };
         Modifier mod = m;
-        mod.pointerInput([data, options, hovered, at](const PointerEvent& e) mutable -> bool {
+        mod.pointerInput([data, options, hovered, at](const PointerEvent& e) -> bool {
             const int i = e.type == PointerEventType::Leave ? -1 : at(e);
             if (hovered.get() != i) hovered = i;
             if (e.type == PointerEventType::Press) return i >= 0;   // else declined
@@ -434,7 +434,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 //
 //   auto shown = rememberState(std::vector<bool>{true, true});
 //   series[1].visible = shown.get()[1];
-//   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) mutable {
+//   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
 //       auto v = shown.get();
 //       v[i] = on;
 //       shown = v;
