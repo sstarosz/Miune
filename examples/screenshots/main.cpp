@@ -113,6 +113,19 @@ std::vector<Scene> Scenes() {
          },
          // The pointer over the hidden entry.
          [](OffscreenView& v) { v.composer().handleMouseMove(16 + 150, 16 + 8); }},
+        {"table",
+         480,
+         200,
+         [] {
+             return Table({{"Zig-zag 10/10"},
+                           {"Trial", TextAlign::End},
+                           {"Model", TextAlign::End},
+                           {"Difference", TextAlign::End}},
+                          {{"First overshoot", "8.8°", "8.8°", "+0.0°"},
+                           {"Second overshoot", "8.1°", "17.8°", "+9.7°"},
+                           {"Time to first overshoot", "34 s", "54 s", "+20 s"}},
+                          Modifier{}.fillMaxWidth());
+         }},
     };
 }
 

@@ -45,6 +45,11 @@ so an idle window costs **zero** GPU work.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
   `fillMaxHeight`, `key`.
+- **Filling the rest** — in a `Column` with a bounded height, a child with
+  `fillMaxHeight()` takes the height left below the children before it; in a
+  `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
+  keep their size, also past the end. `weight` shares out what is left after all
+  of them.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
   `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
@@ -729,6 +734,23 @@ angle.update([&](PlotSeries& s) {
   is drawn depends on the width of the plot, not on the number of points.
 
 Demo: `miune_live_demo` (`examples/live`).
+
+## Tables
+
+`Table(columns, rows, Modifier)` shows text in columns that line up, under a
+header row. Each column names its title and where its text goes; each row lists
+its cells:
+
+```cpp
+Table({{"Zig-zag 10/10"}, {"Trial", TextAlign::End}, {"Model", TextAlign::End}},
+      {{"First overshoot", "8.8°", "8.8°"},
+       {"Second overshoot", "8.1°", "17.8°"}},
+      Modifier{}.fillMaxWidth())
+```
+
+Each column is as wide as its widest cell; the first takes the room left when
+the table is wider (or gives it up when narrower, cutting its text off). The
+header is in the label font, and thin lines separate the rows.
 
 ## Pointer input
 
