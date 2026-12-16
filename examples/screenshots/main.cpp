@@ -146,7 +146,9 @@ std::vector<Scene> Scenes() {
                  Modifier{}.fillMaxWidth().fillMaxHeight(),
                  {.markers = {{.x = 8, .label = "1", .color = currentTheme().textSecondary},
                               {.x = 31, .label = "2", .color = currentTheme().textSecondary},
-                              {.x = 23.5, .label = "23.5 s", .color = currentTheme().primary}}});
+                              {.x = 17.5, .label = "17.5 s", .color = currentTheme().primary},
+                              {.x = 45, .y = 35, .label = "Peak 35°"},
+                              {.y = -30, .label = "Limit -30°", .color = Colors::danger}}});
          }},
     };
 }
