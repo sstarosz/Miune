@@ -62,7 +62,7 @@ static void test_own_and_inherited() {
         return Column(
             Box(Modifier{}.size(100, 100).cursor(Cursor::Crosshair),
                 Button("A", Modifier{}.size(40, 20)),
-                Box(Modifier{}.size(40, 20).padding(0, 30, 0, 0),
+                Box(Modifier{}.size(40, 50).padding(0, 30, 0, 0),
                     Button("B", Modifier{}.size(30, 20).cursor(Cursor::Hand)))),
             Box(Modifier{}.size(50, 50)));
     }));

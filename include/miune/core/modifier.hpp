@@ -206,6 +206,15 @@ inline Size measureWithModifier(const Modifier& m, const Constraints& c, F&& inn
     ic.maxW = shrink(c.maxW, pl + pr);
     ic.minH = std::max(0, c.minH - pt - pb);
     ic.maxH = shrink(c.maxH, pt + pb);
+    // A fixed size is the room inside, so that a child can fill it.
+    if (m.size_ && m.size_->w >= 0) {
+        ic.maxW = std::max(0, m.size_->w - pl - pr);
+        ic.minW = std::min(ic.minW, ic.maxW);
+    }
+    if (m.size_ && m.size_->h >= 0) {
+        ic.maxH = std::max(0, m.size_->h - pt - pb);
+        ic.minH = std::min(ic.minH, ic.maxH);
+    }
 
     Size s = inner(ic);
     int w = s.w + pl + pr;
