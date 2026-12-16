@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Screenshots tool:** `miune_screenshots` draws a scene for each kind of
+  element into PNG files with no window (`--out`, `--only`, `--scale`, `--list`).
 - **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",
   centered under the x labels and above the y labels.
 - **Tooltips:** `Modifier::tooltip(text)` shows the text in a small box near
