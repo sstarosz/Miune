@@ -246,7 +246,7 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
         d.fillRect({x, static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f - 1.5f,
                     kMark, 3}, plotColor(series[i], i, t));
         d.drawText(series[i].label, t.caption, t.textSecondary, x + kMark + kGap, y);
-        if (right) d.drawText("R", t.caption, t.border, x + kMark + kGap + text + kGap, y);
+        if (right) d.drawText("R", t.caption, t.textSecondary, x + kMark + kGap + text + kGap, y);
         x += w + kBetween;
         any = true;
     }
