@@ -30,6 +30,9 @@ struct PlotPoint {
     double y = 0.0;
 };
 
+// Which y axis a series is read against.
+enum class PlotAxis { Left, Right };
+
 // One line of a LinePlot.
 struct PlotSeries {
     std::string label;               // in the legend; none when empty
@@ -37,6 +40,9 @@ struct PlotSeries {
     std::vector<PlotPoint> points;
     std::optional<Color> color;      // default: by position, from the theme
     float width = 2.f;
+    // Right: against a second y axis on the right, with its own range, for
+    // values of another unit. The legend marks such a series with an "R".
+    PlotAxis axis = PlotAxis::Left;
 
     // Forgets the points more than `span` older (in x) than the newest one, so
     // that a series which is appended to forever does not grow forever. One
@@ -66,6 +72,11 @@ struct PlotOptions {
     // y labels, so no text is turned. Empty: none.
     std::string xTitle;
     std::string yTitle;
+    // The right y axis, when a series uses it: fixed ends and a title, as for
+    // the left one. The grid follows the left axis.
+    std::optional<double> minRight;
+    std::optional<double> maxRight;
+    std::string rightTitle;
 };
 
 namespace detail {
@@ -225,7 +236,9 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
     bool any = false;
     for (std::size_t i = 0; i < series.size(); ++i) {
         if (series[i].label.empty()) continue;
-        const int w = kMark + kGap + d.measureText(series[i].label, t.caption).w;
+        const bool right = series[i].axis == PlotAxis::Right;
+        const int text = d.measureText(series[i].label, t.caption).w;
+        const int w = kMark + kGap + text + (right ? kGap + d.measureText("R", t.caption).w : 0);
         if (x > 0 && x + w > d.width()) {
             x = 0;
             y += lineHeight;
@@ -233,6 +246,7 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
         d.fillRect({x, static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f - 1.5f,
                     kMark, 3}, plotColor(series[i], i, t));
         d.drawText(series[i].label, t.caption, t.textSecondary, x + kMark + kGap, y);
+        if (right) d.drawText("R", t.caption, t.border, x + kMark + kGap + text + kGap, y);
         x += w + kBetween;
         any = true;
     }
@@ -247,8 +261,14 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
 
     int top = drawPlotLegend(d, series, t, lineHeight);
-    if (!options.yTitle.empty()) {
-        d.drawText(options.yTitle, font, t.textSecondary, 0, top);
+    const bool twoAxes = std::ranges::any_of(
+        series, [](const PlotSeries& s) { return s.axis == PlotAxis::Right; });
+    const std::string& rightTitle = twoAxes ? options.rightTitle : std::string{};
+    if (!options.yTitle.empty() || !rightTitle.empty()) {
+        if (!options.yTitle.empty()) d.drawText(options.yTitle, font, t.textSecondary, 0, top);
+        if (!rightTitle.empty())
+            d.drawText(rightTitle, font, t.textSecondary,
+                       d.width() - d.measureText(rightTitle, font).w, top);
         top += lineHeight + kGapY;
     }
     // Half a line of space for the topmost label, which is centered on its tick.
@@ -261,35 +281,52 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     std::vector<std::vector<std::vector<PlotPoint>>> lines;
     for (const PlotSeries& s : series) lines.push_back(plotPieces(s.points, rx.lo));
 
-    // ---- y axis: the visible values, out to whole steps where not fixed
-    PlotRange ry;
-    bool any = false;
-    for (const auto& pieces : lines)
-        for (const auto& piece : pieces)
-            for (const PlotPoint& p : piece) {
-                ry = any ? PlotRange{std::min(ry.lo, p.y), std::max(ry.hi, p.y)}
-                         : PlotRange{p.y, p.y};
-                any = true;
-            }
-    const bool fixedLo = options.minY && plottable(*options.minY);
-    const bool fixedHi = options.maxY && plottable(*options.maxY);
-    if (fixedLo) ry.lo = *options.minY;
-    if (fixedHi) ry.hi = *options.maxY;
-    ry = widened(ry, fixedLo, fixedHi);
-    const double stepY = niceStep(ry.span() / std::max(1, height * 4 / (lineHeight * 7)));
-    if (!fixedLo) ry.lo = std::floor(ry.lo / stepY + 1e-9) * stepY;
-    if (!fixedHi) ry.hi = std::ceil(ry.hi / stepY - 1e-9) * stepY;
-    const std::vector<PlotTick> ticksY = plotTicks(ry, stepY);
+    // ---- y axes: the visible values, out to whole steps where not fixed
+    struct YAxis {
+        PlotRange range;
+        std::vector<PlotTick> ticks;
+    };
+    const auto yAxis = [&](PlotAxis which, const std::optional<double>& minY,
+                           const std::optional<double>& maxY) {
+        PlotRange ry;
+        bool any = false;
+        for (std::size_t i = 0; i < series.size(); ++i) {
+            if (series[i].axis != which) continue;
+            for (const auto& piece : lines[i])
+                for (const PlotPoint& p : piece) {
+                    ry = any ? PlotRange{std::min(ry.lo, p.y), std::max(ry.hi, p.y)}
+                             : PlotRange{p.y, p.y};
+                    any = true;
+                }
+        }
+        const bool fixedLo = minY && plottable(*minY);
+        const bool fixedHi = maxY && plottable(*maxY);
+        if (fixedLo) ry.lo = *minY;
+        if (fixedHi) ry.hi = *maxY;
+        ry = widened(ry, fixedLo, fixedHi);
+        const double step = niceStep(ry.span() / std::max(1, height * 4 / (lineHeight * 7)));
+        if (!fixedLo) ry.lo = std::floor(ry.lo / step + 1e-9) * step;
+        if (!fixedHi) ry.hi = std::ceil(ry.hi / step - 1e-9) * step;
+        return YAxis{ry, plotTicks(ry, step)};
+    };
+    const YAxis leftAxis = yAxis(PlotAxis::Left, options.minY, options.maxY);
+    const PlotRange& ry = leftAxis.range;
+    const std::vector<PlotTick>& ticksY = leftAxis.ticks;
+    const std::optional<YAxis> rightAxis =
+        twoAxes ? std::optional(yAxis(PlotAxis::Right, options.minRight, options.maxRight))
+                : std::nullopt;
     const int left = widestLabel(d, ticksY, font) + kGapX;
+    const int rightLabels = rightAxis ? widestLabel(d, rightAxis->ticks, font) + kGapX : 0;
 
     // ---- x axis: as many labels as there is room for
-    double stepX = niceStep(rx.span() / std::max(1, (d.width() - left) / 40));
+    double stepX = niceStep(rx.span() / std::max(1, (d.width() - left - rightLabels) / 40));
     std::vector<PlotTick> ticksX;
     int width = 0;
     while (true) {
         ticksX = plotTicks(rx, stepX);
         const int label = widestLabel(d, ticksX, font);
-        width = d.width() - left - label / 2 - 1;   // the last one may stick out
+        // The last one may stick out, unless the right labels are there.
+        width = d.width() - left - std::max(label / 2, rightLabels) - 1;
         if (width <= 0) return;
         if (ticksX.size() < 2 || stepX / rx.span() * width >= label + 16) break;
         stepX = niceStep(stepX * 1.5);
@@ -299,10 +336,11 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         return static_cast<float>(left + (x - rx.lo) / rx.span() * width);
     };
     // Values far outside of a fixed range stay within what a GPU can draw.
-    const auto toY = [&](double y) {
+    const auto toYIn = [&](const PlotRange& r, double y) {
         return static_cast<float>(
-            std::clamp(top + (ry.hi - y) / ry.span() * height, -1e4, 1e4));
+            std::clamp(top + (r.hi - y) / r.span() * height, -1e4, 1e4));
     };
+    const auto toY = [&](double y) { return toYIn(ry, y); };
 
     // ---- grid and labels; the zero line stands out a little
     for (const PlotTick& tick : ticksY) {
@@ -313,6 +351,13 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         d.drawText(tick.label, font, t.textSecondary, left - kGapX - s.w,
                    std::round(y - static_cast<float>(s.h) / 2.f));
     }
+    if (rightAxis)
+        for (const PlotTick& tick : rightAxis->ticks) {
+            const float y = toYIn(rightAxis->range, tick.value);
+            const Size s = d.measureText(tick.label, font);
+            d.drawText(tick.label, font, t.textSecondary, left + width + kGapX,
+                       std::round(y - static_cast<float>(s.h) / 2.f));
+        }
     for (const PlotTick& tick : ticksX) {
         const float x = toX(tick.value);
         d.fillRect({std::round(x - 0.5f), top, 1, height}, t.border);
@@ -332,11 +377,13 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     d.pushClip({left, top - 2, width + 2, height + 4});
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const Color color = plotColor(series[i], i, t);
+        const PlotRange& range =
+            series[i].axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
         std::vector<Point> alone;   // no neighbor to draw a line to
         for (const auto& piece : lines[i]) {
             std::vector<Point> pts;
             pts.reserve(piece.size());
-            for (const PlotPoint& p : piece) pts.push_back({toX(p.x), toY(p.y)});
+            for (const PlotPoint& p : piece) pts.push_back({toX(p.x), toYIn(range, p.y)});
             if (pts.size() == 1) alone.push_back(pts[0]);
             else d.drawPolyline(thinnedOut(pts), color,
                                 // Pointed corners would look like higher peaks.
@@ -371,8 +418,8 @@ inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> s
 //       s.keepLast(60);
 //   });
 //
-// Like a DrawArea it has no size of its own. All series share one y axis: give
-// values of different units a plot each.
+// Like a DrawArea it has no size of its own. Series of another unit can go
+// on a second y axis on the right: PlotSeries::axis = PlotAxis::Right.
 inline Element LinePlot(std::vector<PlotSeries> series, Modifier m = {},
                         PlotOptions options = {}) {
     return DrawArea(std::move(m), detail::linePlotDrawing(std::move(series), options));

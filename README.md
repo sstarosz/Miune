@@ -658,7 +658,10 @@ angle.update([&](PlotSeries& s) {
   labels; the plot gives up the room they take.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
-- **One y axis** for all series: give values of different units a plot each.
+- **A second y axis:** a series with `axis = PlotAxis::Right` is read against a
+  y axis on the right, with its own range (or `minRight` / `maxRight`) and title
+  (`rightTitle`), for values of another unit. The grid follows the left axis; the
+  legend marks such a series with an "R".
 - **Size:** like a `DrawArea` it has none of its own. Long series are fine: what
   is drawn depends on the width of the plot, not on the number of points.
 

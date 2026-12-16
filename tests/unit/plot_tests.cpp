@@ -285,6 +285,47 @@ void test_axis_titles() {
     std::printf("ok: axis titles\n");
 }
 
+void test_right_axis() {
+    // Left: 0..100; right: 0..2, labels at the right edge.
+    PlotSeries angle = ramp(0, 100, 10);
+    PlotSeries rate{.label = "Rate",
+                    .points = {{0, 0.1}, {50, 1.9}, {100, 1.0}},
+                    .axis = PlotAxis::Right};
+    const RecordingCanvas one = draw({angle});
+    const RecordingCanvas cv = draw({angle, rate}, {.rightTitle = "Rate (deg/s)"});
+    std::string leftLabels, rightLabels;
+    int bottom = 0;
+    for (const auto& l : cv.texts) bottom = std::max(bottom, l.y);
+    bool title = false, mark = false;
+    for (const auto& l : cv.texts) {
+        if (l.text == "Rate (deg/s)") {
+            title = true;
+            CHECK(l.x + static_cast<int>(l.text.size()) * 7 == 400);
+        } else if (l.text == "R") {
+            mark = true;
+        } else if (l.y != bottom && l.text != "Rate") {
+            (l.x > 200 ? rightLabels : leftLabels) += " " + l.text;
+        }
+    }
+    CHECK(title && mark);
+    CHECK(leftLabels == one.axis(false));   // the left axis is as without
+    CHECK(rightLabels.starts_with(" 0.0") && rightLabels.ends_with(" 2.0"));
+    for (const auto& l : cv.texts)
+        CHECK(l.x + static_cast<int>(l.text.size()) * 7 <= 400);
+    // The right line spans the whole height: 0.1 near the bottom, 1.9 near the top.
+    CHECK(cv.lines.size() == 2);
+    float lo = 1e9f, hi = -1e9f;
+    for (const Point& p : cv.lines[1].pts) {
+        lo = std::min(lo, p.y);
+        hi = std::max(hi, p.y);
+    }
+    CHECK(hi - lo > 100.f);
+    // No right series: no right title, nothing changes.
+    const RecordingCanvas same = draw({angle}, {.rightTitle = "Rate (deg/s)"});
+    CHECK(same.texts.size() == one.texts.size());
+    std::printf("ok: a second y axis on the right\n");
+}
+
 void test_legend_and_colors() {
     std::vector<PlotSeries> series(8, ramp(0, 5));
     series[0].label = "Heading";
@@ -334,6 +375,7 @@ int main() {
     test_many_points();
     test_labels_fit();
     test_axis_titles();
+    test_right_axis();
     test_legend_and_colors();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
