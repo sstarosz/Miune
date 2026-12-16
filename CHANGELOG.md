@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Plot series on and off:** `PlotSeries::visible` hides a line but keeps its
+  legend entry, dimmed; `PlotOptions::onToggle` makes the legend entries
+  clickable, with a hover veil.
 - **Tables:** `Table({{"Name"}, {"Value", TextAlign::End}}, rows)` lines up
   text in columns under a header row, each column as wide as its widest cell.
 - **Screenshots tool:** `miune_screenshots` draws a scene for each kind of

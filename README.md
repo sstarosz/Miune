@@ -710,6 +710,20 @@ angle.update([&](PlotSeries& s) {
   view, so the series does not grow forever. Without a window, all points are shown.
 - **The y axis** follows the visible values in whole steps. `minY` and `maxY` fix
   one end or both; lines are cut off there.
+- **Showing and hiding series:** a series with `visible = false` keeps its legend
+  entry, dimmed, but its line is not drawn and it does not count for the y axis.
+  With `onToggle`, a click on a legend entry calls it with the series' index and
+  the visibility it asks for; the app keeps it:
+
+  ```cpp
+  auto shown = rememberState(std::vector<bool>{true, true});
+  series[1].visible = shown.get()[1];
+  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+      auto v = shown.get();
+      v[i] = on;
+      shown = v;
+  }});
+  ```
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
