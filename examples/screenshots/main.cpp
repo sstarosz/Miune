@@ -157,6 +157,26 @@ std::vector<Scene> Scenes() {
                              Modifier{}.fillMaxWidth().fillMaxHeight(),
                              {.xTitle = "Time (s)", .yTitle = "Angle (°)"});
          }},
+        {"plot-marker-labels", 560, 460,
+         [] {
+             // Ten numbered events, the last two close together, and the time now.
+             std::vector<PlotMarker> marks;
+             const double at[] = {3, 8, 13, 18, 23, 28, 33, 38, 43, 44};
+             for (int i = 0; i < 10; ++i)
+                 marks.push_back({.x = at[i], .label = std::to_string(i + 1),
+                                  .color = currentTheme().textSecondary});
+             marks.push_back({.x = 50, .label = "now", .color = currentTheme().primary});
+             const auto plot = [&](PlotMarkerLabels where) {
+                 return LinePlot({Wave("Rudder", 20, 10), Wave("Heading change", 10, 20)},
+                                 Modifier{}.fillMaxWidth().weight(1),
+                                 {.yTitle = where == PlotMarkerLabels::Inside ? "Inside" : "Above",
+                                  .markers = marks,
+                                  .markerLabels = where});
+             };
+             return Column(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                           plot(PlotMarkerLabels::Inside), Spacer(Modifier{}.height(16)),
+                           plot(PlotMarkerLabels::Above));
+         }},
     };
 }
 

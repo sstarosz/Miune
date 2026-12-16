@@ -465,6 +465,59 @@ void test_horizontal_and_point_markers() {
     std::printf("ok: horizontal lines and points\n");
 }
 
+// Labels above the plot: in a strip over the data area, apart from each other.
+void test_marker_labels_above() {
+    const auto run = [](std::vector<PlotMarker> list, PlotMarkerLabels where) {
+        test::Scene s(elementRoot([list, where]() -> Element {
+                          return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200),
+                                          {.markers = list, .markerLabels = where});
+                      }),
+                      400,
+                      200);
+        return s.canvas.calls;
+    };
+    const auto line = [](const std::vector<test::DrawCall>& calls) {
+        for (const test::DrawCall& c : calls)
+            if (c.kind == test::DrawCall::Kind::FillRect && c.color == Theme::Light().text &&
+                c.rect.w <= 1.f && c.rect.h > 100.f)
+                return c.rect;
+        return RectF{};
+    };
+    const auto text = [](const std::vector<test::DrawCall>& calls, const std::string& t) {
+        std::vector<test::DrawCall> found;
+        for (const test::DrawCall& c : calls)
+            if (c.kind == test::DrawCall::Kind::Text && c.text == t) found.push_back(c);
+        return found;
+    };
+    const auto inside = run({{.x = 50, .label = "7"}}, PlotMarkerLabels::Inside);
+    const auto above = run({{.x = 50, .label = "7"}}, PlotMarkerLabels::Above);
+    const RectF in = line(inside), up = line(above);
+    // The data area is one strip shorter, at the bottom where it was.
+    CHECK(up.h > 0 && up.h < in.h && up.y > in.y);
+    CHECK(std::abs(up.bottom() - in.bottom()) <= 1.f);
+    const auto label = text(above, "7");
+    CHECK(label.size() == 1);
+    if (label.size() == 1) {
+        CHECK(label[0].rect.bottom() <= up.y);   // above the data area
+        CHECK(std::abs(label[0].rect.x + label[0].rect.w / 2 - up.x) <= 1.f);   // centered
+    }
+    // No backing behind it.
+    int backings = 0;
+    for (const test::DrawCall& c : above) backings += c.kind == test::DrawCall::Kind::FillRoundedRect;
+    CHECK(backings == 0);
+    // Two lines 1 apart: their labels do not overlap, and keep their order.
+    const auto two = run({{.x = 50, .label = "1"}, {.x = 50.3, .label = "2"}}, PlotMarkerLabels::Above);
+    const auto one = text(two, "1"), second = text(two, "2");
+    CHECK(one.size() == 1 && second.size() == 1);
+    if (one.size() == 1 && second.size() == 1) CHECK(one[0].rect.right() < second[0].rect.x);
+    // At the right edge, the label stays inside the plot's width.
+    const auto edge = run({{.x = 100, .label = "end"}}, PlotMarkerLabels::Above);
+    const auto end = text(edge, "end");
+    CHECK(end.size() == 1);
+    if (end.size() == 1) CHECK(end[0].rect.right() <= line(edge).x + 1.f);
+    std::printf("ok: marker labels above the plot\n");
+}
+
 void test_right_axis() {
     // Left: 0..100; right: 0..2, labels at the right edge.
     PlotSeries angle = ramp(0, 100, 10);
@@ -600,6 +653,7 @@ int main() {
     test_axis_titles();
     test_markers();
     test_horizontal_and_point_markers();
+    test_marker_labels_above();
     test_right_axis();
     test_dashed_series();
     test_legend_and_colors();
