@@ -354,6 +354,117 @@ void test_axis_titles() {
     std::printf("ok: axis titles\n");
 }
 
+// The thin lines across the plot in a color: the markers.
+std::vector<RectF> markers(std::vector<PlotMarker> list,
+                           Color color = Theme::Light().text,
+                           std::vector<test::DrawCall>* texts = nullptr) {
+    test::Scene s(elementRoot([list]() -> Element {
+                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markers = list});
+                  }),
+                  400,
+                  200);
+    std::vector<RectF> found;
+    for (const test::DrawCall& c : s.canvas.calls) {
+        if (c.kind == test::DrawCall::Kind::FillRect && c.color == color && c.rect.w <= 1.f &&
+            c.rect.h > 100.f)
+            found.push_back(c.rect);
+        if (texts && c.kind == test::DrawCall::Kind::Text && c.color == color) texts->push_back(c);
+    }
+    return found;
+}
+
+void test_markers() {
+    CHECK(markers({}).empty());
+    const auto at0 = markers({{.x = 0}});
+    const auto at50 = markers({{.x = 50}});
+    const auto at100 = markers({{.x = 100}});
+    CHECK(at0.size() == 1 && at50.size() == 1 && at100.size() == 1);
+    if (at0.size() == 1 && at50.size() == 1 && at100.size() == 1) {
+        // Halfway along the x axis, by the plot's own scale.
+        CHECK(std::abs(at50[0].x - (at0[0].x + at100[0].x) / 2.f) <= 1.f);
+        CHECK(at0[0].x < at50[0].x && at50[0].x < at100[0].x);
+    }
+    CHECK(markers({{.x = -5}, {.x = 150}}).empty()); // outside the range shown
+    // Several, each with its own color and label.
+    const Color red = Colors::danger;
+    std::vector<test::DrawCall> labels;
+    const auto two = markers(
+        {{.x = 20, .label = "1", .color = red}, {.x = 60, .label = "2", .color = red}, {.x = 40}},
+        red,
+        &labels);
+    CHECK(two.size() == 2);
+    CHECK(labels.size() == 2);
+    if (two.size() == 2 && labels.size() == 2) {
+        CHECK(labels[0].text == "1" && labels[0].rect.x > two[0].x); // right of its line
+        CHECK(labels[1].text == "2" && labels[1].rect.x > two[1].x);
+        CHECK(labels[0].rect.y <= two[0].y + 1.f); // at the top
+    }
+    CHECK(markers({{.x = 40}}).size() == 1); // the third, in the text color
+    // A label at the right end goes left of its line.
+    std::vector<test::DrawCall> end;
+    const auto last = markers({{.x = 100, .label = "end", .color = red}}, red, &end);
+    CHECK(last.size() == 1 && end.size() == 1);
+    if (last.size() == 1 && end.size() == 1) CHECK(end[0].rect.right() <= last[0].x);
+    std::printf("ok: markers at x values\n");
+}
+
+// The calls of a plot with these markers, on a 0..100 ramp (y 0..100).
+std::vector<test::DrawCall> markerCalls(std::vector<PlotMarker> list) {
+    test::Scene s(elementRoot([list]() -> Element {
+                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markers = list});
+                  }),
+                  400,
+                  200);
+    return s.canvas.calls;
+}
+
+void test_horizontal_and_point_markers() {
+    const Color red = Colors::danger;
+    // A horizontal line: wide and one pixel tall, the label above its right end.
+    const auto across = [&](double y) {
+        std::vector<RectF> found;
+        for (const test::DrawCall& c : markerCalls({{.y = y, .label = "L", .color = red}}))
+            if (c.kind == test::DrawCall::Kind::FillRect && c.color == red && c.rect.h <= 1.f &&
+                c.rect.w > 100.f)
+                found.push_back(c.rect);
+        return found;
+    };
+    const auto low = across(0), mid = across(50), high = across(100);
+    CHECK(low.size() == 1 && mid.size() == 1 && high.size() == 1);
+    if (low.size() == 1 && mid.size() == 1 && high.size() == 1) {
+        CHECK(std::abs(mid[0].y - (low[0].y + high[0].y) / 2.f) <= 1.f);
+        CHECK(high[0].y < mid[0].y && mid[0].y < low[0].y); // up is higher
+    }
+    CHECK(across(-5).empty() && across(150).empty());
+
+    // A point: a dot at (x, y), its label above and right of it, and no line.
+    const auto calls = markerCalls({{.x = 50, .y = 50, .label = "P", .color = red}});
+    const test::DrawCall* dot = nullptr;
+    const test::DrawCall* label = nullptr;
+    int lines = 0;
+    for (const test::DrawCall& c : calls) {
+        if (c.kind == test::DrawCall::Kind::Points && c.color == red) dot = &c;
+        if (c.kind == test::DrawCall::Kind::Text && c.text == "P") label = &c;
+        if (c.kind == test::DrawCall::Kind::FillRect && c.color == red) ++lines;
+    }
+    CHECK(dot && dot->points.size() == 1);
+    CHECK(lines == 0);
+    if (dot && dot->points.size() == 1 && mid.size() == 1 && label) {
+        const auto at50 = markers({{.x = 50}});
+        if (at50.size() == 1) CHECK(std::abs(dot->points[0].x - at50[0].x) <= 1.f);
+        CHECK(std::abs(dot->points[0].y - mid[0].y) <= 1.f);
+        CHECK(label->rect.x > dot->points[0].x && label->rect.y < dot->points[0].y);
+    }
+    // Outside the y range, the point is left out.
+    bool any = false;
+    for (const test::DrawCall& c : markerCalls({{.x = 50, .y = 500, .color = red}}))
+        any = any || (c.kind == test::DrawCall::Kind::Points && c.color == red);
+    CHECK(!any);
+    // Neither x nor y: nothing.
+    CHECK(markerCalls({{.label = "none"}}).size() == markerCalls({}).size());
+    std::printf("ok: horizontal lines and points\n");
+}
+
 void test_right_axis() {
     // Left: 0..100; right: 0..2, labels at the right edge.
     PlotSeries angle = ramp(0, 100, 10);
@@ -487,6 +598,8 @@ int main() {
     test_hidden_series();
     test_toggle_from_legend();
     test_axis_titles();
+    test_markers();
+    test_horizontal_and_point_markers();
     test_right_axis();
     test_dashed_series();
     test_legend_and_colors();

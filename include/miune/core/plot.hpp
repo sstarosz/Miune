@@ -33,6 +33,19 @@ struct PlotPoint {
 // Which y axis a series is read against.
 enum class PlotAxis { Left, Right };
 
+// A mark on a LinePlot, with an optional short label. What is given says what
+// is drawn:
+//   {.x = 12}             a vertical line at x = 12, such as an event
+//   {.y = 30}             a horizontal line at y = 30, such as a limit
+//   {.x = 12, .y = 30}    a point at (12, 30), such as a peak
+struct PlotMarker {
+    std::optional<double> x;
+    std::optional<double> y;
+    std::string label;            // none when empty
+    std::optional<Color> color;   // default: the theme's text color
+    PlotAxis axis = PlotAxis::Left;   // which y axis y is read against
+};
+
 // One line of a LinePlot.
 struct PlotSeries {
     std::string label;               // in the legend; none when empty
@@ -81,6 +94,9 @@ struct PlotOptions {
     // y labels, so no text is turned. Empty: none.
     std::string xTitle;
     std::string yTitle;
+    // Lines and points over the series. One outside the ranges shown is left
+    // out.
+    std::vector<PlotMarker> markers;
     // The right y axis, when a series uses it: fixed ends and a title, as for
     // the left one. The grid follows the left axis.
     std::optional<double> minY2;
@@ -434,6 +450,44 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         if (!alone.empty()) d.drawPoints(alone, color, std::max(2.f, series[i].width));
     }
     d.popClip();
+
+    // ---- the markers, over the lines
+    const auto label = [&](const std::string& text, Color color, int x, int y) {
+        if (text.empty()) return;
+        const Size s = d.measureText(text, font);
+        x = std::clamp(x, left, std::max(left, left + width - s.w));
+        // On a backing in the window color, so that the lines do not cross it.
+        d.fillRoundedRect(Rect{x - 2, y, s.w + 4, s.h}, 3.f, t.background.withAlpha(230));
+        d.drawText(text, font, color, x, y);
+    };
+    for (const PlotMarker& m : options.markers) {
+        const Color color = m.color.value_or(t.text);
+        const PlotRange& yr = m.axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
+        const bool hasX = m.x && plottable(*m.x), hasY = m.y && plottable(*m.y);
+        if ((m.x && (!hasX || *m.x < rx.lo || *m.x > rx.hi)) ||
+            (m.y && (!hasY || *m.y < yr.lo || *m.y > yr.hi)) || (!hasX && !hasY))
+            continue;
+        if (hasX && hasY) {   // a point, its label above and right of it
+            const Point p{toX(*m.x), toYIn(yr, *m.y)};
+            d.drawPoints({p}, t.background, 6.f);
+            d.drawPoints({p}, color, 4.f);
+            label(m.label, color, static_cast<int>(p.x) + 6,
+                  static_cast<int>(p.y) - lineHeight - 2);
+        } else if (hasX) {    // a vertical line, its label at the top
+            const float x = std::round(toX(*m.x) - 0.5f);
+            d.fillRect(RectF{x, static_cast<float>(top), 1.f, static_cast<float>(height)}, color);
+            const int w = d.measureText(m.label, font).w;
+            label(m.label, color,
+                  static_cast<int>(x) + 3 + w <= left + width ? static_cast<int>(x) + 3
+                                                               : static_cast<int>(x) - 2 - w,
+                  top);
+        } else {              // a horizontal line, its label at the right end
+            const float y = std::round(toYIn(yr, *m.y) - 0.5f);
+            d.fillRect(RectF{static_cast<float>(left), y, static_cast<float>(width), 1.f}, color);
+            const int w = d.measureText(m.label, font).w;
+            label(m.label, color, left + width - w - 4, static_cast<int>(y) - lineHeight - 1);
+        }
+    }
 }
 
 inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> series,

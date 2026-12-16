@@ -727,6 +727,12 @@ angle.update([&](PlotSeries& s) {
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
+- **Markers:** `markers` draws lines and points over the series, each with an
+  optional short label and its own color. What is given says what is drawn:
+  `{.x = 12, .label = "1"}` is a vertical line, such as an event or the time a
+  playback has reached; `{.y = -30, .label = "Limit"}` a horizontal line;
+  `{.x = 45, .y = 35, .label = "Peak"}` a point. `axis = PlotAxis::Right`
+  reads y against the right axis. Nothing shows outside the ranges on screen.
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
   dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
   legend mark shows the same pattern, fitted to two dashes.
