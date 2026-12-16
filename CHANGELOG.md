@@ -9,6 +9,12 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Tabs:** `Tabs(page, Tab(Page::map, "Map", MapView), ...)` switches between
+  views. Each tab names its value (an enum, a number, anything comparable), its
+  title and its view; only the selected view is built. `TabRow` shows only the
+  titles, for tabs apart from their views. Both take a `State` of the value, or
+  the value and an on-select function; one `Tab` stop, the arrows, `Home` and
+  `End` switch tabs.
 - **Command line:** `miune::Arguments` reads the command line into a plain
   struct: each field is an option named after it (`listScenarios` is
   `--list-scenarios`), with its initial value as the default. A `bool` is a

@@ -458,6 +458,34 @@ as a `State` or a `SharedState`.
   `Enter` or `Space` opens a dropdown and takes the marked option.
 - **No selection:** any number that is not an index, such as `-1`.
 
+### Tabs
+
+`Tabs` switches between views. Each `Tab` names the value it stands for, its
+title and the view it shows, so the code reads like the screen:
+
+```cpp
+enum class Page { map, dynamics };
+auto page = rememberState(Page::map);
+
+return Tabs(page,
+            Tab(Page::map, "Map", MapView),
+            Tab(Page::dynamics, "Dynamics", DynamicsView));
+```
+
+- **The value** can be an `enum class`, a number, a string, anything comparable.
+  Pass a `State` that the tabs write, or the value and a function told about a
+  choice when the app keeps it: `Tabs(page, [](Page p) { ... }, Tab(...), ...)`.
+- **Views:** any function returning an `Element`. Only the selected one is built,
+  each in its own place, so each keeps its own state.
+- **Layout:** the titles fill the width, each tab as wide as its title, with a bar
+  under the selected one; the view goes below. `Tabs` fills the room it is given;
+  `Tabs(page, Modifier{}..., Tab...)` sizes it otherwise. A view that should take
+  all the height left gives itself `weight(1)`.
+- **Titles apart from the views**, such as in a toolbar: `TabRow` takes the same
+  arguments, with tabs that have no view: `TabRow(page, Tab(Page::map, "Map"), ...)`.
+
+It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
+
 ## Images
 
 `Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG
