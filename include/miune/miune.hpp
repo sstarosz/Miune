@@ -6,6 +6,7 @@
 
 #include "miune/version.hpp"
 
+#include "miune/core/arguments.hpp"
 #include "miune/core/canvas.hpp"
 #include "miune/core/choice.hpp"
 #include "miune/core/color.hpp"
