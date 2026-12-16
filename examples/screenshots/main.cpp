@@ -1,0 +1,158 @@
+// Miune — pictures of the widgets, drawn with no window.
+//
+//   miune_screenshots --out shots            every scene, as shots/<name>.png
+//   miune_screenshots --only tabs --scale 1  one scene, one pixel a DIP
+//   miune_screenshots --list                 the names
+//
+// Each scene shows one kind of element the way an app would use it. A pull
+// request that adds or changes an element adds or changes its scene, and puts
+// the picture in its description.
+
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "miune/backend/win32/offscreen.hpp"
+#include "miune/core/arguments.hpp"
+#include "miune/core/png.hpp"
+#include "miune/miune.hpp"
+
+using namespace miune;
+
+namespace {
+
+struct Scene {
+    std::string name;
+    int width = 480;
+    int height = 240;
+    std::function<Element()> content;
+    // Input before the picture, such as a hover that shows a tooltip.
+    std::function<void(OffscreenView&)> act;
+};
+
+// Every scene on the window background, with some room around it.
+Element Framed(const std::function<Element()>& content) {
+    return Box(
+        Modifier{}.fillMaxWidth().fillMaxHeight().padding(16).background(currentTheme().background),
+        content());
+}
+
+PlotSeries Wave(std::string label, double amplitude, double period) {
+    PlotSeries s{.label = std::move(label)};
+    for (int i = 0; i <= 600; ++i) {
+        const double t = i * 0.1;
+        s.points.push_back({t, amplitude * std::sin(t * 2.0 * 3.14159265 / period)});
+    }
+    return s;
+}
+
+enum class Page { map, dynamics, log };
+
+std::vector<Scene> Scenes() {
+    return {
+        {"tabs",
+         480,
+         200,
+         [] {
+             auto page = rememberState(Page::dynamics);
+             return Tabs(page,
+                         Tab(Page::map, "Map", [] { return Text("The map"); }),
+                         Tab(Page::dynamics,
+                             "Dynamics",
+                             [] { return Text("Turning circles and zig-zags"); }),
+                         Tab(Page::log, "Log", [] { return Text("The log"); }));
+         }},
+        {"choices",
+         480,
+         240,
+         [] {
+             auto speed = rememberState(1);
+             auto mode = rememberState(0);
+             auto unit = rememberState(2);
+             return Column(Modifier{}.fillMaxWidth(),
+                           SegmentedButtons(speed, {"1x", "10x", "100x"}),
+                           Spacer(Modifier{}.height(12)),
+                           RadioGroup(mode, {"Follow the route", "Hold the heading"}),
+                           Spacer(Modifier{}.height(12)),
+                           Dropdown(unit, {"m/s", "km/h", "kn"}, Modifier{}.width(160)));
+         }},
+        {"line-plot",
+         560,
+         280,
+         [] {
+             return LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                             Modifier{}.fillMaxWidth().fillMaxHeight());
+         }},
+    };
+}
+
+int Save(const Scene& scene, const std::filesystem::path& dir, float scale) {
+    OffscreenView view(elementRoot([&scene] { return Framed(scene.content); }),
+                       scene.width,
+                       scene.height,
+                       scale);
+    if (!view.ok()) {
+        std::fprintf(stderr, "Direct2D is not available\n");
+        return 1;
+    }
+    if (scene.act) scene.act(view);
+    view.frame();
+    for (const std::string& e : view.errors())
+        std::fprintf(stderr, "%s: %s\n", scene.name.c_str(), e.c_str());
+    const std::filesystem::path file = dir / (scene.name + ".png");
+    std::string error;
+    if (!savePng(view.picture(), file.string(), &error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    std::printf("%s\n", file.string().c_str());
+    return view.errors().empty() ? 0 : 1;
+}
+
+} // namespace
+
+struct Options {
+    std::string out = "screenshots";
+    std::string only;
+    float scale = 2.f;
+    bool list = false;
+};
+
+int main(int argc, char** argv) {
+    Options o;
+    Arguments args(o, "miune_screenshots", "Pictures of the Miune widgets, drawn with no window.");
+    args.describe(o.out, "DIR", "where the pictures go");
+    args.describe(o.only, "NAME", "only this scene");
+    args.describe(o.scale, "pixels a DIP");
+    args.describe(o.list, "print the names of the scenes");
+    const auto parsed = args.parse(argc, argv);
+    if (!parsed) {
+        std::fprintf(stderr, "%s\n", parsed.error().c_str());
+        return 2;
+    }
+    if (*parsed == Parsed::Help) {
+        std::printf("%s", args.help().c_str());
+        return 0;
+    }
+    const std::vector<Scene> scenes = Scenes();
+    if (o.list) {
+        for (const Scene& s : scenes) std::printf("%s\n", s.name.c_str());
+        return 0;
+    }
+    std::filesystem::create_directories(o.out);
+    int failed = 0, saved = 0;
+    for (const Scene& s : scenes) {
+        if (!o.only.empty() && s.name != o.only) continue;
+        failed += Save(s, o.out, o.scale);
+        ++saved;
+    }
+    if (saved == 0) {
+        std::fprintf(stderr,
+                     "No scene is called \"%s\". Run with --list to see them.\n",
+                     o.only.c_str());
+        return 2;
+    }
+    return failed == 0 ? 0 : 1;
+}

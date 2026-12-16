@@ -1,0 +1,94 @@
+# Miune
+
+Miune is a generic C++23 UI library: a header-only core (`include/miune/core`,
+namespace `miune`, inline namespace `v1`) with a Direct2D host for Windows
+(`src/backend/win32`) and a Vulkan backend (`src/backend/vulkan`). The core
+builds on Linux too, without a host.
+
+## What belongs here
+
+- **Generic tools only.** Miune provides elements, layout, drawing and input
+  that any app could use. Nothing specific to one app goes in. When an app
+  finds a tool missing or too hard to use, improve the tool in Miune. Leave the
+  app's own screens and logic in the app.
+- **An API you can read like the screen.** Code that uses Miune should let a
+  reader picture the UI. Prefer typed values (an `enum class`, a struct) over
+  indexes and magic numbers. Prefer plain structs over builder objects. Never
+  make the caller write the same thing twice, such as a title in one list and
+  its view in another. Example:
+
+  ```cpp
+  return Tabs(page,
+              Tab(Page::map, "Map", MapView),
+              Tab(Page::dynamics, "Dynamics", DynamicsView));
+  ```
+
+- **Breaking changes are fine.** The library is pre-release (`0.x`, `-dev` on
+  main). Prefer a clean API over keeping an old one.
+
+## Building and testing (Windows)
+
+From PowerShell, set up the MSVC environment, then use the presets:
+
+```powershell
+& "C:\Program Files\Microsoft Visual Studio\18\Community\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -SkipAutomaticLocation
+cmake --preset default
+cmake --build --preset default
+ctest --preset default -E app_tests
+```
+
+- `app_tests` opens a real window. Leave it to CI and don't run it locally.
+- GCC (the `linux` preset) runs only in CI. Check the Linux jobs on every PR.
+- `asan` is the AddressSanitizer preset. CI runs it on Windows and Linux.
+
+## Code style
+
+- Format with clang-format: LLVM style, indent 4, column limit 100.
+- Headers are `.hpp`. Private members use the `m_` prefix.
+- Comments describe the code as it is now. Leave history and "changed from" notes
+  to commits and PRs.
+- No people's names in files.
+- Use the standard library only. Never use a Google library.
+
+## Tests
+
+- Unit tests live in `tests/unit/<name>_tests.cpp` and use the repo's own
+  `CHECK` runner, as the existing files do. Add new files to the `foreach` list
+  in `tests/CMakeLists.txt`.
+- Drive compositions with `test::Scene` (`miune/testing/recording_canvas.hpp`):
+  it records draw calls, and you can click, move and advance time.
+- For real pixels, use `OffscreenView` / `renderToBitmap`
+  (`miune/backend/win32/offscreen.hpp`). It draws with Direct2D into memory,
+  with no window.
+- Never take screenshots of the desktop and never control the user's computer.
+  When you need to see how something looks, render it offscreen.
+
+## Screenshots of new UI elements
+
+A pull request that adds a UI element, or changes how one looks, includes
+pictures of it in its description, so the reviewer can see what is being added.
+
+1. Add or update a scene in `examples/screenshots/main.cpp` that shows the
+   element as an app would use it. Include the state that matters, such as a
+   hover or a selection, through the scene's `act`.
+2. Build it and render the scene:
+
+   ```powershell
+   cmake --build --preset default --target miune_screenshots
+   .\build\examples\Release\miune_screenshots.exe --out shots --only <scene>
+   ```
+
+3. Look at the picture yourself before you share it.
+4. Push the pictures to the `pr-screenshots` branch, in a folder named after
+   the PR (`pr-<number>/<scene>.png`). Embed them in the PR description with
+   `https://raw.githubusercontent.com/sstarosz/Miune/pr-screenshots/pr-<number>/<scene>.png`.
+   Keep the pictures out of `main`.
+
+## Pull requests
+
+- Note every gap or idea as a GitHub issue first.
+- One small, single-purpose PR per issue, on a feature branch from the latest
+  `main`, with `Fixes #<issue>` in the description.
+- Update `README.md` and the `[Unreleased]` section of `CHANGELOG.md` with the
+  change.
+- Never merge a PR yourself unless the maintainer has said to merge it.
