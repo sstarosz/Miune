@@ -127,6 +127,37 @@ void test_overflow_unchanged() {
     std::printf("ok: children that size themselves keep their size\n");
 }
 
+// A timeline in a ScrollColumn: rows of a fixed height, each with a line that
+// fills the row's height and text that takes the rest of its width.
+void test_rows_in_a_scroll_column() {
+    Drawn line, text, wide;
+    Scene s(elementRoot([&]() -> Element {
+                return ScrollColumn(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                                    Row(Modifier{}.fillMaxWidth().height(58),
+                                        Probe(line, Modifier{}.width(36).fillMaxHeight()),
+                                        Probe(text, Modifier{}.weight(1).height(20))),
+                                    Probe(wide, Modifier{}.fillMaxWidth().height(10)));
+            }),
+            400,
+            300);
+    CHECK(s.composer.rootNode()->bounds.w == 400);
+    CHECK(line.w == 36 && line.h == 58);
+    CHECK(text.w == 400 - 36 && text.h == 20);
+    CHECK(wide.w == 400);
+    std::printf("ok: rows in a ScrollColumn fill its width and their own height\n");
+}
+
+// Without fillMaxWidth, a ScrollColumn is as wide as its widest child.
+void test_scroll_column_hugs_its_children() {
+    Scene s(elementRoot([]() -> Element {
+                return ScrollColumn(Modifier{}.height(100), Text("abc"));
+            }),
+            400,
+            300);
+    CHECK(s.composer.rootNode()->bounds.w == 3 * 7);
+    std::printf("ok: a ScrollColumn hugs its children without fillMaxWidth\n");
+}
+
 } // namespace
 
 int main() {
@@ -136,6 +167,8 @@ int main() {
     test_unbounded_column_unchanged();
     test_fill_width_in_row();
     test_overflow_unchanged();
+    test_rows_in_a_scroll_column();
+    test_scroll_column_hugs_its_children();
     std::printf("Fill tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }
