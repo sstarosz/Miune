@@ -29,6 +29,7 @@
 #include <d2d1.h>
 #include <d2d1_2.h>
 #include <dwrite.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 
 #include "miune/core/canvas.hpp"
@@ -40,10 +41,13 @@ namespace miune { inline namespace v1 {
 // Hardware-accelerated 2D canvas using Direct2D for shapes and DirectWrite
 // for text. Draws in logical DIPs; brushes and text formats are cached so
 // frames do not re-create resources.
+//
+// It draws into a window (init(HWND)) or into a picture in memory
+// (initOffscreen), which pixels() reads back; see also OffscreenView.
 class D2DCanvas : public Canvas {
 public:
     D2DCanvas() = default;
-    ~D2DCanvas() override = default;
+    ~D2DCanvas() override;
 
     D2DCanvas(const D2DCanvas&) = delete;
     D2DCanvas& operator=(const D2DCanvas&) = delete;
@@ -51,6 +55,13 @@ public:
     // Create factories + render target for the given window.
     bool init(HWND hwnd);
     void resize(HWND hwnd);
+    // Draws into a picture in memory instead of a window: `width` x `height`
+    // DIPs, at `scale` pixels a DIP (1 is 96 DPI). Text, shapes and images look
+    // as they do in a window at that scale.
+    bool initOffscreen(int width, int height, float scale = 1.f);
+    // The picture drawn offscreen, as of the last endFrame(); empty for a
+    // window canvas.
+    Bitmap pixels() const;
     // Canvas-interface forms (the opaque native handle).
     bool init(void* hwnd) override { return init(static_cast<HWND>(hwnd)); }
     void resize(void* hwnd) override { resize(static_cast<HWND>(hwnd)); }
@@ -102,7 +113,10 @@ protected:
 private:
     Microsoft::WRL::ComPtr<ID2D1Factory> d2d_;
     Microsoft::WRL::ComPtr<IDWriteFactory> dw_;
-    Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> rt_;
+    Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt_;
+    Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> hwndRt_;   // rt_, of a window
+    Microsoft::WRL::ComPtr<IWICBitmap> picture_;             // rt_ draws here, offscreen
+    bool comStarted_ = false;   // initOffscreen started COM, so ~D2DCanvas ends it
     HWND hwnd_ = nullptr;
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;

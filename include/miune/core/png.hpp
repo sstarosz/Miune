@@ -1,4 +1,5 @@
-// Miune — PNG decoding: loadPng(path) and decodePng(bytes) give a Bitmap.
+// Miune — PNG files: loadPng(path) and decodePng(bytes) give a Bitmap;
+// savePng(bitmap, path) and encodePng(bitmap) write one.
 //
 // Reads every standard PNG: gray, gray with alpha, RGB, RGBA and palette
 // images, bit depths 1 to 16, transparency (tRNS) and interlacing (Adam7).
@@ -624,6 +625,82 @@ inline std::optional<Bitmap> loadPng(const std::filesystem::path& path,
                                     std::istreambuf_iterator<char>());
     if (f.bad()) return detail::png::fail(error, "the file cannot be read");
     return decodePng(bytes, error);
+}
+
+// The bitmap as a PNG file: 8-bit RGBA, not interlaced. The pixels are
+// stored, not compressed, so the file is about as big as the bitmap; any PNG
+// reader opens it.
+inline std::vector<std::uint8_t> encodePng(const Bitmap& bitmap) {
+    std::vector<std::uint8_t> out = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+    if (bitmap.empty()) return {};
+    const auto put32 = [](std::vector<std::uint8_t>& v, std::uint32_t x) {
+        v.insert(v.end(), {static_cast<std::uint8_t>(x >> 24), static_cast<std::uint8_t>(x >> 16),
+                           static_cast<std::uint8_t>(x >> 8), static_cast<std::uint8_t>(x)});
+    };
+    const auto chunk = [&](const char* type, const std::vector<std::uint8_t>& data) {
+        put32(out, static_cast<std::uint32_t>(data.size()));
+        const std::size_t start = out.size();
+        out.insert(out.end(), type, type + 4);
+        out.insert(out.end(), data.begin(), data.end());
+        put32(out, detail::png::crc32(out.data() + start, out.size() - start));
+    };
+
+    const auto w = static_cast<std::uint32_t>(bitmap.width());
+    const auto h = static_cast<std::uint32_t>(bitmap.height());
+    std::vector<std::uint8_t> header;
+    put32(header, w);
+    put32(header, h);
+    header.insert(header.end(), {8, 6, 0, 0, 0});   // 8 bits, RGBA, no interlace
+    chunk("IHDR", header);
+
+    // The rows, each after its filter byte (0: none), in stored deflate blocks.
+    const std::size_t stride = std::size_t{w} * 4;
+    std::vector<std::uint8_t> raw;
+    raw.reserve((stride + 1) * h);
+    const std::vector<std::uint8_t>& rgba = bitmap.rgba();
+    for (std::uint32_t y = 0; y < h; ++y) {
+        raw.push_back(0);
+        raw.insert(raw.end(), rgba.begin() + static_cast<std::ptrdiff_t>(y * stride),
+                   rgba.begin() + static_cast<std::ptrdiff_t>((y + 1) * stride));
+    }
+    std::vector<std::uint8_t> z = {0x78, 0x01};
+    for (std::size_t at = 0; at < raw.size() || at == 0;) {
+        const std::size_t n = std::min<std::size_t>(raw.size() - at, 65535);
+        const bool last = at + n == raw.size();
+        z.push_back(last ? 1 : 0);
+        z.insert(z.end(), {static_cast<std::uint8_t>(n), static_cast<std::uint8_t>(n >> 8),
+                           static_cast<std::uint8_t>(~n), static_cast<std::uint8_t>(~n >> 8)});
+        z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(at),
+                 raw.begin() + static_cast<std::ptrdiff_t>(at + n));
+        at += n;
+        if (last) break;
+    }
+    std::uint32_t a = 1, b = 0;   // Adler-32 of the rows
+    for (std::uint8_t c : raw) {
+        a = (a + c) % 65521;
+        b = (b + a) % 65521;
+    }
+    put32(z, (b << 16) | a);
+    chunk("IDAT", z);
+    chunk("IEND", {});
+    return out;
+}
+
+// Writes the bitmap as a PNG file. On failure returns false and, when error
+// is given, says why.
+inline bool savePng(const Bitmap& bitmap, const std::filesystem::path& path,
+                    std::string* error = nullptr) {
+    const auto failed = [&](const char* what) {
+        if (error) *error = what;
+        return false;
+    };
+    if (bitmap.empty()) return failed("the bitmap is empty");
+    const std::vector<std::uint8_t> bytes = encodePng(bitmap);
+    std::ofstream f(path, std::ios::binary);
+    if (!f) return failed("the file cannot be created");
+    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!f) return failed("the file cannot be written");
+    return true;
 }
 
 } // namespace v1

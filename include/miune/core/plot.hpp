@@ -67,6 +67,11 @@ struct PlotOptions {
     // When set, a click on a legend entry calls it with the index of the series
     // and the visibility it asks for; the app keeps it in PlotSeries::visible.
     std::function<void(std::size_t index, bool visible)> onToggle;
+    // What the axes show, with the unit, such as "Time (s)" and "Angle (°)".
+    // The x title is centered under the x labels; the y title stands above the
+    // y labels, so no text is turned. Empty: none.
+    std::string xTitle;
+    std::string yTitle;
 };
 
 namespace detail {
@@ -264,9 +269,15 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     const int lineHeight = d.measureText("0", font).h;
     constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
 
+    int top = drawPlotLegend(d, series, t, lineHeight, legend, hovered);
+    if (!options.yTitle.empty()) {
+        d.drawText(options.yTitle, font, t.textSecondary, 0, top);
+        top += lineHeight + kGapY;
+    }
     // Half a line of space for the topmost label, which is centered on its tick.
-    const int top = drawPlotLegend(d, series, t, lineHeight, legend, hovered) + lineHeight / 2 + 1;
-    const int height = d.height() - top - kGapY - lineHeight;
+    top += lineHeight / 2 + 1;
+    const int below = options.xTitle.empty() ? 0 : kGapY + lineHeight;   // the x title
+    const int height = d.height() - top - kGapY - lineHeight - below;
     if (height < lineHeight) return;
 
     const PlotRange rx = plotRangeX(series, options.window);
@@ -335,6 +346,12 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
                    std::round(x - static_cast<float>(s.w) / 2.f), top + height + kGapY);
     }
     d.fillRect({left, top + height - 1, width, 1}, t.trackOff);
+    if (!options.xTitle.empty()) {
+        const Size s = d.measureText(options.xTitle, font);
+        const int x = std::clamp(left + (width - s.w) / 2, 0, std::max(0, d.width() - s.w));
+        d.drawText(options.xTitle, font, t.textSecondary, x,
+                   top + height + kGapY + lineHeight + kGapY);
+    }
 
     // ---- the lines; a little room for the width of one along the edge
     d.pushClip({left, top - 2, width + 2, height + 4});
@@ -400,7 +417,8 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 //
 //   static Element Speed(SharedState<PlotSeries> speed) {
 //       return LinePlot({speed.get()}, Modifier{}.fillMaxWidth().height(160),
-//                       {.window = 60});   // the last minute
+//                       {.window = 60,   // the last minute
+//                        .xTitle = "Time (s)", .yTitle = "Speed (kn)"});
 //   }
 //   // on any thread:
 //   speed.update([&](PlotSeries& s) {

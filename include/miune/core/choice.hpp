@@ -1,11 +1,13 @@
-// Miune — widgets to pick one of several options: Dropdown, SegmentedButtons
-// and RadioGroup.
+// Miune — widgets to pick one of several options: Dropdown, SegmentedButtons,
+// RadioGroup, and TabRow to switch between views.
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,11 +33,15 @@ struct ChoiceSelection {
     std::optional<State<int>> state;
     int index = -1;                      // without a state
     std::function<void(int)> onSelect;   // without a state
+    std::function<int()> current_;
 
     ChoiceSelection(State<int> s) : state(std::move(s)) {}
     ChoiceSelection(int i, std::function<void(int)> fn) : index(i), onSelect(std::move(fn)) {}
+    // Reads the index when asked, such as from a State of another type.
+    ChoiceSelection(std::function<int()> current, std::function<void(int)> fn)
+        : onSelect(std::move(fn)), current_(std::move(current)) {}
 
-    int get() const { return state ? state->get() : index; }
+    int get() const { return state ? state->get() : current_ ? current_() : index; }
     void set(int i) const {
         if (state) *state = i;
         else if (onSelect) onSelect(i);
@@ -246,6 +252,72 @@ struct RadioGroupNode : ChoiceNode {
             drawLabel(cv, options[static_cast<size_t>(i)], theme.text,
                       Rect{x, r.y, r.right() - x, r.h});
         }
+    }
+};
+
+// ---------------------------------------------------------------------------
+// TabRowNode — tab titles in a row, each as wide as its title, on a line that
+// runs under the whole row. The selected one has a bar under it.
+// ---------------------------------------------------------------------------
+struct TabRowNode : ChoiceNode {
+    static constexpr int kPadX = 16;      // left and right of a title
+    static constexpr int kPadY = 10;      // above and below it
+    static constexpr int kIndicator = 3;  // the bar under the selected tab
+
+    std::vector<int> widths_;   // of the tabs, from measure()
+
+    TabRowNode(Modifier m, ChoiceSelection v, std::vector<std::string> options_,
+               Theme t = currentTheme())
+        : ChoiceNode(NodeKind::TabRow, std::move(m), std::move(v), std::move(options_),
+                     std::move(t)) {}
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        widths_.clear();
+        for (const std::string& s : options)
+            widths_.push_back(comp.measureText(s, font()).w + 2 * kPadX);
+        return ChoiceNode::measure(c, comp);
+    }
+    Size contentSize() const override {
+        int w = 0;
+        for (int tw : widths_) w += tw;
+        return {w, textH_ + 2 * kPadY};
+    }
+
+    Rect tab(int i) const {
+        const Rect b = innerBounds();
+        int x = b.x;
+        for (int j = 0; j < i && j < static_cast<int>(widths_.size()); ++j) x += widths_[j];
+        const int w = i < static_cast<int>(widths_.size()) ? widths_[i] : 0;
+        return {x, b.y, w, b.h};
+    }
+    int optionAt(int x, int y) const override {
+        if (!innerBounds().contains(x, y)) return -1;
+        for (int i = 0; i < count(); ++i)
+            if (tab(i).contains(x, y)) return i;
+        return -1;
+    }
+
+    void draw(Canvas& cv) override {
+        const Rect b = innerBounds();
+        if (b.w <= 0 || b.h <= 0) return;
+        cv.pushClip(b);
+        cv.fillRect(Rect{b.x, b.bottom() - 1, b.w, 1}, theme.border);
+        const int sel = selected();
+        const int hover = hovered ? optionAt(hoverX_, hoverY_) : -1;
+        for (int i = 0; i < count(); ++i) {
+            const Rect t = tab(i);
+            if (i == hover) cv.fillRect(t, hoverColor());
+            if (i == sel) {
+                cv.fillRoundedRect(Rect{t.x + 4, t.bottom() - kIndicator, t.w - 8, kIndicator},
+                                   1.5f, theme.primary);
+            }
+            drawLabel(cv, options[static_cast<size_t>(i)],
+                      i == sel ? theme.primary : theme.textSecondary, t, true);
+            if (focused && i == std::max(sel, 0))
+                cv.strokeRoundedRect(Rect{t.x + 2, t.y + 2, t.w - 4, t.h - 4}, 4.f, 2.f,
+                                     theme.primary);
+        }
+        cv.popClip();
     }
 };
 
@@ -493,6 +565,158 @@ inline Element RadioGroup(int selected, std::vector<std::string> options,
                           std::function<void(int)> onSelect, Modifier m = {}) {
     return Element(std::make_unique<RadioGroupNode>(
         std::move(m), ChoiceSelection(selected, std::move(onSelect)), std::move(options)));
+}
+
+// ---------------------------------------------------------------------------
+// Tabs — switch between views. Each Tab names the value it stands for, its
+// title, and the view it shows; only the view of the selected tab is built.
+// The value can be an enum class, a number, a string, anything comparable.
+//
+//   enum class Page { map, dynamics };
+//   auto page = rememberState(Page::map);
+//
+//   return Tabs(page,
+//               Tab(Page::map, "Map", MapView),
+//               Tab(Page::dynamics, "Dynamics", DynamicsView));
+//
+// The tabs fill the width, the view goes below them; Tabs fills the room it
+// is given unless a Modifier says otherwise: Tabs(page, Modifier{}..., Tab...).
+// A view that should take all the height left gives itself weight(1).
+//
+// For tabs apart from their views, such as in a toolbar, TabRow shows only the
+// titles; leave the view out of each Tab:
+//
+//   TabRow(page, Tab(Page::map, "Map"), Tab(Page::dynamics, "Dynamics"))
+//
+// Both also take the selected value and a function told about a choice, in
+// place of the State, when the app keeps it itself:
+//
+//   Tabs(sim.page(), [](Page p) { sim.send(ShowPage{p}); }, Tab(...), ...)
+// ---------------------------------------------------------------------------
+template <class T>
+struct Tab {
+    T value;
+    std::string title;
+    std::function<Element()> view;   // none: only a title, for TabRow
+
+    Tab(T v, std::string t) : value(std::move(v)), title(std::move(t)) {}
+    template <class F>
+        requires std::is_invocable_r_v<Element, F&>
+    Tab(T v, std::string t, F f)
+        : value(std::move(v)), title(std::move(t)), view(std::move(f)) {}
+};
+template <class T>
+Tab(T, const char*) -> Tab<T>;
+template <class T, class F>
+Tab(T, const char*, F) -> Tab<T>;
+
+namespace detail {
+
+// The selected value comes from `selected()`, read whenever the row needs it.
+template <class T>
+Element tabRow(std::function<T()> selected, std::function<void(T)> onSelect,
+               const std::vector<Tab<T>>& tabs, Modifier m) {
+    std::vector<std::string> titles;
+    auto values = std::make_shared<std::vector<T>>();
+    for (const Tab<T>& t : tabs) {
+        titles.push_back(t.title);
+        values->push_back(t.value);
+    }
+    auto index = [values, selected = std::move(selected)] {
+        const T v = selected();
+        const auto it = std::find(values->begin(), values->end(), v);
+        return it == values->end() ? -1 : static_cast<int>(it - values->begin());
+    };
+    auto choose = [values, onSelect = std::move(onSelect)](int i) {
+        if (onSelect && i >= 0 && i < static_cast<int>(values->size()))
+            onSelect((*values)[static_cast<std::size_t>(i)]);
+    };
+    return Element(std::make_unique<TabRowNode>(
+        std::move(m), ChoiceSelection(std::move(index), std::move(choose)), std::move(titles)));
+}
+
+template <class T>
+std::function<T()> readFrom(State<T> state) {
+    return [state] { return state.get(); };
+}
+template <class T>
+std::function<T()> fixed(T value) {
+    return [value = std::move(value)] { return value; };
+}
+
+template <class T>
+Element tabs(std::function<T()> current, std::function<void(T)> onSelect,
+             std::vector<Tab<T>> tabs, Modifier m) {
+    const T selected = current();
+    std::vector<Element> children;
+    children.push_back(
+        tabRow(std::move(current), std::move(onSelect), tabs, Modifier{}.fillMaxWidth()));
+    bool shown = false;   // the first tab of the value, like the row
+    for (Tab<T>& t : tabs) {
+        const bool show = !shown && t.value == selected && t.view;
+        shown = shown || t.value == selected;
+        // A place for each tab, so that each view keeps its own state.
+        children.push_back(show ? Element(std::move(t.view)) : Element::none());
+    }
+    return Column(std::move(m), std::move(children));
+}
+
+template <class T>
+std::function<void(T)> writeTo(State<T> state) {
+    return [state](T v) mutable { state = std::move(v); };
+}
+
+inline Modifier fillAll() { return Modifier{}.fillMaxWidth().fillMaxHeight(); }
+
+} // namespace detail
+
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element Tabs(State<T> selected, Modifier m, Ts... tabs) {
+    return detail::tabs<T>(detail::readFrom(selected), detail::writeTo(selected), {Tab<T>(std::move(tabs))...},
+                           std::move(m));
+}
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element Tabs(State<T> selected, Ts... tabs) {
+    return Tabs(std::move(selected), detail::fillAll(), std::move(tabs)...);
+}
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element Tabs(T selected, std::type_identity_t<std::function<void(T)>> onSelect, Modifier m,
+             Ts... tabs) {
+    return detail::tabs<T>(detail::fixed(std::move(selected)), std::move(onSelect), {Tab<T>(std::move(tabs))...},
+                           std::move(m));
+}
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element Tabs(T selected, std::type_identity_t<std::function<void(T)>> onSelect, Ts... tabs) {
+    return Tabs(std::move(selected), std::move(onSelect), detail::fillAll(), std::move(tabs)...);
+}
+
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element TabRow(State<T> selected, Modifier m, Ts... tabs) {
+    return detail::tabRow<T>(detail::readFrom(selected), detail::writeTo(selected), {Tab<T>(std::move(tabs))...},
+                             std::move(m));
+}
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element TabRow(State<T> selected, Ts... tabs) {
+    return TabRow(std::move(selected), Modifier{}.fillMaxWidth(), std::move(tabs)...);
+}
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element TabRow(T selected, std::type_identity_t<std::function<void(T)>> onSelect, Modifier m,
+               Ts... tabs) {
+    return detail::tabRow<T>(detail::fixed(std::move(selected)), std::move(onSelect), {Tab<T>(std::move(tabs))...},
+                             std::move(m));
+}
+template <class T, class... Ts>
+    requires(std::convertible_to<Ts, Tab<T>> && ...)
+Element TabRow(T selected, std::type_identity_t<std::function<void(T)>> onSelect, Ts... tabs) {
+    return TabRow(std::move(selected), std::move(onSelect), Modifier{}.fillMaxWidth(),
+                  std::move(tabs)...);
 }
 
 // Classic API.

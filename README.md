@@ -277,6 +277,30 @@ assert(scene.errors.empty());
   `canvas.lineHeight`), so a layout is the same on every machine, but not
   exactly as in a window.
 
+### Pictures without a window
+
+On Windows, `miune/backend/win32/offscreen.hpp` (in `Miune::win32`) draws a UI
+into a picture in memory, with the same Direct2D drawing and DirectWrite fonts
+as a window, but with no window on screen. For screenshots in scripts and docs,
+and for tests that look at the pixels:
+
+```cpp
+#include <miune/backend/win32/offscreen.hpp>
+
+Bitmap shot = miune::renderToBitmap(elementRoot(MainScreen), 1280, 800);
+miune::savePng(shot, "screen.png");
+
+// Step by step, with input, like a Scene:
+miune::OffscreenView view(elementRoot(MainScreen), 1280, 800, 2.f);   // 2 pixels a DIP
+view.click(40, 20);      // opens a dropdown, say: popups are in the picture
+view.frame();
+miune::savePng(view.picture(), "open.png");
+```
+
+`savePng` and `encodePng` (`<miune/core/png.hpp>`) write any `Bitmap` as a PNG
+file, on any platform. `D2DCanvas::initOffscreen(width, height, scale)` and
+`pixels()` are the canvas underneath, for a host of your own.
+
 ## Text input
 
 `TextField(State<std::string> value, Modifier{}.fillMaxWidth())` is a
@@ -458,6 +482,34 @@ as a `State` or a `SharedState`.
   `Enter` or `Space` opens a dropdown and takes the marked option.
 - **No selection:** any number that is not an index, such as `-1`.
 
+### Tabs
+
+`Tabs` switches between views. Each `Tab` names the value it stands for, its
+title and the view it shows, so the code reads like the screen:
+
+```cpp
+enum class Page { map, dynamics };
+auto page = rememberState(Page::map);
+
+return Tabs(page,
+            Tab(Page::map, "Map", MapView),
+            Tab(Page::dynamics, "Dynamics", DynamicsView));
+```
+
+- **The value** can be an `enum class`, a number, a string, anything comparable.
+  Pass a `State` that the tabs write, or the value and a function told about a
+  choice when the app keeps it: `Tabs(page, [](Page p) { ... }, Tab(...), ...)`.
+- **Views:** any function returning an `Element`. Only the selected one is built,
+  each in its own place, so each keeps its own state.
+- **Layout:** the titles fill the width, each tab as wide as its title, with a bar
+  under the selected one; the view goes below. `Tabs` fills the room it is given;
+  `Tabs(page, Modifier{}..., Tab...)` sizes it otherwise. A view that should take
+  all the height left gives itself `weight(1)`.
+- **Titles apart from the views**, such as in a toolbar: `TabRow` takes the same
+  arguments, with tabs that have no view: `TabRow(page, Tab(Page::map, "Map"), ...)`.
+
+It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
+
 ## Images
 
 `Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG
@@ -632,7 +684,8 @@ x, with labeled axes, a grid and a legend:
 static Element Rudder(SharedState<PlotSeries> angle, SharedState<PlotSeries> order) {
     return LinePlot({angle.get(), order.get()},
                     Modifier{}.fillMaxWidth().height(160),
-                    {.window = 60, .minY = -35, .maxY = 35});
+                    {.window = 60, .minY = -35, .maxY = 35,
+                     .xTitle = "Time (s)", .yTitle = "Angle (°)"});
 }
 
 // in main():
@@ -666,6 +719,9 @@ angle.update([&](PlotSeries& s) {
       shown = v;
   }});
   ```
+- **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
+  The x title is centered under the x labels, the y title stands above the y
+  labels; the plot gives up the room they take.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
 - **One y axis** for all series: give values of different units a plot each.
@@ -734,6 +790,19 @@ DrawArea(Modifier{}.fillMaxWidth().height(300)
 - **Text fields** show the I-beam by themselves; scrollbars show the arrow.
 - A custom host shows `Composer::cursor()` after input and after `update()`.
 
+### Tooltips
+
+`Modifier::tooltip(text)` explains an element in plain words: once the pointer
+has rested on it for half a second (`Composer::kTooltipDelayMs`), a small box
+with the text shows near the pointer, above everything else, until the pointer
+leaves or a button or key is pressed. Long text wraps at 320 DIPs, and a `\n`
+starts a new line. The box takes the colors of the theme where the modifier is
+made, inverted.
+
+```cpp
+Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
+```
+
 ## Data from other threads
 
 A `State` belongs to the UI thread. A `SharedState` may be written and read on
@@ -773,6 +842,79 @@ to write a `State`. Every function runs, in the order posted. The `App` has to
 exist while a thread posts to it.
 
 Demo: `miune_live_demo` (`examples/live`).
+
+## Reading the command line
+
+`miune::Arguments` (in `<miune/core/arguments.hpp>`, part of `miune.hpp`) reads
+the command line into a plain struct. Each field is an option named after the
+field, and its initial value is the default. It uses the standard library only,
+so it also works in a program without a window.
+
+```cpp
+enum class Fit { width, height, both };
+
+struct Options {
+    bool fullscreen = false;              // a flag: --fullscreen
+    int zoom = 100;                       // --zoom N, 100 when not given
+    Fit fit = Fit::both;                  // --fit width|height|both
+    std::optional<std::string> file;      // --file TEXT, empty when not given
+};
+
+Options o;
+miune::Arguments args(o, "viewer", "Shows a picture.");
+args.describe(o.fullscreen, "start in full screen")
+    .describe(o.file, "PATH", "the picture to open");   // PATH instead of TEXT
+
+const auto parsed = args.parse(argc, argv);   // std::expected<Parsed, std::string>
+if (!parsed) {                                // names the option, points to --help
+    std::println(stderr, "{}", parsed.error());
+    return 2;
+}
+if (*parsed == miune::Parsed::Help) {
+    std::print("{}", args.help());
+    return 0;
+}
+// o holds what was given.
+```
+
+- A field `listScenarios` or `list_scenarios` is the option `--list-scenarios`.
+- A `bool` is a flag. An integer, a floating-point number, a `std::string`, an
+  `enum class` (its enumerators, valued 0 to 63, are the words it takes), or a
+  `std::optional` or `std::variant` of those is a value, given as
+  `--name value` or `--name=value`. A `std::variant` takes the first
+  alternative that fits: `std::variant<double, Pace>` with
+  `enum class Pace { fastest }` takes `--speed 10` and `--speed fastest`.
+  If a value is given twice, the last one counts.
+- `describe(field, help)` or `describe(field, placeholder, help)` adds the help
+  text of an option. The field is found by its address, so it must be a field
+  of the struct passed in.
+- `--help` is always there, unless the struct has a field called `help`. With
+  `--help` anywhere, `parse` writes nothing and returns `Parsed::Help`.
+- The errors: an unknown option, a value missing, a value given to a flag, a
+  value that does not fit (`--zoom takes a whole number, got "big"`), or a word
+  that is not an option. Each ends with `Run viewer --help to see the options.`
+  Rules of the program's own, such as a number above 0, are checked after
+  parsing.
+- The struct must be an aggregate (public fields, no constructors, no base
+  classes) with at most 32 fields. The field names are read at compile time
+  from the name the compiler gives a template instantiated for each field, as
+  Boost.PFR does; this works with MSVC, GCC and Clang.
+
+`help()` writes the usage, the summary and one aligned line per option, with
+the defaults:
+
+```
+Usage: viewer [options]
+
+Shows a picture.
+
+Options:
+  --fullscreen             start in full screen
+  --zoom N                 (default 100)
+  --fit width|height|both  (default both)
+  --file PATH              the picture to open
+  --help                   print this help and stop
+```
 
 ## Classic API (legacy)
 
