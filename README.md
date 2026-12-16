@@ -710,12 +710,32 @@ angle.update([&](PlotSeries& s) {
   view, so the series does not grow forever. Without a window, all points are shown.
 - **The y axis** follows the visible values in whole steps. `minY` and `maxY` fix
   one end or both; lines are cut off there.
+- **Showing and hiding series:** a series with `visible = false` keeps its legend
+  entry, dimmed, but its line is not drawn and it does not count for the y axis.
+  With `onToggle`, a click on a legend entry calls it with the series' index and
+  the visibility it asks for; the app keeps it:
+
+  ```cpp
+  auto shown = rememberState(std::vector<bool>{true, true});
+  series[1].visible = shown.get()[1];
+  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+      auto v = shown.get();
+      v[i] = on;
+      shown = v;
+  }});
+  ```
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
+- **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
+  dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
+  legend mark shows the same pattern, fitted to two dashes.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
-- **One y axis** for all series: give values of different units a plot each.
+- **A second y axis:** a series with `axis = PlotAxis::Right` is read against a
+  y axis on the right, with its own range (or `minY2` / `maxY2`) and title
+  (`y2Title`), for values of another unit. The grid follows the left axis; the
+  legend marks such a series with an "R" after its label.
 - **Size:** like a `DrawArea` it has none of its own. Long series are fine: what
   is drawn depends on the width of the plot, not on the number of points.
 
