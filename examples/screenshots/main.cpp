@@ -134,6 +134,15 @@ std::vector<Scene> Scenes() {
                  {Wave("Rudder", 35, 20), rate}, Modifier{}.fillMaxWidth().fillMaxHeight(),
                  {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"});
          }},
+        {"plot-dashed", 560, 280,
+         [] {
+             PlotSeries ordered = Wave("Ordered rudder", 35, 20);
+             ordered.dash = {8, 5};
+             PlotSeries actual = Wave("Actual rudder", 30, 20);
+             return LinePlot({ordered, actual},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(),
+                             {.xTitle = "Time (s)", .yTitle = "Angle (°)"});
+         }},
     };
 }
 
