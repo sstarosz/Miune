@@ -248,8 +248,8 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
         d.fillRect({x, static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f - 1.5f,
                     kMark, 3},
                    shown ? plotColor(series[i], i, t) : t.border);
-        d.drawText(series[i].label, t.caption, shown ? t.textSecondary : t.border,
-                   x + kMark + kGap, y);
+        d.drawText(series[i].label, t.caption,
+                   shown ? t.textSecondary : t.textSecondary.withAlpha(110), x + kMark + kGap, y);
         x += w + kBetween;
         any = true;
     }
