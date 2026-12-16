@@ -214,6 +214,7 @@ public:
     void draw(Canvas& cv) {
         if (root_) drawEntry(cv, *root_);
         if (popupNode_) popupNode_->drawPopup(cv);
+        drawTooltip(cv);
     }
 
     bool needsRecompose() const { return !compositionDone_ || recomposePending_; }
@@ -269,6 +270,15 @@ public:
     }
     void clearFocus();
     Node* focusedNode() const { return focusedNode_; }
+
+    // ---- tooltips (Modifier::tooltip) -------------------------------------
+    // How long the pointer rests on an element before its tooltip shows.
+    static constexpr long long kTooltipDelayMs = 500;
+    static constexpr int kTooltipMaxWidth = 320;   // DIPs; longer text wraps
+    // The element whose tooltip shows, or nullptr.
+    const Node* tooltipNode() const { return tipShown_ ? tipNode_ : nullptr; }
+    // Where it shows (empty when none).
+    Rect tooltipRect() const { return tipShown_ ? tipRect_ : Rect{}; }
 
     // ---- popup -----------------------------------------------------------
     // Show n's popup (Node::drawPopup) above everything else; there is only one
@@ -402,6 +412,16 @@ private:
     Node* pressedNode_ = nullptr;
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
     Node* popupNode_ = nullptr;     // its popup is open
+    // The element with a tooltip under the pointer, since when (-1: the next
+    // runEffects() starts the wait), and whether its tooltip shows, where.
+    Node* tipNode_ = nullptr;
+    long long tipSinceMs_ = -1;
+    bool tipShown_ = false;
+    bool tipBlocked_ = false;   // a press or key: none until another element
+    Rect tipRect_{};
+    int tipX_ = 0, tipY_ = 0;   // the pointer when it showed
+    std::vector<std::string> tipLines_;
+    std::vector<std::pair<Node*, Rect>> tooltipRegions_;
     Rect popupRect_{};              // ... and is here
     Node* scrollbarNode_ = nullptr; // a scroll container being bar-dragged
     Node* pointerNode_ = nullptr;   // has the pointer since a Press on it
@@ -481,6 +501,10 @@ private:
     void clearInteraction(Node* n);
     void focusNode(Node* n, int x, int y);
     void placePopup();
+    void updateTooltip(int x, int y);   // the pointer moved to (x, y)
+    void hideTooltip();                 // and wait for the next element
+    void showTooltip();
+    void drawTooltip(Canvas& cv);
     void damageNode(const Node& n);   // the popup included
     void collectFocusable(Node& n, std::vector<Node*>& out);
     void collectFocusableGroup(Group& g, std::vector<Node*>& out);
@@ -1052,6 +1076,10 @@ inline void Composer::resumeEffect(int id) {
 
 inline void Composer::runEffects(long long nowMs) {
     nowMs_ = nowMs;
+    if (tipNode_ && !tipShown_ && !tipBlocked_) {
+        if (tipSinceMs_ < 0) tipSinceMs_ = nowMs;
+        else if (nowMs - tipSinceMs_ >= kTooltipDelayMs) showTooltip();
+    }
     // Frame waiters resume first (one per frame).
     std::vector<int> frames;
     frames.swap(frameQueue_);
@@ -1082,6 +1110,10 @@ inline void Composer::runEffects(long long nowMs) {
 inline long long Composer::nextEffectDeadlineMs() const {
     if (!frameQueue_.empty()) return nowMs_;
     long long next = -1;
+    if (tipNode_ && !tipShown_ && !tipBlocked_) {
+        if (tipSinceMs_ < 0) return nowMs_;   // to learn the time the wait starts
+        next = tipSinceMs_ + kTooltipDelayMs;
+    }
     for (int id : delayQueue_) {
         const auto& e = effects_[static_cast<size_t>(id)];
         if (!e || e->cancelled) continue;
@@ -1112,6 +1144,10 @@ inline void Composer::clearInteraction(Node* n) {
     if (hoverNode_ == n) hoverNode_ = nullptr;
     if (focusedNode_ == n) focusedNode_ = nullptr;
     if (popupNode_ == n) closePopup();
+    if (tipNode_ == n) {
+        hideTooltip();
+        tipNode_ = nullptr;
+    }
     if (pointerHover_ == n) pointerHover_ = nullptr;
     if (clickNode_ == n) clickNode_ = nullptr;
     if (heldCursorNode_ == n) heldCursorNode_ = nullptr;
@@ -1145,6 +1181,91 @@ inline void Composer::closePopup() {
     markDamage(popupRect_);
     popupRect_ = {};
     repaintPending_ = true;
+}
+
+// ---- tooltips ----------------------------------------------------------------
+
+inline void Composer::updateTooltip(int x, int y) {
+    Node* n = nullptr;
+    if (!popupNode_) {
+        for (auto it = tooltipRegions_.rbegin(); it != tooltipRegions_.rend() && !n; ++it)
+            if (it->second.contains(x, y)) n = it->first;
+    }
+    if (n == tipNode_) return;
+    hideTooltip();
+    tipNode_ = n;
+    tipBlocked_ = false;
+}
+
+inline void Composer::hideTooltip() {
+    if (tipShown_) {
+        markDamage(tipRect_);
+        repaintPending_ = true;
+    }
+    tipShown_ = false;
+    tipSinceMs_ = -1;
+    tipLines_.clear();
+}
+
+inline void Composer::showTooltip() {
+    if (!tipNode_ || !tipNode_->mod.tooltip_) return;
+    const Modifier::TooltipSpec& tip = *tipNode_->mod.tooltip_;
+    const Font& font = tip.theme.caption;
+    constexpr int kPadX = 8, kPadY = 5;
+    // Word wrap at kTooltipMaxWidth; a newline in the text breaks too.
+    tipLines_.clear();
+    const int maxW = kTooltipMaxWidth - 2 * kPadX;
+    std::string_view rest = tip.text;
+    while (!rest.empty()) {
+        const std::size_t nl = rest.find('\n');
+        std::string_view para = rest.substr(0, nl);
+        rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
+        std::string line;
+        while (!para.empty()) {
+            const std::size_t sp = para.find(' ');
+            const std::string_view word = para.substr(0, sp);
+            para = sp == std::string_view::npos ? std::string_view{} : para.substr(sp + 1);
+            const std::string wider = line.empty() ? std::string(word) : line + " " + std::string(word);
+            if (!line.empty() && measureText(wider, font).w > maxW) {
+                tipLines_.push_back(std::move(line));
+                line = std::string(word);
+            } else {
+                line = wider;
+            }
+        }
+        tipLines_.push_back(std::move(line));
+    }
+    int w = 0;
+    const int lineH = measureText("Ag", font).h;
+    for (const std::string& l : tipLines_) w = std::max(w, measureText(l, font).w);
+    w = std::min(w, maxW) + 2 * kPadX;
+    const int h = lineH * static_cast<int>(tipLines_.size()) + 2 * kPadY;
+    tipX_ = lastMouseX_;
+    tipY_ = lastMouseY_;
+    // Below the pointer, or above it where there is no room; inside the window.
+    int x = std::clamp(tipX_, 0, std::max(0, viewportW_ - w));
+    int y = tipY_ + 20;
+    if (y + h > viewportH_ && tipY_ - 8 - h >= 0) y = tipY_ - 8 - h;
+    y = std::clamp(y, 0, std::max(0, viewportH_ - h));
+    tipRect_ = {x, y, w, h};
+    tipShown_ = true;
+    markDamage(tipRect_);
+    repaintPending_ = true;
+}
+
+inline void Composer::drawTooltip(Canvas& cv) {
+    if (!tipShown_ || !tipNode_ || !tipNode_->mod.tooltip_) return;
+    const Theme& theme = tipNode_->mod.tooltip_->theme;
+    const Font& font = theme.caption;
+    cv.fillRoundedRect(tipRect_, 4.f, theme.text.withAlpha(235));
+    const int lineH = cv.measureText("Ag", font).h;
+    int y = tipRect_.y + 5;
+    cv.pushClip(tipRect_);
+    for (const std::string& l : tipLines_) {
+        cv.drawText(l, font, theme.surface, tipRect_.x + 8, y);
+        y += lineH;
+    }
+    cv.popClip();
 }
 
 inline void Composer::placePopup() {
@@ -1191,6 +1312,10 @@ inline void Composer::handleText(std::string_view text) {
 
 inline bool Composer::handleKeyDown(const KeyEvent& e) {
     const Key key = e.key;
+    if (tipNode_) {
+        hideTooltip();
+        tipBlocked_ = true;
+    }
     if (key == Key::Escape && popupNode_) {
         closePopup();
         return true;
@@ -1421,6 +1546,7 @@ inline void Composer::layout() {
         findFirstNode(*root_, rootNode_);
         hitRegions_.clear();
         cursorRegions_.clear();
+        tooltipRegions_.clear();
         collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_}, Cursor::Default);
         // The pressed element may show another pointer now (Grab to Grabbing).
         for (const CursorRegion& r : cursorRegions_)
@@ -1485,6 +1611,10 @@ inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inheri
             if (interactive) hitRegions_.emplace_back(&n, visible);
             cursorRegions_.push_back({&n, visible, cursor});
         }
+    }
+    if (n.mod.tooltip_) {
+        const Rect visible = n.bounds.intersected(clip);
+        if (visible.w > 0 && visible.h > 0) tooltipRegions_.emplace_back(&n, visible);
     }
     if (n.contentGroup) {
         collectHitRegionsGroup(*n.contentGroup,
@@ -1711,6 +1841,7 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
         damageNode(*focusedNode_);
     }
     if (!mouseDown_) {   // a press elsewhere keeps the pointer to itself
+        updateTooltip(x, y);
         setPointerHover(n && n->mod.pointerInput_ ? n : nullptr, x, y, mods);
         if (pointerHover_)
             sendPointer(*pointerHover_, {.type = PointerEventType::Move}, x, y, mods);
@@ -1719,6 +1850,8 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
 
 inline void Composer::handleMouseLeave() {
     mouseInside_ = false;
+    hideTooltip();
+    tipNode_ = nullptr;
     if (hoverNode_) {
         hoverNode_->hovered = false;
         markDamage(hoverNode_->bounds);
@@ -1732,6 +1865,8 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
                                       long long timeMs) {
     const bool left = button == PointerButton::Left;
     const PointerEvent press{.type = PointerEventType::Press, .button = button};
+    hideTooltip();
+    tipBlocked_ = true;   // none until the pointer goes to another element
     if (!pointerNode_ && !mouseDown_) heldCursor_ = cursorAt(x, y, heldCursorNode_);
     if (left) mouseDown_ = true;
     if (pointerNode_) {   // one more button on the element that has the pointer
@@ -1920,6 +2055,10 @@ inline void Composer::findScrollbarGroup(Group& g, int x, int y, Node*& best) {
 inline void Composer::handleMouseWheel(int x, int y, float notches,
                                        bool horizontal, Mods mods) {
     if (!root_ || notches == 0.f) return;
+    if (tipNode_) {   // the content moves under the pointer
+        hideTooltip();
+        tipNode_ = nullptr;
+    }
     const PointerEvent wheel{.type = PointerEventType::Wheel, .wheel = notches,
                              .horizontal = horizontal};
     if (pointerNode_) {   // e.g. zooming while panning, also past the edges
