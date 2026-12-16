@@ -277,6 +277,30 @@ assert(scene.errors.empty());
   `canvas.lineHeight`), so a layout is the same on every machine, but not
   exactly as in a window.
 
+### Pictures without a window
+
+On Windows, `miune/backend/win32/offscreen.hpp` (in `Miune::win32`) draws a UI
+into a picture in memory, with the same Direct2D drawing and DirectWrite fonts
+as a window, but with no window on screen. For screenshots in scripts and docs,
+and for tests that look at the pixels:
+
+```cpp
+#include <miune/backend/win32/offscreen.hpp>
+
+Bitmap shot = miune::renderToBitmap(elementRoot(MainScreen), 1280, 800);
+miune::savePng(shot, "screen.png");
+
+// Step by step, with input, like a Scene:
+miune::OffscreenView view(elementRoot(MainScreen), 1280, 800, 2.f);   // 2 pixels a DIP
+view.click(40, 20);      // opens a dropdown, say: popups are in the picture
+view.frame();
+miune::savePng(view.picture(), "open.png");
+```
+
+`savePng` and `encodePng` (`<miune/core/png.hpp>`) write any `Bitmap` as a PNG
+file, on any platform. `D2DCanvas::initOffscreen(width, height, scale)` and
+`pixels()` are the canvas underneath, for a host of your own.
+
 ## Text input
 
 `TextField(State<std::string> value, Modifier{}.fillMaxWidth())` is a
