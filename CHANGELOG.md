@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Plot series on and off:** `PlotSeries::visible` hides a line but keeps its
+  legend entry, dimmed; `PlotOptions::onToggle` makes the legend entries
+  clickable, with a hover veil.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.

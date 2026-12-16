@@ -652,6 +652,20 @@ angle.update([&](PlotSeries& s) {
   view, so the series does not grow forever. Without a window, all points are shown.
 - **The y axis** follows the visible values in whole steps. `minY` and `maxY` fix
   one end or both; lines are cut off there.
+- **Showing and hiding series:** a series with `visible = false` keeps its legend
+  entry, dimmed, but its line is not drawn and it does not count for the y axis.
+  With `onToggle`, a click on a legend entry calls it with the series' index and
+  the visibility it asks for; the app keeps it:
+
+  ```cpp
+  auto shown = rememberState(std::vector<bool>{true, true});
+  series[1].visible = shown.get()[1];
+  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) mutable {
+      auto v = shown.get();
+      v[i] = on;
+      shown = v;
+  }});
+  ```
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
 - **One y axis** for all series: give values of different units a plot each.
