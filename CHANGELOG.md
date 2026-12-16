@@ -151,6 +151,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Fixed sizes:** the children of a node with a fixed `size`, `width` or
+  `height` get that size, less the padding, as their room. `fillMaxHeight()` in
+  a `Row(Modifier{}.height(58))` now fills the row, also inside a
+  `ScrollColumn`, where it got no height before.
 - **fillMaxHeight in a Column:** a child with `fillMaxHeight()` in a `Column`
   with a bounded height takes the height left below the children before it,
   where it got none before. The same for `fillMaxWidth()` in a `Row`. `Tabs`
