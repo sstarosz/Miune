@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Tables:** `Table({{"Name"}, {"Value", TextAlign::End}}, rows)` lines up
+  text in columns under a header row, each column as wide as its widest cell.
 - **Custom drawing:** `DrawArea(Modifier, onDraw)`, an element the app draws
   itself through a `DrawScope` with local coordinates, clipped to the element.
   States and the theme read in `onDraw` repaint it when they change.

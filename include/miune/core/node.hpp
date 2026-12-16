@@ -20,7 +20,7 @@ class Node;
 enum class NodeKind : uint8_t {
     Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
     ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
-    SegmentedButtons, RadioGroup, Image
+    SegmentedButtons, RadioGroup, Image, Table
 };
 
 // Base class for every widget instance.
