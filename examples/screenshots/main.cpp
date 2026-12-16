@@ -126,18 +126,27 @@ std::vector<Scene> Scenes() {
                            {"Time to first overshoot", "34 s", "54 s", "+20 s"}},
                           Modifier{}.fillMaxWidth());
          }},
-        {"plot-second-axis", 560, 300,
+        {"plot-second-axis",
+         560,
+         300,
          [] {
              PlotSeries rate = Wave("Turn rate", 1.2, 30);
              rate.axis = PlotAxis::Right;
              return LinePlot(
-                 {Wave("Rudder", 35, 20), rate}, Modifier{}.fillMaxWidth().fillMaxHeight(),
+                 {Wave("Rudder", 35, 20), rate},
+                 Modifier{}.fillMaxWidth().fillMaxHeight(),
                  {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"});
          }},
-        {"plot-mark-x", 560, 280,
+        {"plot-markers",
+         560,
+         280,
          [] {
-             return LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
-                             Modifier{}.fillMaxWidth().fillMaxHeight(), {.markX = 23.5});
+             return LinePlot(
+                 {Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                 Modifier{}.fillMaxWidth().fillMaxHeight(),
+                 {.markers = {{.x = 8, .label = "1", .color = currentTheme().textSecondary},
+                              {.x = 31, .label = "2", .color = currentTheme().textSecondary},
+                              {.x = 23.5, .label = "23.5 s", .color = currentTheme().primary}}});
          }},
     };
 }

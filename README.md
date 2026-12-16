@@ -727,9 +727,11 @@ angle.update([&](PlotSeries& s) {
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.
-- **A marker:** `markX` draws a thin vertical line at that x, such as the time a
-  playback has reached: `{.markX = time.get()}`. Nothing shows outside the x
-  range on screen.
+- **Markers:** `markers` draws thin vertical lines at x values, each with an
+  optional short label at its top and its own color, such as numbered events and
+  the time a playback has reached:
+  `{.markers = {{.x = 12, .label = "1"}, {.x = time.get(), .color = theme.primary}}}`.
+  Nothing shows outside the x range on screen.
 - **Gaps:** a point with a NaN interrupts the line. Add one where a sensor drops
   out, or where a heading goes from 359 to 0 degrees.
 - **A second y axis:** a series with `axis = PlotAxis::Right` is read against a

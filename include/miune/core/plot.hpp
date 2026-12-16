@@ -30,6 +30,14 @@ struct PlotPoint {
     double y = 0.0;
 };
 
+// A thin vertical line across a LinePlot at an x value, such as an event or
+// the time a playback has reached, with an optional short label at its top.
+struct PlotMarker {
+    double x = 0.0;
+    std::string label;            // none when empty
+    std::optional<Color> color;   // default: the theme's text color
+};
+
 // Which y axis a series is read against.
 enum class PlotAxis { Left, Right };
 
@@ -78,9 +86,9 @@ struct PlotOptions {
     // y labels, so no text is turned. Empty: none.
     std::string xTitle;
     std::string yTitle;
-    // A thin vertical line across the plot at this x, such as the time a
-    // playback has reached. None when empty or outside the x range shown.
-    std::optional<double> markX;
+    // Vertical lines at x values, over the series. One outside the x range
+    // shown is left out.
+    std::vector<PlotMarker> markers;
     // The right y axis, when a series uses it: fixed ends and a title, as for
     // the left one. The grid follows the left axis.
     std::optional<double> minY2;
@@ -421,11 +429,21 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     }
     d.popClip();
 
-    // ---- the marker, over the lines
-    if (options.markX && plottable(*options.markX) && *options.markX >= rx.lo &&
-        *options.markX <= rx.hi) {
-        const float x = std::round(toX(*options.markX) - 0.5f);
-        d.fillRect(RectF{x, static_cast<float>(top), 1.f, static_cast<float>(height)}, t.text);
+    // ---- the markers, over the lines; a label at the top, right of its line
+    for (const PlotMarker& m : options.markers) {
+        if (!plottable(m.x) || m.x < rx.lo || m.x > rx.hi) continue;
+        const Color color = m.color.value_or(t.text);
+        const float x = std::round(toX(m.x) - 0.5f);
+        d.fillRect(RectF{x, static_cast<float>(top), 1.f, static_cast<float>(height)}, color);
+        if (m.label.empty()) continue;
+        const Size s = d.measureText(m.label, font);
+        // Left of the line when there is no room on its right.
+        const int lx = static_cast<int>(x) + 3 + s.w <= left + width
+                           ? static_cast<int>(x) + 3
+                           : static_cast<int>(x) - 2 - s.w;
+        // On a backing in the window color, so that the lines do not cross it.
+        d.fillRoundedRect(Rect{lx - 2, top, s.w + 4, s.h}, 3.f, t.background.withAlpha(230));
+        d.drawText(m.label, font, color, lx, top);
     }
 }
 

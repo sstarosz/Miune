@@ -9,8 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
-- **Plot marker:** `PlotOptions::markX` draws a thin vertical line at an x
-  value, such as the time a playback has reached.
+- **Plot markers:** `PlotOptions::markers` draws thin vertical lines at x
+  values, each with an optional short label and its own color, such as events
+  and the time a playback has reached.
 - **Second plot axis:** `PlotSeries::axis = PlotAxis::Right` reads a series
   against a y axis on the right, with its own range (`minY2`, `maxY2`)
   and `y2Title`.

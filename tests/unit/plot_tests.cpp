@@ -354,34 +354,58 @@ void test_axis_titles() {
     std::printf("ok: axis titles\n");
 }
 
-// The thin lines across the plot in the text color: the marker.
-std::vector<RectF> markers(std::optional<double> at) {
-    test::Scene s(elementRoot([at]() -> Element {
-                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markX = at});
+// The thin lines across the plot in a color: the markers.
+std::vector<RectF> markers(std::vector<PlotMarker> list,
+                           Color color = Theme::Light().text,
+                           std::vector<test::DrawCall>* texts = nullptr) {
+    test::Scene s(elementRoot([list]() -> Element {
+                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markers = list});
                   }),
-                  400, 200);
+                  400,
+                  200);
     std::vector<RectF> found;
-    for (const test::DrawCall& c : s.canvas.calls)
-        if (c.kind == test::DrawCall::Kind::FillRect && c.color == Theme::Light().text &&
-            c.rect.w <= 1.f && c.rect.h > 100.f)
+    for (const test::DrawCall& c : s.canvas.calls) {
+        if (c.kind == test::DrawCall::Kind::FillRect && c.color == color && c.rect.w <= 1.f &&
+            c.rect.h > 100.f)
             found.push_back(c.rect);
+        if (texts && c.kind == test::DrawCall::Kind::Text && c.color == color) texts->push_back(c);
+    }
     return found;
 }
 
-void test_mark_x() {
-    CHECK(markers(std::nullopt).empty());
-    const auto at0 = markers(0.0);
-    const auto at50 = markers(50.0);
-    const auto at100 = markers(100.0);
+void test_markers() {
+    CHECK(markers({}).empty());
+    const auto at0 = markers({{.x = 0}});
+    const auto at50 = markers({{.x = 50}});
+    const auto at100 = markers({{.x = 100}});
     CHECK(at0.size() == 1 && at50.size() == 1 && at100.size() == 1);
     if (at0.size() == 1 && at50.size() == 1 && at100.size() == 1) {
         // Halfway along the x axis, by the plot's own scale.
         CHECK(std::abs(at50[0].x - (at0[0].x + at100[0].x) / 2.f) <= 1.f);
         CHECK(at0[0].x < at50[0].x && at50[0].x < at100[0].x);
     }
-    CHECK(markers(-5.0).empty());   // outside the range shown
-    CHECK(markers(150.0).empty());
-    std::printf("ok: a marker at an x value\n");
+    CHECK(markers({{.x = -5}, {.x = 150}}).empty()); // outside the range shown
+    // Several, each with its own color and label.
+    const Color red = Colors::danger;
+    std::vector<test::DrawCall> labels;
+    const auto two = markers(
+        {{.x = 20, .label = "1", .color = red}, {.x = 60, .label = "2", .color = red}, {.x = 40}},
+        red,
+        &labels);
+    CHECK(two.size() == 2);
+    CHECK(labels.size() == 2);
+    if (two.size() == 2 && labels.size() == 2) {
+        CHECK(labels[0].text == "1" && labels[0].rect.x > two[0].x); // right of its line
+        CHECK(labels[1].text == "2" && labels[1].rect.x > two[1].x);
+        CHECK(labels[0].rect.y <= two[0].y + 1.f); // at the top
+    }
+    CHECK(markers({{.x = 40}}).size() == 1); // the third, in the text color
+    // A label at the right end goes left of its line.
+    std::vector<test::DrawCall> end;
+    const auto last = markers({{.x = 100, .label = "end", .color = red}}, red, &end);
+    CHECK(last.size() == 1 && end.size() == 1);
+    if (last.size() == 1 && end.size() == 1) CHECK(end[0].rect.right() <= last[0].x);
+    std::printf("ok: markers at x values\n");
 }
 
 void test_right_axis() {
@@ -407,10 +431,9 @@ void test_right_axis() {
         }
     }
     CHECK(title && mark);
-    CHECK(leftLabels == one.axis(false));   // the left axis is as without
+    CHECK(leftLabels == one.axis(false)); // the left axis is as without
     CHECK(rightLabels.starts_with(" 0.0") && rightLabels.ends_with(" 2.0"));
-    for (const auto& l : cv.texts)
-        CHECK(l.x + static_cast<int>(l.text.size()) * 7 <= 400);
+    for (const auto& l : cv.texts) CHECK(l.x + static_cast<int>(l.text.size()) * 7 <= 400);
     // The right line spans the whole height: 0.1 near the bottom, 1.9 near the top.
     CHECK(cv.lines.size() == 2);
     float lo = 1e9f, hi = -1e9f;
@@ -476,7 +499,7 @@ int main() {
     test_hidden_series();
     test_toggle_from_legend();
     test_axis_titles();
-    test_mark_x();
+    test_markers();
     test_right_axis();
     test_legend_and_colors();
     test_follows_state();
