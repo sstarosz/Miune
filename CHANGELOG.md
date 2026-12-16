@@ -11,6 +11,10 @@ While the version is 0.x, a minor release may break the API.
 
 - **Screenshots tool:** `miune_screenshots` draws a scene for each kind of
   element into PNG files with no window (`--out`, `--only`, `--scale`, `--list`).
+- **Tooltips:** `Modifier::tooltip(text)` shows the text in a small box near
+  the pointer once it has rested on the element for half a second, until it
+  leaves or a button or key is pressed. Long text wraps. The window host now
+  also arms its effect timer after input, so waits that input starts run.
 - **Pictures without a window:** `renderToBitmap(root, width, height, scale)`
   and `OffscreenView` (`<miune/backend/win32/offscreen.hpp>`) draw a UI into a
   `Bitmap` with Direct2D and DirectWrite, as a window does, but with no window;

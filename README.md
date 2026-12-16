@@ -772,6 +772,19 @@ DrawArea(Modifier{}.fillMaxWidth().height(300)
 - **Text fields** show the I-beam by themselves; scrollbars show the arrow.
 - A custom host shows `Composer::cursor()` after input and after `update()`.
 
+### Tooltips
+
+`Modifier::tooltip(text)` explains an element in plain words: once the pointer
+has rested on it for half a second (`Composer::kTooltipDelayMs`), a small box
+with the text shows near the pointer, above everything else, until the pointer
+leaves or a button or key is pressed. Long text wraps at 320 DIPs, and a `\n`
+starts a new line. The box takes the colors of the theme where the modifier is
+made, inverted.
+
+```cpp
+Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
+```
+
 ## Data from other threads
 
 A `State` belongs to the UI thread. A `SharedState` may be written and read on
