@@ -82,6 +82,13 @@ so an idle window costs **zero** GPU work.
   ```cpp
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
                Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+- **Checkbox** — a box with a check mark and its label; a click on either, or
+  Space, toggles it. For options to include, such as which runs to show:
+  ```cpp
+  Checkbox(showModel, "Show model")
+  Checkbox(run.shown, run.name, [id](bool on) { sim.send(ShowRun{id, on}); })
+  Checkbox(smoothing, "Smoothing", {.enabled = hasData})
+  ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
   the danger color, with what is wrong below it. Up and Down step it:

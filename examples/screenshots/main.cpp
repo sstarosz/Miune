@@ -284,6 +284,22 @@ std::vector<Scene> Scenes() {
                       Card("Pilot boat", "17 m, jet", Color::fromHex(0xFF8E24AA)),
                       Card("Research vessel", "68 m, azimuth", Color::fromHex(0xFF00838F))));
          }},
+        {"checkbox", 360, 190,
+         [] {
+             const Theme& t = currentTheme();
+             auto trial1 = rememberState(true);
+             auto trial2 = rememberState(true);
+             auto model = rememberState(false);
+             auto smooth = rememberState(false);
+             return Column(Modifier{}.fillMaxWidth(),
+                           Text("Runs to show", t.label, t.text, Modifier{}.padding(0, 0, 0, 6)),
+                           Checkbox(trial1, "Trial 1, zig-zag 10/10"),
+                           Checkbox(trial2, "Trial 2, zig-zag 20/20"),
+                           Checkbox(model, "Model"),
+                           Checkbox(smooth, "Smoothing (no data yet)", {.enabled = false}));
+         },
+         // The pointer over the unchecked one.
+         [](OffscreenView& v) { v.composer().handleMouseMove(30, 96); }},
     };
 }
 
