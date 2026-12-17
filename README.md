@@ -56,6 +56,13 @@ so an idle window costs **zero** GPU work.
       Button("Save", save, {.enabled = changed}))
   ```
   `Button(label, Modifier, bg, fg)` with `clickable` still works.
+- **Grid** — items in rows that wrap, for a gallery of cards: as many columns
+  as fit, each at least `minCellWidth` wide, sharing the width. Each row is as
+  tall as its tallest item. In a `ScrollColumn` it scrolls:
+  ```cpp
+  ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
+               Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+  ```
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
@@ -63,7 +70,7 @@ so an idle window costs **zero** GPU work.
   of them.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
-  `Button` / `Spacer` / `Switch` / `TextField` / `TextArea` /
+  `Button` / `Grid` / `Spacer` / `Switch` / `TextField` / `TextArea` /
   `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `Dropdown` /
   `SegmentedButtons` / `RadioGroup` / `DrawArea` / `LinePlot`.
 - **Input** — hit-testing from the layout tree, hover/press visual states,
