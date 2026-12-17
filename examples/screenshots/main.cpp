@@ -48,6 +48,22 @@ PlotSeries Wave(std::string label, double amplitude, double period) {
     return s;
 }
 
+// A card of the gallery in the grid scene: a colored picture, a title, a line.
+Element Card(std::string title, std::string line, Color color) {
+    const Theme& t = currentTheme();
+    return Column(Modifier{}.background(t.surface).border(t.border).cornerRadius(8).padding(10),
+                  DrawArea(Modifier{}.fillMaxWidth().height(70),
+                           [color](DrawScope& d) {
+                               const auto w = static_cast<float>(d.width());
+                               const auto h = static_cast<float>(d.height());
+                               d.fillRoundedRect(RectF{0.f, 0.f, w, h}, 6.f, color.withAlpha(60));
+                               d.fillRoundedRect(RectF{10.f, h - 26.f, 40.f, 16.f}, 4.f, color);
+                           }),
+                  Spacer(Modifier{}.height(8)),
+                  Text(title, t.label, t.text),
+                  Text(line, t.caption, t.textSecondary));
+}
+
 enum class Page { map, dynamics, log };
 
 std::vector<Scene> Scenes() {
@@ -256,6 +272,17 @@ std::vector<Scene> Scenes() {
              v.composer().handleKeyDown(Key::A, Mods::Ctrl);
              v.composer().handleText("12");
              v.advance(0);
+         }},
+        {"grid", 640, 340,
+         [] {
+             return ScrollColumn(
+                 Modifier{}.fillMaxWidth().fillMaxHeight(),
+                 Grid({.minCellWidth = 180, .spacing = 12},
+                      Card("Tug", "32 m, twin screw", Color::fromHex(0xFF1565C0)),
+                      Card("Ferry", "110 m, two rudders", Color::fromHex(0xFFE8710A)),
+                      Card("Tanker", "245 m, single screw", Color::fromHex(0xFF2E7D32)),
+                      Card("Pilot boat", "17 m, jet", Color::fromHex(0xFF8E24AA)),
+                      Card("Research vessel", "68 m, azimuth", Color::fromHex(0xFF00838F))));
          }},
     };
 }
