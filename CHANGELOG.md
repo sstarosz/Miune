@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **SidePanel:** `SidePanel(settingsOpen, {.title = "Settings"}, SettingsForm)`, a panel at
+  the edge that folds into a bar, docked beside the content or over it.
+- **`Composer::viewport()`:** the size of the window.
 - **Hover without a pointer handler:** `Modifier::hoverBackground(color)` for the look and
   `Modifier::onHover(fn)` for an app that needs to know. Both count the pointer over a child
   as over the element.

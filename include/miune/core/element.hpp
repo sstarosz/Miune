@@ -595,7 +595,8 @@ inline void materialize(ComposeScope& s, Element& e) {
     if (node->kind == NodeKind::Column || node->kind == NodeKind::Row ||
         node->kind == NodeKind::Box || node->kind == NodeKind::Theme ||
         node->kind == NodeKind::ScrollColumn ||
-        node->kind == NodeKind::ScrollRow || node->kind == NodeKind::Grid) {
+        node->kind == NodeKind::ScrollRow || node->kind == NodeKind::Grid ||
+        node->kind == NodeKind::SidePanel) {
         // The engine stores content lambdas in std::function, so they must be
         // copyable — keep the (move-only) children behind a shared_ptr.
         auto children = std::make_shared<std::vector<Element>>(std::move(e.children));

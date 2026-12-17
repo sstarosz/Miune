@@ -48,6 +48,31 @@ PlotSeries Wave(std::string label, double amplitude, double period) {
     return s;
 }
 
+// A plot with a settings panel at its side, for the side panel scenes.
+Element PlotWithSettings(SidePanelMode mode, bool open) {
+    auto settingsOpen = rememberState(open);
+    return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+               LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                        Modifier{}.weight(1).fillMaxHeight().padding(0, 0, 12, 0)),
+               SidePanel(settingsOpen, {.title = "Settings", .width = 240, .mode = mode}, [] {
+                   const Theme& t = currentTheme();
+                   auto grid = rememberState(true);
+                   auto smooth = rememberState(false);
+                   auto window = rememberState(60.0);
+                   auto row = [&t](const char* label, Element value) {
+                       return Row(Modifier{}.fillMaxWidth().padding(0, 4),
+                                  Text(label, t.body, t.textSecondary,
+                                       Modifier{}.width(100).padding(0, 5, 0, 0)),
+                                  std::move(value));
+                   };
+                   return Column(Modifier{}.fillMaxWidth(),
+                                 row("Window", NumberField(window, {.unit = "s", .min = 5},
+                                                         Modifier{}.width(90))),
+                                 row("Show grid", Switch(grid)),
+                                 row("Smoothing", Switch(smooth)));
+               }));
+}
+
 // A card of the gallery in the grid scene: a colored picture, a title, a line.
 Element Card(std::string title, std::string line, Color color) {
     const Theme& t = currentTheme();
@@ -284,6 +309,10 @@ std::vector<Scene> Scenes() {
                       Card("Pilot boat", "17 m, jet", Color::fromHex(0xFF8E24AA)),
                       Card("Research vessel", "68 m, azimuth", Color::fromHex(0xFF00838F))));
          }},
+        {"sidepanel-closed", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, false); }},
+        {"sidepanel-docked", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, true); }},
+        {"sidepanel-overlay", 760, 320,
+         [] { return PlotWithSettings(SidePanelMode::Overlay, true); }},
     };
 }
 

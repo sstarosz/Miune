@@ -82,6 +82,17 @@ so an idle window costs **zero** GPU work.
   ```cpp
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
                Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+- **SidePanel** — a panel at the edge of the window that folds into a bar. The
+  bar stays at the edge with the title on it, and a click on it opens or
+  closes the panel. Docked (the default), the open panel takes room from the
+  content; `.mode = SidePanelMode::Overlay` opens it over the content, which is
+  dimmed, and a click there or Escape folds it back. `.edge = Edge::Left` puts
+  it on the left:
+  ```cpp
+  Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+      Content(Modifier{}.weight(1)),
+      SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
+  ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
   the danger color, with what is wrong below it. Up and Down step it:
