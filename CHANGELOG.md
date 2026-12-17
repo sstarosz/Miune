@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Comparing runs in a plot:** `PlotSeries::group` names a run once in the legend,
+  and `PlotOptions::bands` fills between two series: `{.from = model, .to = trial}`.
 - **SidePanel:** `SidePanel(settingsOpen, {.title = "Settings"}, SettingsForm)`, a panel at
   the edge that folds into a bar, docked beside the content or over it.
 - **`Composer::viewport()`:** the size of the window.

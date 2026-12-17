@@ -29,6 +29,8 @@ namespace miune { inline namespace v1 {
 struct PlotPoint {
     double x = 0.0;
     double y = 0.0;
+
+    bool operator==(const PlotPoint&) const = default;
 };
 
 // Which y axis a series is read against.
@@ -71,6 +73,11 @@ struct PlotSeries {
     // A hidden series keeps its legend entry, dimmed, but its line is not drawn
     // and its values do not count for the y axis.
     bool visible = true;
+    // Series of one run, such as "Trial" or "Model": the legend shows the
+    // group's name once, before its consecutive series.
+    std::string group;
+
+    bool operator==(const PlotSeries&) const = default;
 
     // Forgets the points more than `span` older (in x) than the newest one, so
     // that a series which is appended to forever does not grow forever. One
@@ -85,6 +92,18 @@ struct PlotSeries {
         if (first != points.begin() && first != points.end())
             points.erase(points.begin(), first - 1);
     }
+};
+
+// A fill between two series, over the x range they share, in a light tint of
+// `to`'s color. For the difference between two runs. The band takes the series
+// themselves, as they are given to the plot; a hidden one draws no band.
+//
+//   LinePlot({trialHeading, modelHeading}, m,
+//            {.bands = {{.from = modelHeading, .to = trialHeading, .label = "Difference"}}})
+struct PlotBand {
+    PlotSeries from;
+    PlotSeries to;
+    std::string label; // in the legend; none when empty
 };
 
 struct PlotOptions {
@@ -112,6 +131,8 @@ struct PlotOptions {
     std::optional<double> minY2;
     std::optional<double> maxY2;
     std::string y2Title;
+    // Fills between pairs of series, under the lines.
+    std::vector<PlotBand> bands;
 };
 
 namespace detail {
@@ -286,6 +307,59 @@ inline std::vector<float> legendDash(std::vector<float> dash, int mark) {
     return dash;
 }
 
+inline constexpr std::uint8_t kBandAlpha = 60;
+
+// Where a band's series is among the plot's, if it is there: for its color
+// when it has none of its own.
+inline std::optional<std::size_t> seriesIndex(const std::vector<PlotSeries>& series,
+                                              const PlotSeries& s) {
+    for (std::size_t i = 0; i < series.size(); ++i)
+        if (series[i] == s) return i;
+    return std::nullopt;
+}
+
+// The color of a band: a tint of its `to` series' color.
+inline Color bandColor(const std::vector<PlotSeries>& series, const PlotBand& b, const Theme& t) {
+    const auto i = seriesIndex(series, b.to);
+    return plotColor(b.to, i.value_or(0), t).withAlpha(kBandAlpha);
+}
+
+// The y of a piece (by ascending x) at x, between its points.
+inline double pieceAt(const std::vector<PlotPoint>& piece, double x) {
+    const auto it = std::ranges::lower_bound(piece, x, {}, &PlotPoint::x);
+    if (it == piece.begin()) return piece.front().y;
+    if (it == piece.end()) return piece.back().y;
+    const PlotPoint& b = *it;
+    const PlotPoint& a = *(it - 1);
+    return b.x == a.x ? b.y : a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+}
+
+// The outlines of the band between two series' pieces: along `a` from left to
+// right, then back along `b`, wherever both have points.
+inline std::vector<std::vector<std::pair<double, std::pair<double, double>>>> bandRuns(
+    const std::vector<std::vector<PlotPoint>>& a,
+    const std::vector<std::vector<PlotPoint>>& b) {
+    std::vector<std::vector<std::pair<double, std::pair<double, double>>>> runs;
+    for (const auto& pa : a)
+        for (const auto& pb : b) {
+            if (pa.size() < 2 || pb.size() < 2) continue;
+            const double lo = std::max(pa.front().x, pb.front().x);
+            const double hi = std::min(pa.back().x, pb.back().x);
+            if (!(lo < hi)) continue;
+            std::vector<double> xs{lo, hi};
+            for (const PlotPoint& p : pa)
+                if (p.x > lo && p.x < hi) xs.push_back(p.x);
+            for (const PlotPoint& p : pb)
+                if (p.x > lo && p.x < hi) xs.push_back(p.x);
+            std::ranges::sort(xs);
+            const auto [first, last] = std::ranges::unique(xs);
+            xs.erase(first, last);
+            auto& run = runs.emplace_back();
+            for (double x : xs) run.push_back({x, {pieceAt(pa, x), pieceAt(pb, x)}});
+        }
+    return runs;
+}
+
 // A point marker's shape at p, on a backing in the window color so that it
 // stays visible over the lines. All shapes are about as big as the circle.
 inline void drawMarkerShape(DrawScope& d, MarkerShape shape, Point p, Color color, Color backing) {
@@ -332,14 +406,35 @@ inline void drawMarkerShape(DrawScope& d, MarkerShape shape, Point p, Color colo
 
 // Draws the legend from the top left corner on; returns its height. A hidden
 // series is dimmed; `hovered` (an index into series) gets a veil.
-inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, const Theme& t,
-                          int lineHeight, PlotLegend* legend = nullptr, int hovered = -1) {
+inline int drawPlotLegend(DrawScope& d,
+                          const std::vector<PlotSeries>& series,
+                          const Theme& t,
+                          int lineHeight,
+                          PlotLegend* legend = nullptr,
+                          int hovered = -1,
+                          const std::vector<PlotBand>& bands = {}) {
     constexpr int kMark = 14, kGap = 6, kBetween = 16;
     int x = 0, y = 0;
     bool any = false;
     if (legend) legend->clear();
+    const Font heading{t.caption.family, t.caption.size, FontWeight::Bold};
+    std::string group; // the one whose heading was drawn last
     for (std::size_t i = 0; i < series.size(); ++i) {
         if (series[i].label.empty()) continue;
+        if (series[i].group != group) {
+            group = series[i].group;
+            if (!group.empty()) { // the group's name, on the line of its first entry
+                const std::string text = group + ":";
+                const int w = d.measureText(text, heading).w;
+                if (x > 0) x += kBetween / 2;
+                if (x > 0 && x + w > d.width()) {
+                    x = 0;
+                    y += lineHeight;
+                }
+                d.drawText(text, heading, t.text, x, y);
+                x += w + kGap + 2;
+            }
+        }
         const bool right = series[i].axis == PlotAxis::Right;
         const int textW = d.measureText(series[i].label, t.caption).w;
         const int w = kMark + kGap + textW + (right ? kGap + d.measureText("R", t.caption).w : 0);
@@ -364,6 +459,20 @@ inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, c
         x += w + kBetween;
         any = true;
     }
+    for (const PlotBand& b : bands) {
+        if (b.label.empty() || !b.from.visible || !b.to.visible) continue;
+        const int w = kMark + kGap + d.measureText(b.label, t.caption).w;
+        if (x > 0) x += kBetween / 2;
+        if (x > 0 && x + w > d.width()) {
+            x = 0;
+            y += lineHeight;
+        }
+        const Color c = bandColor(series, b, t);
+        d.fillRect(Rect{x, y + 2, kMark, std::max(2, lineHeight - 4)}, c);
+        d.drawText(b.label, t.caption, t.textSecondary, x + kMark + kGap, y);
+        x += w + kBetween;
+        any = true;
+    }
     return any ? y + lineHeight + 6 : 0;
 }
 
@@ -375,7 +484,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     const int lineHeight = d.measureText("0", font).h;
     constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
 
-    int top = drawPlotLegend(d, series, t, lineHeight, legend, hovered);
+    int top = drawPlotLegend(d, series, t, lineHeight, legend, hovered, options.bands);
     const bool twoAxes = std::ranges::any_of(
         series, [](const PlotSeries& s) { return s.axis == PlotAxis::Right; });
     const std::string& y2Title = twoAxes ? options.y2Title : std::string{};
@@ -504,6 +613,28 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
 
     // ---- the lines; a little room for the width of one along the edge
     d.pushClip({left, top - 2, width + 2, height + 4});
+    // A band's series: its pieces as drawn, and the range its y is read in.
+    const auto bandSide = [&](const PlotSeries& s) {
+        const PlotRange& range = s.axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
+        if (const auto i = seriesIndex(series, s)) return std::pair{lines[*i], range};
+        return std::pair{s.visible ? plotPieces(s.points, rx.lo)
+                                   : std::vector<std::vector<PlotPoint>>{},
+                         range};
+    };
+    for (const PlotBand& b : options.bands) { // under the lines
+        const auto [from, fromRange] = bandSide(b.from);
+        const auto [to, toRange] = bandSide(b.to);
+        const Color color = bandColor(series, b, t);
+        for (const auto& run : bandRuns(from, to)) {
+            std::vector<Point> outline;
+            outline.reserve(run.size() * 2);
+            for (const auto& [x, ys] : run)
+                outline.push_back({toX(x), toYIn(fromRange, ys.first)});
+            for (auto it = run.rbegin(); it != run.rend(); ++it)
+                outline.push_back({toX(it->first), toYIn(toRange, it->second.second)});
+            d.fillPolygon(outline, color);
+        }
+    }
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const Color color = plotColor(series[i], i, t);
         const PlotRange& range =

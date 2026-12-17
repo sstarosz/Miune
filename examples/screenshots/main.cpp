@@ -39,6 +39,16 @@ Element Framed(const std::function<Element()>& content) {
         content());
 }
 
+// A sine run for comparing two runs: one series of a group.
+PlotSeries Run(std::string label, std::string group, double amplitude, double lag) {
+    PlotSeries s{.label = std::move(label), .group = std::move(group)};
+    for (int i = 0; i <= 600; ++i) {
+        const double t = i * 0.1;
+        s.points.push_back({t, amplitude * std::sin((t - lag) * 2.0 * 3.14159265 / 30)});
+    }
+    return s;
+}
+
 PlotSeries Wave(std::string label, double amplitude, double period) {
     PlotSeries s{.label = std::move(label)};
     for (int i = 0; i <= 600; ++i) {
@@ -308,6 +318,25 @@ std::vector<Scene> Scenes() {
                       Card("Tanker", "245 m, single screw", Color::fromHex(0xFF2E7D32)),
                       Card("Pilot boat", "17 m, jet", Color::fromHex(0xFF8E24AA)),
                       Card("Research vessel", "68 m, azimuth", Color::fromHex(0xFF00838F))));
+         }},
+        {"plot-bands",
+         640,
+         300,
+         [] {
+             const Color rudder = currentTheme().primary;
+             const Color heading = Color::fromHex(0xFFF47230);
+             PlotSeries trialRudder = Run("Rudder", "Trial", 30, 0);
+             PlotSeries trialHeading = Run("Heading", "Trial", 22, 4);
+             PlotSeries modelRudder = Run("Rudder", "Model", 30, 0);
+             PlotSeries modelHeading = Run("Heading", "Model", 18, 6);
+             trialRudder.color = modelRudder.color = rudder;
+             trialHeading.color = modelHeading.color = heading;
+             modelRudder.dash = modelHeading.dash = {6, 4};
+             return LinePlot(
+                 {trialRudder, trialHeading, modelRudder, modelHeading},
+                 Modifier{}.fillMaxWidth().fillMaxHeight(),
+                 {.bands = {
+                      {.from = modelHeading, .to = trialHeading, .label = "Difference"}}});
          }},
         {"checkbox", 360, 190,
          [] {
