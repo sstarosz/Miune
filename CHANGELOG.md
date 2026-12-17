@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Band sides:** `PlotBand::above` and `below` tint where `from` is above `to` and where
+  it is below, each with its own legend entry.
 - **Comparing runs in a plot:** `PlotSeries::group` names a run once in the legend,
   and `PlotOptions::bands` fills between two series: `{.from = model, .to = trial}`.
 - **SidePanel:** `SidePanel(settingsOpen, {.title = "Settings"}, SettingsForm)`, a panel at

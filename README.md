@@ -833,6 +833,8 @@ angle.update([&](PlotSeries& s) {
   PlotSeries trial{.label = "Heading", .group = "Trial"};
   LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
   ```
+  `above` and `below` give each side its own tint and legend entry, switching
+  where the lines cross: `.above = {.color = theme.danger, .label = "Model above"}`.
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
   dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
   legend mark shows the same pattern, fitted to two dashes.

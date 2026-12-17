@@ -747,6 +747,42 @@ void test_bands() {
     std::printf("ok: a band between two series\n");
 }
 
+void test_band_sides() {
+    // A rising line that crosses a level one at x = 5.
+    PlotSeries rising = named("model", 0, 10, 0);
+    PlotSeries level;
+    for (double x = 0; x <= 10; x += 1.0) level.points.push_back({x, 5});
+    level.label = "trial";
+    const PlotBand band{.from = rising,
+                        .to = level,
+                        .above = {.color = Colors::danger, .label = "Model above"},
+                        .below = {.color = Colors::success, .label = "Model below"}};
+    const RecordingCanvas cv = draw({rising, level}, {.bands = {band}});
+    CHECK(cv.fills.size() == 2);
+    if (cv.fills.size() == 2) {
+        const auto& below = cv.fills[0];
+        const auto& above = cv.fills[1];
+        CHECK(below.color == Colors::success.withAlpha(detail::kBandAlpha));
+        CHECK(above.color == Colors::danger.withAlpha(detail::kBandAlpha));
+        float belowMax = -1e9f, aboveMin = 1e9f;
+        for (const Point& p : below.pts) belowMax = std::max(belowMax, p.x);
+        for (const Point& p : above.pts) aboveMin = std::min(aboveMin, p.x);
+        CHECK(near(belowMax, aboveMin)); // they meet where the lines cross
+        const float x0 = cv.lines[0].pts.front().x, x10 = cv.lines[0].pts.back().x;
+        CHECK(near(belowMax, (x0 + x10) / 2.f));
+    }
+    const auto has = [&cv](const char* text) {
+        return std::ranges::any_of(cv.texts, [text](const auto& l) { return l.text == text; });
+    };
+    CHECK(has("Model above") && has("Model below"));
+    // A side without a color takes the band's tint.
+    const RecordingCanvas plain =
+        draw({rising, level}, {.bands = {{.from = rising, .to = level, .above = {.label = "Up"}}}});
+    CHECK(plain.fills.size() == 2);
+    if (plain.fills.size() == 2) CHECK(plain.fills[0].color == plain.fills[1].color);
+    std::printf("ok: a band with a tint for each side\n");
+}
+
 void test_legend_groups() {
     std::vector<PlotSeries> series{named("Rudder", 0, 5, 0, "Trial"),
                                    named("Heading", 0, 5, 1, "Trial"),
@@ -805,6 +841,7 @@ int main() {
     test_dashed_series();
     test_legend_and_colors();
     test_bands();
+    test_band_sides();
     test_legend_groups();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
