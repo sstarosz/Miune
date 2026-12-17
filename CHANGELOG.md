@@ -11,6 +11,8 @@ While the version is 0.x, a minor release may break the API.
 
 - **SidePanel slide:** the panel slides out of its bar and back in, and the scrim fades with
   it. `Node::childClip()` lets a container cut where its children are drawn and clicked.
+- **Band sides:** `PlotBand::above` and `below` tint where `from` is above `to` and where
+  it is below, each with its own legend entry.
 - **SidePanel focus:** the focus moves into the panel as it opens and back to the bar as it
   closes; over the content, Tab stays in the panel. `Composer::focusAfterLayout(node)` and
   `Node::keepsFocus()` do it, for any element.

@@ -385,6 +385,20 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(detail::kSidePanelSlideMs / 2);
          }},
+        {"plot-band-sides", 640, 300,
+         [] {
+             const Theme& t = currentTheme();
+             PlotSeries trialHeading = Run("Heading", "Trial", 22, 4);
+             PlotSeries modelHeading = Run("Heading", "Model", 18, 6);
+             trialHeading.color = modelHeading.color = t.text;
+             modelHeading.dash = {6, 4};
+             return LinePlot({trialHeading, modelHeading},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(),
+                             {.bands = {{.from = modelHeading,
+                                         .to = trialHeading,
+                                         .above = {.color = t.danger, .label = "Model above"},
+                                         .below = {.color = t.success, .label = "Model below"}}}});
+         }},
     };
 }
 
