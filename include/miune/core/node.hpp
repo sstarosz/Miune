@@ -61,6 +61,9 @@ public:
     // measurement). Return true from the handlers when the input was
     // consumed (a repaint is scheduled).
     virtual bool isFocusable() const { return false; }
+    // While true, Tab moves only through the elements inside this node, such
+    // as a panel open over the rest of the window.
+    virtual bool keepsFocus() const { return false; }
     // True for widgets that type text (TextField, TextArea). While one is
     // focused, keys that type a character are not offered to onKey handlers.
     virtual bool takesText() const { return false; }
