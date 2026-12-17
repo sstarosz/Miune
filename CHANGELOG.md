@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **`Alignment` for a child in a `Box`:** `Modifier{}.align(Alignment::TopEnd)` places it on
+  both axes, such as a button in the corner of a chart. `Row` and `Column` use the part across
+  them.
 - **Button with an action and a style:** `Button("Step", step, ButtonStyle::Secondary)`,
   with `Primary`, `Secondary` and `Text` looks from the theme, `selected` for a
   button that stays on and `enabled = false` for a dimmed one.
