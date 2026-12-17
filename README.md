@@ -43,8 +43,17 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
-  `fillMaxHeight`, `key`.
+  `clickable`, `hoverBackground`, `onHover`, `pointerInput`, `onKey`, `shortcut`,
+  `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
+- **Hover** — `hoverBackground(color)` shows a background while the pointer is
+  over an element or its children; `onHover(fn)` tells the app, with true when
+  the pointer comes and false when it goes. No pointer handler is needed:
+  ```cpp
+  Row(Modifier{}.fillMaxWidth()
+          .hoverBackground(mark.withAlpha(40))
+          .onHover([marked, id](bool over) { marked = over ? id : ""; }),
+      Text(name), Text(value))
+  ```
 - **Layers** — `Box` stacks its children, later ones on top, and each sits
   where its `align(Alignment::...)` puts it: `TopStart` ... `BottomEnd`. A small
   control in the corner of a chart is one more child. The top one gets the

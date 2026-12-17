@@ -422,6 +422,9 @@ private:
     int tipX_ = 0, tipY_ = 0;   // the pointer when it showed
     std::vector<std::string> tipLines_;
     std::vector<std::pair<Node*, Rect>> tooltipRegions_;
+    // Elements with hoverBackground or onHover, and those the pointer is over.
+    std::vector<std::pair<Node*, Rect>> overRegions_;
+    std::vector<Node*> overNodes_;
     Rect popupRect_{};              // ... and is here
     Node* scrollbarNode_ = nullptr; // a scroll container being bar-dragged
     Node* pointerNode_ = nullptr;   // has the pointer since a Press on it
@@ -496,6 +499,9 @@ private:
     void drawEntry(Canvas& cv, Group& g);
     Node* hitTest(int x, int y);
     void refreshHoverIfNeeded();
+    // Brings overNodes_ up to the pointer; `later` posts the onHover calls
+    // instead of making them, for when the tree is being updated.
+    void updatePointerOver(bool later);
     // Drop interaction references to a node that is about to be destroyed, so
     // a later handleMouseUp/refresh can never touch freed memory.
     void clearInteraction(Node* n);
@@ -1142,6 +1148,7 @@ inline void Composer::reportError(const std::string& msg) {
 inline void Composer::clearInteraction(Node* n) {
     if (pressedNode_ == n) pressedNode_ = nullptr;
     if (hoverNode_ == n) hoverNode_ = nullptr;
+    std::erase(overNodes_, n);
     if (focusedNode_ == n) focusedNode_ = nullptr;
     if (popupNode_ == n) closePopup();
     if (tipNode_ == n) {
@@ -1549,6 +1556,7 @@ inline void Composer::layout() {
         hitRegions_.clear();
         cursorRegions_.clear();
         tooltipRegions_.clear();
+        overRegions_.clear();
         collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_}, Cursor::Default);
         // The pressed element may show another pointer now (Grab to Grabbing).
         for (const CursorRegion& r : cursorRegions_)
@@ -1618,6 +1626,10 @@ inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inheri
         const Rect visible = n.bounds.intersected(clip);
         if (visible.w > 0 && visible.h > 0) tooltipRegions_.emplace_back(&n, visible);
     }
+    if (n.mod.hoverBackground_ || n.mod.onHover_) {
+        const Rect visible = n.bounds.intersected(clip);
+        if (visible.w > 0 && visible.h > 0) overRegions_.emplace_back(&n, visible);
+    }
     if (n.contentGroup) {
         collectHitRegionsGroup(*n.contentGroup,
                                n.isScrollContainer() ? n.innerBounds().intersected(clip)
@@ -1675,6 +1687,11 @@ inline void Composer::drawNode(Canvas& cv, Node& n) {
         if (r > 0.f) cv.fillRoundedRect(n.bounds, r, n.mod.background_->color);
         else cv.fillRect(n.bounds, n.mod.background_->color);
     }
+    if (n.pointerOver && n.mod.hoverBackground_) {
+        const float r = static_cast<float>(n.mod.cornerRadius_);
+        if (r > 0.f) cv.fillRoundedRect(n.bounds, r, *n.mod.hoverBackground_);
+        else cv.fillRect(n.bounds, *n.mod.hoverBackground_);
+    }
     // Content
     if (n.contentGroup) {
         // Scroll containers clip their content to the viewport.
@@ -1729,6 +1746,7 @@ inline void Composer::refreshHoverIfNeeded() {
             scrollbarNode_ = nullptr;
         }
     }
+    updatePointerOver(true);
     Node* prevHover = hoverNode_;
     hoverNode_ = nullptr;
     if (mouseInside_ && lastMouseX_ >= 0 && lastMouseY_ >= 0) {
@@ -1745,6 +1763,29 @@ inline void Composer::refreshHoverIfNeeded() {
             markDamage(prevHover->bounds);
         }
         if (hoverNode_) markDamage(hoverNode_->bounds);
+    }
+}
+
+inline void Composer::updatePointerOver(bool later) {
+    std::vector<Node*> now;
+    if (mouseInside_ && !popupNode_)
+        for (const auto& [node, rect] : overRegions_)
+            if (rect.contains(lastMouseX_, lastMouseY_)) now.push_back(node);
+    std::vector<std::function<void()>> calls;
+    const auto tell = [&](Node& n, bool over) {
+        n.pointerOver = over;
+        markDamage(n.bounds);
+        repaintPending_ = true;
+        if (n.mod.onHover_) calls.push_back([f = n.mod.onHover_, over] { f(over); });
+    };
+    for (Node* n : overNodes_)
+        if (std::ranges::find(now, n) == now.end()) tell(*n, false);
+    for (Node* n : now)
+        if (std::ranges::find(overNodes_, n) == overNodes_.end()) tell(*n, true);
+    overNodes_ = std::move(now);
+    for (auto& call : calls) {
+        if (later) post(std::move(call));
+        else call();
     }
 }
 
@@ -1820,6 +1861,7 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
         }
         return;
     }
+    updatePointerOver(false);
     Node* n = hitTest(x, y);
     if (n != hoverNode_) {
         if (hoverNode_) {
@@ -1852,6 +1894,7 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
 
 inline void Composer::handleMouseLeave() {
     mouseInside_ = false;
+    updatePointerOver(false);
     hideTooltip();
     tipNode_ = nullptr;
     if (hoverNode_) {

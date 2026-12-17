@@ -62,6 +62,8 @@ struct Modifier {
     std::optional<ClickableSpec>  clickable_;
     std::optional<PointerSpec>    pointerInput_;
     std::optional<TooltipSpec>    tooltip_;
+    std::optional<Color>          hoverBackground_;
+    std::function<void(bool)>     onHover_;
     std::optional<Align>          align_;     // on the cross axis, both in a Box
     std::optional<Align>          alignX_;    // across; wins over align_
     std::optional<Align>          alignY_;    // down; wins over align_
@@ -174,6 +176,17 @@ struct Modifier {
         else tooltip_ = TooltipSpec{std::move(text), currentTheme()};
         return *this;
     }
+    // While the pointer is over the element, also over its children: a
+    // background in this color, drawn over background().
+    //
+    //   Modifier{}.fillMaxWidth().hoverBackground(currentTheme().text.withAlpha(20))
+    Modifier& hoverBackground(Color c) { hoverBackground_ = c; return *this; }
+    // Told true when the pointer comes over the element (or its children),
+    // false when it leaves, for an app that needs to know, such as to mark the
+    // same item in a chart.
+    //
+    //   Modifier{}.onHover([marked, id](bool over) { marked = over ? id : ""; })
+    Modifier& onHover(std::function<void(bool)> f) { onHover_ = std::move(f); return *this; }
     Modifier& align(Align a) { align_ = a; return *this; }
     Modifier& align(Alignment a) {
         const int i = static_cast<int>(a);

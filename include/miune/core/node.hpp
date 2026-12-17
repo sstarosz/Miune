@@ -181,6 +181,7 @@ public:
 
     // Interaction state (persists across recomposition via node reuse).
     bool hovered = false;
+    bool pointerOver = false;   // the pointer is over it or a child (Modifier::onHover)
     bool pressed = false;
     bool focused = false;   // the Composer's focused node (text fields)
 };

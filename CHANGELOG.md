@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Hover without a pointer handler:** `Modifier::hoverBackground(color)` for the look and
+  `Modifier::onHover(fn)` for an app that needs to know. Both count the pointer over a child
+  as over the element.
 - **Grid:** `Grid({.minCellWidth = 220, .spacing = 12}, cards)` lays items out in rows
   that wrap, as many columns as fit, cells sharing the width.
 - **NumberField:** `NumberField(rate, {.unit = "°/s", .min = 1, .max = 10})`, a number with
