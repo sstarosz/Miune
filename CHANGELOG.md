@@ -12,6 +12,9 @@ While the version is 0.x, a minor release may break the API.
 - **Hover without a pointer handler:** `Modifier::hoverBackground(color)` for the look and
   `Modifier::onHover(fn)` for an app that needs to know. Both count the pointer over a child
   as over the element.
+- **NumberField:** `NumberField(rate, {.unit = "°/s", .min = 1, .max = 10})`, a number with
+  its unit and range, an error shown under it, and Up and Down to step.
+- **`Node::onBlur`:** called when a node loses focus.
 - **`Alignment` for a child in a `Box`:** `Modifier{}.align(Alignment::TopEnd)` places it on
   both axes, such as a button in the corner of a chart. `Row` and `Column` use the part across
   them.
