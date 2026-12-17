@@ -29,6 +29,11 @@ struct Runner {
 static Runner g_runner;
 #define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
 
+// Frames until the panel has finished sliding.
+void settle(Scene& s) {
+    for (int i = 0; i < 4; ++i) s.advance(detail::kSidePanelSlideMs);
+}
+
 // Content that fills the rest of a 600 x 300 window, and a panel at its side.
 struct PanelScene {
     State<bool> open = mutableStateOf(false);
@@ -47,13 +52,13 @@ struct PanelScene {
             300) {
         if (startOpen) {
             open = true;
-            s.frame();
+            settle(s);
         }
     }
     int contentW() { return s.node("content")->bounds.w; }
     void clickBar() {
         s.click(600 - 10, 150);
-        s.frame();
+        settle(s);
     }
 };
 
@@ -76,7 +81,7 @@ void test_docked() {
     PanelScene p({.title = "Settings", .width = 200}, true);
     CHECK(p.contentW() == 600 - detail::kSidePanelBar - 200);
     p.s.clickText("Apply");
-    p.s.frame();
+    settle(p.s);
     CHECK(p.clicks.get() == 1);
     CHECK(p.open.get());
     std::printf("ok: docked, the content is narrower and the panel takes clicks\n");
@@ -86,15 +91,15 @@ void test_overlay() {
     PanelScene p({.title = "Settings", .width = 200, .mode = SidePanelMode::Overlay}, true);
     CHECK(p.contentW() == 600 - detail::kSidePanelBar);
     p.s.clickText("Apply");
-    p.s.frame();
+    settle(p.s);
     CHECK(p.clicks.get() == 1 && p.open.get());
     p.s.click(100, 150); // on the scrim, over the content
-    p.s.frame();
+    settle(p.s);
     CHECK(!p.open.get());
     p.open = true;
-    p.s.frame();
+    settle(p.s);
     p.s.composer.handleKeyDown(Key::Escape);
-    p.s.frame();
+    settle(p.s);
     CHECK(!p.open.get());
     std::printf("ok: over the content, a click beside it or Escape closes it\n");
 }
@@ -114,7 +119,7 @@ void test_left_edge() {
     const auto* layer = s.canvas.findText("Layer 1");
     CHECK(layer && layer->rect.x > detail::kSidePanelBar);
     s.click(10, 150); // the bar, at the left edge
-    s.frame();
+    settle(s);
     CHECK(!open.get());
     std::printf("ok: at the left edge, the bar is on the left\n");
 }
@@ -153,23 +158,23 @@ struct FormScene {
 void test_focus_moves_in_and_back() {
     FormScene f(SidePanelMode::Docked);
     f.s.click(590, 150); // the bar
-    f.s.frame();
+    settle(f.s);
     CHECK(f.open.get());
     CHECK(f.focused("first"));
     f.s.composer.handleKeyDown(Key::Tab);
     CHECK(f.focused("second"));
     f.open = false; // closed by the app, with the focus inside
-    f.s.frame();
+    settle(f.s);
     const Node* focused = f.s.composer.focusedNode();
     CHECK(focused && focused->bounds.x > 500); // the bar
     // Closed while the focus is elsewhere: it stays there.
     f.open = true;
-    f.s.frame();
+    settle(f.s);
     f.s.clickText("q");
-    f.s.frame();
+    settle(f.s);
     CHECK(f.focused("query"));
     f.open = false;
-    f.s.frame();
+    settle(f.s);
     CHECK(f.focused("query"));
     std::printf("ok: the focus moves into the panel as it opens, and back to the bar\n");
 }
@@ -177,7 +182,7 @@ void test_focus_moves_in_and_back() {
 void test_overlay_keeps_tab() {
     FormScene f(SidePanelMode::Overlay);
     f.open = true;
-    f.s.frame();
+    settle(f.s);
     bool content = false;
     for (int i = 0; i < 6; ++i) {
         f.s.composer.handleKeyDown(Key::Tab);
@@ -185,7 +190,7 @@ void test_overlay_keeps_tab() {
     }
     CHECK(!content);
     f.open = false;
-    f.s.frame();
+    settle(f.s);
     f.s.composer.clearFocus();
     for (int i = 0; i < 3; ++i) {
         f.s.composer.handleKeyDown(Key::Tab);
@@ -193,6 +198,33 @@ void test_overlay_keeps_tab() {
     }
     CHECK(content); // closed, the content is in the Tab order again
     std::printf("ok: over the content, Tab stays in the panel\n");
+}
+
+void test_slide() {
+    PanelScene p({.title = "Settings", .width = 200});
+    const int closed = p.contentW();
+    p.open = true;
+    p.s.advance(0); // the slide starts
+    p.s.advance(0);
+    CHECK(p.contentW() == closed); // nothing out yet
+    p.s.advance(detail::kSidePanelSlideMs / 2);
+    const int half = p.contentW();
+    CHECK(half < closed && half > closed - 200); // part of the way
+    // A click on the part still in the bar does not reach the panel.
+    const auto* apply = p.s.canvas.findText("Apply");
+    CHECK(!apply || apply->rect.x < 600);
+    settle(p.s);
+    CHECK(p.contentW() == closed - 200);
+    p.open = false;
+    p.s.advance(0);
+    p.s.advance(0);
+    p.s.advance(detail::kSidePanelSlideMs / 2);
+    CHECK(p.contentW() > closed - 200 && p.contentW() < closed);
+    CHECK(p.s.canvas.findText("Apply")); // still sliding in
+    settle(p.s);
+    CHECK(p.contentW() == closed);
+    CHECK(!p.s.canvas.findText("Apply"));
+    std::printf("ok: the panel slides out and back in\n");
 }
 
 void test_controlled() {
@@ -209,7 +241,7 @@ void test_controlled() {
             600,
             300);
     s.click(590, 150);
-    s.frame();
+    settle(s);
     CHECK(told);
     CHECK(!s.canvas.findText("Inside")); // shows only what it is given
     std::printf("ok: a controlled panel calls back\n");
@@ -224,6 +256,7 @@ int main() {
     test_left_edge();
     test_focus_moves_in_and_back();
     test_overlay_keeps_tab();
+    test_slide();
     test_controlled();
     std::printf("SidePanel tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

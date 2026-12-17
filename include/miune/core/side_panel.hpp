@@ -2,13 +2,17 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "miune/core/composer.hpp"
+#include "miune/core/effect.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
@@ -41,6 +45,7 @@ namespace detail {
 
 inline constexpr int kSidePanelBar = 28;
 inline constexpr std::uint8_t kScrimAlpha = 70;
+inline constexpr long long kSidePanelSlideMs = 150;
 
 // ---------------------------------------------------------------------------
 // SidePanelNode — the bar, and while open the panel and, over the content, a
@@ -48,17 +53,28 @@ inline constexpr std::uint8_t kScrimAlpha = 70;
 // is as wide as the bar alone: the panel and the scrim are placed beyond it,
 // and drawn and hit after what comes before it.
 // ---------------------------------------------------------------------------
+// Whether `target` is n or inside it.
+inline bool holds(Node& n, const Node* target) {
+    if (&n == target) return true;
+    bool found = false;
+    if (n.contentGroup)
+        forEachNodeInGroup(*n.contentGroup, [&](Node& ch) { found = found || holds(ch, target); });
+    return found;
+}
+
 struct SidePanelNode : Node {
     SidePanelOptions options;
     bool open = false;
+    float shown = 0.f; // how far out the panel is, from 0 to 1, as it slides
     std::vector<Node*> m_children;
     int m_windowW = 0;
     // Set when the panel has just opened or closed: where the focus goes at
     // the next layout.
     enum class MoveFocus { None, Panel, Bar } m_moveFocus = MoveFocus::None;
 
-    SidePanelNode(Modifier m, SidePanelOptions o, bool isOpen)
-        : Node(NodeKind::SidePanel, std::move(m)), options(std::move(o)), open(isOpen) {}
+    SidePanelNode(Modifier m, SidePanelOptions o, bool isOpen, float shownPart)
+        : Node(NodeKind::SidePanel, std::move(m)), options(std::move(o)), open(isOpen),
+          shown(std::clamp(shownPart, 0.f, 1.f)) {}
 
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
@@ -66,20 +82,27 @@ struct SidePanelNode : Node {
         if (other.open != open) m_moveFocus = other.open ? MoveFocus::Panel : MoveFocus::Bar;
         options = other.options;
         open = other.open;
+        shown = other.shown;
     }
 
     // Over the content, Tab stays in the panel and its bar.
     bool keepsFocus() const override { return overlay(); }
 
-    bool overlay() const { return open && options.mode == SidePanelMode::Overlay; }
-    bool docked() const { return open && options.mode == SidePanelMode::Docked; }
+    // Open, or still sliding back in.
+    bool out() const { return open || shown > 0.f; }
+    bool overlay() const { return out() && options.mode == SidePanelMode::Overlay; }
+    bool docked() const { return out() && options.mode == SidePanelMode::Docked; }
     int panelW() const { return std::max(0, options.width); }
+    // The part of the panel that is out of the bar.
+    int shownW() const {
+        return static_cast<int>(std::lround(static_cast<float>(panelW()) * shown));
+    }
 
-    // The children are the scrim (over the content only), the panel (open
-    // only) and the bar, in that order.
+    // The children are the scrim (over the content only), the panel (while
+    // out) and the bar, in that order.
     Node* scrim() const { return overlay() && m_children.size() == 3 ? m_children[0] : nullptr; }
     Node* panel() const {
-        if (!open || m_children.size() < 2) return nullptr;
+        if (!out() || m_children.size() < 2) return nullptr;
         return m_children[m_children.size() - 2];
     }
     Node* bar() const { return m_children.empty() ? nullptr : m_children.back(); }
@@ -106,10 +129,11 @@ struct SidePanelNode : Node {
             // Into the panel as it opens; back to the bar as it closes, unless
             // the focus has gone elsewhere meanwhile.
             if (m_moveFocus == MoveFocus::Panel && panel()) comp.focusAfterLayout(*panel());
-            if (m_moveFocus == MoveFocus::Bar && bar() && !comp.focusedNode())
+            if (m_moveFocus == MoveFocus::Bar && bar() &&
+                (!comp.focusedNode() || (panel() && holds(*panel(), comp.focusedNode()))))
                 comp.focusAfterLayout(*bar());
             m_moveFocus = MoveFocus::None;
-            return Size{kSidePanelBar + (docked() ? panelW() : 0), h};
+            return Size{kSidePanelBar + (docked() ? shownW() : 0), h};
         });
         measuredSize = r;
         return r;
@@ -126,11 +150,29 @@ struct SidePanelNode : Node {
             s->measuredSize.w = std::max(0, to - from);
             s->place(from, top);
         }
-        if (Node* b = bar()) b->place(atLeft ? left : left + (docked() ? panelW() : 0), top);
-        if (Node* p = panel()) {
-            const int px = atLeft ? left + kSidePanelBar : (docked() ? left : left - panelW());
+        if (Node* b = bar()) b->place(atLeft ? left : left + (docked() ? shownW() : 0), top);
+        if (Node* p = panel()) { // its edge away from the bar goes out first
+            const int px = atLeft ? left + kSidePanelBar + shownW() - panelW()
+                                  : (docked() ? left + shownW() - panelW() : left - shownW());
             p->place(px, top);
         }
+    }
+
+    // The part of the panel still in the bar is cut off: docked, at the
+    // element's bounds; over the content, at the bar's outer edge.
+    std::optional<Rect> childClip() const override {
+        if (docked()) return bounds;
+        if (!overlay()) return std::nullopt;
+        const bool atLeft = options.edge == Edge::Left;
+        const int edge = atLeft ? bounds.x : bounds.right();
+        return atLeft ? Rect{edge, bounds.y, std::max(0, m_windowW - edge), bounds.h}
+                      : Rect{0, bounds.y, edge, bounds.h};
+    }
+    bool clipContent(Canvas& cv) override {
+        const auto clip = childClip();
+        if (!clip) return false;
+        cv.pushClip(*clip);
+        return true;
     }
 
     void draw(Canvas&) override {}
@@ -142,6 +184,7 @@ inline Element sidePanelBar(const SidePanelOptions& o, bool open, std::function<
     const Theme& t = currentTheme();
     const bool atLeft = o.edge == Edge::Left;
     return DrawArea(Modifier{}
+                        .key("side panel bar") // the same node as the panel comes and goes
                         .background(t.surface)
                         .clickable(std::move(toggle))
                         .hoverBackground(t.text.withAlpha(14))
@@ -169,16 +212,19 @@ inline Element sidePanelBar(const SidePanelOptions& o, bool open, std::function<
                     });
 }
 
-inline Element sidePanel(bool open,
-                         std::function<void(bool)> setOpen,
-                         SidePanelOptions o,
-                         std::function<Element()> content,
-                         Modifier m) {
+inline Element sidePanelNow(bool open,
+                            float shown,
+                            std::function<void(bool)> setOpen,
+                            SidePanelOptions o,
+                            std::function<Element()> content,
+                            Modifier m) {
     const Theme& t = currentTheme();
+    const bool out = open || shown > 0.f;
     std::vector<Element> children;
-    if (open && o.mode == SidePanelMode::Overlay) {
+    if (out && o.mode == SidePanelMode::Overlay) {
+        const auto alpha = static_cast<std::uint8_t>(std::lround(kScrimAlpha * shown));
         children.push_back(Box(Modifier{}
-                                   .background(Color{0, 0, 0, kScrimAlpha})
+                                   .background(Color{0, 0, 0, alpha})
                                    // not a Tab stop: only the panel and the bar are
                                    .pointerInput([setOpen](const PointerEvent& e) {
                                        if (e.type == PointerEventType::Click) setOpen(false);
@@ -189,18 +235,46 @@ inline Element sidePanel(bool open,
                                        return true;
                                    })));
     }
-    if (open) {
-        children.push_back(Column(Modifier{}.background(t.surface).border(t.border),
-                                  o.title.empty() ? Element::none()
-                                                  : Row(Modifier{}.fillMaxWidth().padding(12, 8),
-                                                        Text(o.title, t.label, t.text)),
-                                  Box(Modifier{}.fillMaxWidth().weight(1).padding(12, 4, 12, 12),
-                                      Element(std::move(content)))));
+    if (out) {
+        children.push_back(Column(
+            Modifier{}.key("side panel").background(t.surface).border(t.border),
+            o.title.empty()
+                ? Element::none()
+                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title, t.label, t.text)),
+            Box(Modifier{}.fillMaxWidth().weight(1).padding(12, 4, 12, 12),
+                Element(std::move(content)))));
     }
     children.push_back(sidePanelBar(o, open, [setOpen, open] { setOpen(!open); }));
-    Element e(std::make_unique<SidePanelNode>(m.fillMaxHeight(), std::move(o), open));
+    Element e(std::make_unique<SidePanelNode>(m.fillMaxHeight(), std::move(o), open, shown));
     e.children = std::move(children);
     return e;
+}
+
+// Slides the panel out and back in over kSidePanelSlideMs as `open` changes.
+inline Element sidePanel(bool open,
+                         std::function<void(bool)> setOpen,
+                         SidePanelOptions o,
+                         std::function<Element()> content,
+                         Modifier m) {
+    return Element(std::function<Element()>([open,
+                                             setOpen = std::move(setOpen),
+                                             o = std::move(o),
+                                             content = std::move(content),
+                                             m = std::move(m)] {
+        auto shown = rememberState(open ? 1.f : 0.f);
+        LaunchedEffect(open, [shown, open]() -> Effect {
+            const float target = open ? 1.f : 0.f;
+            const float start = shown.get();
+            if (start == target) co_return;
+            const long long t0 = co_await withFrameMillis();
+            for (float f = 0.f; f < 1.f;) {
+                const long long now = co_await withFrameMillis();
+                f = std::min(1.f, static_cast<float>(now - t0) / kSidePanelSlideMs);
+                shown = start + (target - start) * f;
+            }
+        });
+        return sidePanelNow(open, shown.get(), setOpen, o, content, m);
+    }));
 }
 
 } // namespace detail
