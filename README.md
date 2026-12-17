@@ -92,6 +92,12 @@ so an idle window costs **zero** GPU work.
   Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
       Content(Modifier{}.weight(1)),
       SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
+- **Checkbox** — a box with a check mark and its label; a click on either, or
+  Space, toggles it. For options to include, such as which runs to show:
+  ```cpp
+  Checkbox(showModel, "Show model")
+  Checkbox(run.shown, run.name, [id](bool on) { sim.send(ShowRun{id, on}); })
+  Checkbox(smoothing, "Smoothing", {.enabled = hasData})
   ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
@@ -813,6 +819,9 @@ angle.update([&](PlotSeries& s) {
   playback has reached; `{.y = -30, .label = "Limit"}` a horizontal line;
   `{.x = 45, .y = 35, .label = "Peak"}` a point. `axis = PlotAxis::Right`
   reads y against the right axis. Nothing shows outside the ranges on screen.
+  A point can have a shape, to tell kinds of points apart:
+  `.shape = MarkerShape::Cross` (or `Square`, `Diamond`, `Triangle`; `Circle`
+  by default).
   With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
   their labels in a strip above the plot, clear of the lines.
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of

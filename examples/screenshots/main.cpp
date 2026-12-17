@@ -309,6 +309,38 @@ std::vector<Scene> Scenes() {
                       Card("Pilot boat", "17 m, jet", Color::fromHex(0xFF8E24AA)),
                       Card("Research vessel", "68 m, azimuth", Color::fromHex(0xFF00838F))));
          }},
+        {"checkbox", 360, 190,
+         [] {
+             const Theme& t = currentTheme();
+             auto trial1 = rememberState(true);
+             auto trial2 = rememberState(true);
+             auto model = rememberState(false);
+             auto smooth = rememberState(false);
+             return Column(Modifier{}.fillMaxWidth(),
+                           Text("Runs to show", t.label, t.text, Modifier{}.padding(0, 0, 0, 6)),
+                           Checkbox(trial1, "Trial 1, zig-zag 10/10"),
+                           Checkbox(trial2, "Trial 2, zig-zag 20/20"),
+                           Checkbox(model, "Model"),
+                           Checkbox(smooth, "Smoothing (no data yet)", {.enabled = false}));
+         },
+         // The pointer over the unchecked one.
+         [](OffscreenView& v) { v.composer().handleMouseMove(30, 96); }},
+        {"plot-marker-shapes", 560, 280,
+         [] {
+             const Color model = Color::fromHex(0xFFF47230);
+             const Color danger = currentTheme().danger;
+             PlotOptions o{.minY = -30, .maxY = 30};
+             o.markers = {{.x = 7.5, .y = 20, .label = "Peak", .shape = MarkerShape::Circle},
+                          {.x = 22.5, .y = -20, .label = "Overshoot", .color = danger,
+                           .shape = MarkerShape::Cross},
+                          {.x = 15, .y = 0, .label = "Execute", .shape = MarkerShape::Square},
+                          {.x = 30, .y = 0, .label = "Model", .color = model,
+                           .shape = MarkerShape::Diamond},
+                          {.x = 45, .y = 0, .label = "Measured", .color = model,
+                           .shape = MarkerShape::Triangle}};
+             return LinePlot({Wave("Heading change", 20, 30)},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(), o);
+         }},
         {"sidepanel-closed", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, false); }},
         {"sidepanel-docked", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, true); }},
         {"sidepanel-overlay", 760, 320,
