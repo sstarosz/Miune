@@ -296,6 +296,10 @@ public:
     // when reverse) focusable node in draw order — text widgets get the
     // caret at the end, clickable nodes get a focus ring — wrapping around.
     void focusNext(bool reverse = false);
+    // After the next layout, focuses the first element inside n that takes
+    // focus (n itself, or one of its children), as Tab would. For a node that
+    // has just shown new content, such as a panel that opened.
+    void focusAfterLayout(Node& n) { focusAfterLayout_ = &n; }
 
     // ---- state plumbing --------------------------------------------------
     void markGroupDirty(int groupId);
@@ -412,6 +416,7 @@ private:
     // interaction state
     Node* hoverNode_ = nullptr;
     Node* pressedNode_ = nullptr;
+    Node* focusAfterLayout_ = nullptr;
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
     Node* popupNode_ = nullptr;     // its popup is open
     // The element with a tooltip under the pointer, since when (-1: the next
@@ -1152,6 +1157,7 @@ inline void Composer::clearInteraction(Node* n) {
     if (hoverNode_ == n) hoverNode_ = nullptr;
     std::erase(overNodes_, n);
     if (focusedNode_ == n) focusedNode_ = nullptr;
+    if (focusAfterLayout_ == n) focusAfterLayout_ = nullptr;
     if (popupNode_ == n) closePopup();
     if (tipNode_ == n) {
         hideTooltip();
@@ -1440,6 +1446,23 @@ inline void Composer::collectFocusableGroup(Group& g, std::vector<Node*>& out) {
 inline void Composer::focusNext(bool reverse) {
     std::vector<Node*> order;
     if (root_) collectFocusableGroup(*root_, order);
+    // While a node keeps the focus (the last such in the tree), Tab stays inside it.
+    Node* keeper = nullptr;
+    const auto findKeeper = [&keeper](const auto& self, Group& g) -> void {
+        for (auto& e : g.children) {
+            if (e.kind == SlotEntry::Kind::Node && e.node) {
+                if (e.node->keepsFocus()) keeper = e.node.get();
+                if (e.node->contentGroup) self(self, *e.node->contentGroup);
+            } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+                self(self, *e.group);
+            }
+        }
+    };
+    if (root_) findKeeper(findKeeper, *root_);
+    if (keeper) {
+        order.clear();
+        collectFocusable(*keeper, order);
+    }
     if (order.empty()) return;
     int idx = -1;
     for (size_t i = 0; i < order.size(); ++i) {
@@ -1568,6 +1591,11 @@ inline void Composer::layout() {
         stats_.groupCount = static_cast<int>(groups_.size());
     }
     layoutDone_ = true;
+    if (Node* within = std::exchange(focusAfterLayout_, nullptr)) {
+        std::vector<Node*> order;
+        collectFocusable(*within, order);
+        if (!order.empty()) focusNode(order.front(), 1 << 30, 1 << 30);
+    }
 }
 
 // Lays out every top-level entry (nodes and nested groups) with full

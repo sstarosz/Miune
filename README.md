@@ -86,8 +86,9 @@ so an idle window costs **zero** GPU work.
   bar stays at the edge with the title on it, and a click on it opens or
   closes the panel. Docked (the default), the open panel takes room from the
   content; `.mode = SidePanelMode::Overlay` opens it over the content, which is
-  dimmed, and a click there or Escape folds it back. `.edge = Edge::Left` puts
-  it on the left:
+  dimmed, and a click there or Escape folds it back; Tab then stays in the
+  panel. The focus moves into the panel as it opens, and back to the bar as it
+  closes. `.edge = Edge::Left` puts it on the left:
   ```cpp
   Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
       Content(Modifier{}.weight(1)),
