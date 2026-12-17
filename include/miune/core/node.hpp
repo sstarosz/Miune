@@ -79,6 +79,8 @@ public:
         (void)x;
         (void)y;
     }
+    // Called when the node loses focus to another one, or to none.
+    virtual void onBlur(Composer& comp) { (void)comp; }
     // Called on mouse-move while the left button is held on a focused node
     // (drag): a text widget extends its selection to (x, y).
     virtual void onDrag(Composer& comp, int x, int y) {

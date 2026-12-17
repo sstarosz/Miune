@@ -45,6 +45,17 @@ so an idle window costs **zero** GPU work.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
   `fillMaxHeight`, `key`.
+- **Layers** — `Box` stacks its children, later ones on top, and each sits
+  where its `align(Alignment::...)` puts it: `TopStart` ... `BottomEnd`. A small
+  control in the corner of a chart is one more child. The top one gets the
+  clicks on it, and the chart gets the rest:
+  ```cpp
+  Box(Modifier{}.weight(1).fillMaxHeight(),
+      LinePlot(series, Modifier{}.fillMaxWidth().fillMaxHeight()),
+      Button("Grid", Modifier{}.align(Alignment::TopEnd).clickable(toggleGrid)))
+  ```
+  In a `Row` only the vertical part of an `Alignment` counts, and in a `Column`
+  only the horizontal one.
 - **Buttons** — a label and an action, `Button("Play", play)`, in one of three
   looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined) or
   `Text` (the label only). `{.selected = on}` keeps a button lit, such as the
@@ -62,6 +73,12 @@ so an idle window costs **zero** GPU work.
   ```cpp
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
                Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+- **NumberField** — a number with its unit and range. Typing writes the value
+  once the text is a number in the range; until then the field is outlined in
+  the danger color, with what is wrong below it. Up and Down step it:
+  ```cpp
+  NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5})
+  NumberField(sim.gain(), [](double g) { sim.send(SetGain{g}); }, {.decimals = 3})
   ```
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a

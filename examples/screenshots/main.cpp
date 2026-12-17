@@ -236,6 +236,43 @@ std::vector<Scene> Scenes() {
          },
          // The pointer over the last button.
          [](OffscreenView& v) { v.composer().handleMouseMove(262, 77); }},
+        {"box-overlay", 640, 300,
+         [] {
+             const Theme& t = currentTheme();
+             return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                        Column(Modifier{}.width(140),
+                               Text("Trial 3"),
+                               Text("Zig-zag 10/10", t.caption, t.textSecondary)),
+                        Box(Modifier{}.weight(1).fillMaxHeight(),
+                            LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                                     Modifier{}.fillMaxWidth().fillMaxHeight()),
+                            // As high as the legend row, so it covers no data.
+                            Button("Grid", [] {},
+                                   {.style = ButtonStyle::Secondary, .selected = true},
+                                   Modifier{}.align(Alignment::TopEnd).height(22))));
+         }},
+        {"number-field", 420, 170,
+         [] {
+             const Theme& t = currentTheme();
+             auto rate = rememberState(4.0);
+             auto length = rememberState(110.0);
+             auto row = [&t](const char* label, Element field) {
+                 return Row(Modifier{}.fillMaxWidth().padding(0, 4),
+                            Text(label, t.body, t.textSecondary, Modifier{}.width(130).padding(0, 5, 0, 0)),
+                            std::move(field));
+             };
+             return Column(Modifier{}.fillMaxWidth(),
+                           row("Length", NumberField(length, {.unit = "m", .min = 1, .decimals = 1})),
+                           row("Rudder rate", NumberField(rate, {.unit = "°/s", .min = 1, .max = 10})));
+         },
+         // A rate out of the range typed into the second field.
+         [](OffscreenView& v) {
+             v.composer().handleKeyDown(Key::Tab);
+             v.composer().handleKeyDown(Key::Tab);
+             v.composer().handleKeyDown(Key::A, Mods::Ctrl);
+             v.composer().handleText("12");
+             v.advance(0);
+         }},
         {"grid", 640, 340,
          [] {
              return ScrollColumn(

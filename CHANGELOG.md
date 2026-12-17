@@ -11,6 +11,12 @@ While the version is 0.x, a minor release may break the API.
 
 - **Grid:** `Grid({.minCellWidth = 220, .spacing = 12}, cards)` lays items out in rows
   that wrap, as many columns as fit, cells sharing the width.
+- **NumberField:** `NumberField(rate, {.unit = "°/s", .min = 1, .max = 10})`, a number with
+  its unit and range, an error shown under it, and Up and Down to step.
+- **`Node::onBlur`:** called when a node loses focus.
+- **`Alignment` for a child in a `Box`:** `Modifier{}.align(Alignment::TopEnd)` places it on
+  both axes, such as a button in the corner of a chart. `Row` and `Column` use the part across
+  them.
 - **Button with an action and a style:** `Button("Step", step, ButtonStyle::Secondary)`,
   with `Primary`, `Secondary` and `Text` looks from the theme, `selected` for a
   button that stays on and `enabled = false` for a dimmed one.
