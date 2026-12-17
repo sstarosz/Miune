@@ -45,6 +45,17 @@ so an idle window costs **zero** GPU work.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
   `fillMaxHeight`, `key`.
+- **Layers** — `Box` stacks its children, later ones on top, and each sits
+  where its `align(Alignment::...)` puts it: `TopStart` ... `BottomEnd`. A small
+  control in the corner of a chart is one more child. The top one gets the
+  clicks on it, and the chart gets the rest:
+  ```cpp
+  Box(Modifier{}.weight(1).fillMaxHeight(),
+      LinePlot(series, Modifier{}.fillMaxWidth().fillMaxHeight()),
+      Button("Grid", Modifier{}.align(Alignment::TopEnd).clickable(toggleGrid)))
+  ```
+  In a `Row` only the vertical part of an `Alignment` counts, and in a `Column`
+  only the horizontal one.
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves

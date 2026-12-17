@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **`Alignment` for a child in a `Box`:** `Modifier{}.align(Alignment::TopEnd)` places it on
+  both axes, such as a button in the corner of a chart. `Row` and `Column` use the part across
+  them.
 - **Plot markers:** `PlotOptions::markers` draws vertical lines (`.x`),
   horizontal lines (`.y`) and points (both) over the series, each with an
   optional short label and its own color, such as events, the time a playback
