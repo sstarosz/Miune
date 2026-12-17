@@ -23,6 +23,21 @@ builds on Linux too, without a host.
               Tab(Page::dynamics, "Dynamics", DynamicsView));
   ```
 
+- **Never write a name twice.** Refer to a thing by the object itself, not by a
+  string or an index that repeats its name. A string id or a position has to
+  be kept in step by hand, and a typo in it shows up only at run time, if at
+  all. A band between two plot series takes the series:
+
+  ```cpp
+  LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial}}});   // not {.from = "model"}
+  ```
+
+- **Check at compile time.** Shape the API so that a mistake does not compile:
+  typed values, `enum class`, concepts and `requires` on templates, and
+  `static_assert` for what must hold. A check at run time is the last resort.
+- **`constexpr` where possible.** Make constants `constexpr`, and functions and
+  constructors too, wherever they can be. Prefer them over macros and
+  run-time setup.
 - **Breaking changes are fine.** The library is pre-release (`0.x`, `-dev` on
   main). Prefer a clean API over keeping an old one.
 
