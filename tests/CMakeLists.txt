@@ -22,7 +22,7 @@ endfunction()
 set(MIUNE_DEMO_DIR ${PROJECT_SOURCE_DIR}/examples/demo)
 
 # ---- unit: headless, fast ----------------------------------------------------
-foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box)
+foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
 

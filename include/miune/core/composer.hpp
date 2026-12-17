@@ -1286,6 +1286,7 @@ inline void Composer::focusNode(Node* n, int x, int y) {
     if (focusedNode_) {
         markDamage(focusedNode_->bounds);
         focusedNode_->focused = false;
+        focusedNode_->onBlur(*this);
     }
     focusedNode_ = n;
     n->focused = true;
@@ -1298,6 +1299,7 @@ inline void Composer::clearFocus() {
     closePopup();
     if (!focusedNode_) return;
     focusedNode_->focused = false;
+    focusedNode_->onBlur(*this);
     markDamage(focusedNode_->bounds);
     focusedNode_ = nullptr;
     repaintPending_ = true;
