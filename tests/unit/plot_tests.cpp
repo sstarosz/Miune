@@ -475,6 +475,61 @@ void test_horizontal_and_point_markers() {
 }
 
 // Labels above the plot: in a strip over the data area, apart from each other.
+void test_marker_shapes() {
+    const Color red = Colors::danger;
+    // The calls in the marker's color, and their middle.
+    const auto shape = [&](MarkerShape sh) {
+        std::vector<test::DrawCall> mine;
+        for (const test::DrawCall& c : markerCalls({{.x = 50, .y = 50, .color = red, .shape = sh}}))
+            if (c.color == red) mine.push_back(c);
+        return mine;
+    };
+    const auto middle = [](const std::vector<test::DrawCall>& calls) {
+        float x = 0, y = 0;
+        int n = 0;
+        for (const auto& c : calls)
+            for (const Point& p : c.points) {
+                x += p.x;
+                y += p.y;
+                ++n;
+            }
+        return Point{x / static_cast<float>(n), y / static_cast<float>(n)};
+    };
+    const auto dot = shape(MarkerShape::Circle);
+    CHECK(dot.size() == 1 && dot[0].kind == test::DrawCall::Kind::Points);
+    const Point at = dot.empty() ? Point{} : dot[0].points[0];
+    const auto cross = shape(MarkerShape::Cross);
+    CHECK(cross.size() == 2 && cross[0].kind == test::DrawCall::Kind::Line);
+    for (MarkerShape sh : {MarkerShape::Square, MarkerShape::Diamond, MarkerShape::Triangle}) {
+        const auto calls = shape(sh);
+        CHECK(calls.size() == 1 && calls[0].kind == test::DrawCall::Kind::Polygon);
+    }
+    CHECK(shape(MarkerShape::Square)[0].points.size() == 4);
+    CHECK(shape(MarkerShape::Triangle)[0].points.size() == 3);
+    for (MarkerShape sh : {MarkerShape::Cross, MarkerShape::Square, MarkerShape::Diamond}) {
+        const Point m = middle(shape(sh));
+        CHECK(std::abs(m.x - at.x) < 0.5f && std::abs(m.y - at.y) < 0.5f);
+    }
+    // Each on a backing in the window color, drawn first.
+    const auto all = markerCalls({{.x = 50, .y = 50, .color = red, .shape = MarkerShape::Diamond}});
+    std::size_t backing = all.size(), own = all.size();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (all[i].kind != test::DrawCall::Kind::Polygon) continue;
+        if (all[i].color == red)
+            own = i;
+        else if (backing == all.size())
+            backing = i;
+    }
+    CHECK(backing < own && own < all.size());
+    // A line ignores the shape.
+    int lines = 0;
+    for (const test::DrawCall& c :
+         markerCalls({{.x = 50, .color = red, .shape = MarkerShape::Cross}}))
+        lines += c.kind == test::DrawCall::Kind::FillRect && c.color == red;
+    CHECK(lines == 1);
+    std::printf("ok: marker shapes\n");
+}
+
 void test_marker_labels_above() {
     const auto run = [](std::vector<PlotMarker> list, PlotMarkerLabels where) {
         test::Scene s(elementRoot([list, where]() -> Element {
@@ -653,23 +708,23 @@ void test_legend_and_colors() {
     std::printf("ok: legend and colors\n");
 }
 
-PlotSeries named(std::string id, double from, double to, double dy, std::string group = {}) {
+PlotSeries named(std::string label, double from, double to, double dy, std::string group = {}) {
     PlotSeries s;
     for (double x = from; x <= to; x += 1.0) s.points.push_back({x, x + dy});
-    s.label = id;
-    s.id = std::move(id);
+    s.label = std::move(label);
     s.group = std::move(group);
     return s;
 }
 
 void test_bands() {
     // Between two series, over the x range they share, in a tint of `to`.
-    std::vector<PlotSeries> series{named("model", 0, 10, 0), named("trial", 4, 20, 5)};
-    series[1].color = Colors::black;
+    PlotSeries model = named("model", 0, 10, 0);
+    PlotSeries trial = named("trial", 4, 20, 5);
     RecordingCanvas cv =
-        draw(series, {.bands = {{.from = "model", .to = "trial", .label = "Difference"}}});
+        draw({model, trial}, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
     CHECK(cv.fills.size() == 1);
-    CHECK(cv.fills[0].color == Colors::black.withAlpha(detail::kBandAlpha));
+    // trial has no color of its own: the one of its place in the plot
+    CHECK(cv.fills[0].color == cv.lines[1].color.withAlpha(detail::kBandAlpha));
     CHECK(cv.fills[0].pts.size() == 2 * 7); // x = 4..10, there and back
     float minX = 1e9f, maxX = -1e9f;
     for (const Point& p : cv.fills[0].pts) {
@@ -680,13 +735,15 @@ void test_bands() {
     CHECK(near(maxX, cv.lines[0].pts.back().x));  // where model ends
     CHECK(std::ranges::any_of(cv.texts, [](const auto& l) { return l.text == "Difference"; }));
 
-    // An unknown id or a hidden series draws no band, and no legend entry.
-    cv = draw(series, {.bands = {{.from = "model", .to = "nothing", .label = "Difference"}}});
+    trial.color = Colors::black;
+    cv = draw({model, trial}, {.bands = {{.from = model, .to = trial}}});
+    CHECK(cv.fills.size() == 1 && cv.fills[0].color == Colors::black.withAlpha(detail::kBandAlpha));
+
+    // A hidden series draws no band, and no legend entry.
+    model.visible = false;
+    cv = draw({model, trial}, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
     CHECK(cv.fills.empty());
     CHECK(std::ranges::none_of(cv.texts, [](const auto& l) { return l.text == "Difference"; }));
-    series[0].visible = false;
-    cv = draw(series, {.bands = {{.from = "model", .to = "trial"}}});
-    CHECK(cv.fills.empty());
     std::printf("ok: a band between two series\n");
 }
 
@@ -741,6 +798,7 @@ int main() {
     test_axis_titles();
     test_markers();
     test_horizontal_and_point_markers();
+    test_marker_shapes();
     test_marker_labels_above();
     test_right_axis();
     test_short_fixed_range();

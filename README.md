@@ -82,6 +82,23 @@ so an idle window costs **zero** GPU work.
   ```cpp
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
                Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+- **SidePanel** — a panel at the edge of the window that folds into a bar. The
+  bar stays at the edge with the title on it, and a click on it opens or
+  closes the panel. Docked (the default), the open panel takes room from the
+  content; `.mode = SidePanelMode::Overlay` opens it over the content, which is
+  dimmed, and a click there or Escape folds it back. `.edge = Edge::Left` puts
+  it on the left:
+  ```cpp
+  Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+      Content(Modifier{}.weight(1)),
+      SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
+- **Checkbox** — a box with a check mark and its label; a click on either, or
+  Space, toggles it. For options to include, such as which runs to show:
+  ```cpp
+  Checkbox(showModel, "Show model")
+  Checkbox(run.shown, run.name, [id](bool on) { sim.send(ShowRun{id, on}); })
+  Checkbox(smoothing, "Smoothing", {.enabled = hasData})
+  ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
   the danger color, with what is wrong below it. Up and Down step it:
@@ -802,17 +819,19 @@ angle.update([&](PlotSeries& s) {
   playback has reached; `{.y = -30, .label = "Limit"}` a horizontal line;
   `{.x = 45, .y = 35, .label = "Peak"}` a point. `axis = PlotAxis::Right`
   reads y against the right axis. Nothing shows outside the ranges on screen.
+  A point can have a shape, to tell kinds of points apart:
+  `.shape = MarkerShape::Cross` (or `Square`, `Diamond`, `Triangle`; `Circle`
+  by default).
   With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
   their labels in a strip above the plot, clear of the lines.
 - **Comparing runs:** `group` on a series puts the group's name once in the
   legend, before its series ("Trial: Rudder Heading  Model: Rudder Heading").
-  A band fills between two series, named by their `id`, in a light tint of the
+  A band fills between two series, given as they are, in a light tint of the
   second one's color:
   ```cpp
-  PlotSeries model{.label = "Heading", .id = "model heading", .group = "Model"};
-  PlotSeries trial{.label = "Heading", .id = "trial heading", .group = "Trial"};
-  LinePlot({trial, model}, m,
-           {.bands = {{.from = "model heading", .to = "trial heading", .label = "Difference"}}});
+  PlotSeries model{.label = "Heading", .group = "Model"};
+  PlotSeries trial{.label = "Heading", .group = "Trial"};
+  LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
   ```
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
   dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
