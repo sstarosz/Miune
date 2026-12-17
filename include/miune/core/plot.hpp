@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -100,10 +101,28 @@ struct PlotSeries {
 //
 //   LinePlot({trialHeading, modelHeading}, m,
 //            {.bands = {{.from = modelHeading, .to = trialHeading, .label = "Difference"}}})
+//
+// Where `from` is above `to` and where it is below can have tints of their
+// own, such as a model over a trial against under it:
+//
+//   {.from = model, .to = trial,
+//    .above = {.color = theme.danger, .label = "Model above"},
+//    .below = {.color = theme.success, .label = "Model below"}}
+struct PlotBandSide {
+    std::optional<Color> color; // a light tint of it; default: the band's own
+    std::string label;          // in the legend; none when empty
+
+    bool set() const { return color.has_value() || !label.empty(); }
+};
+
 struct PlotBand {
     PlotSeries from;
     PlotSeries to;
     std::string label; // in the legend; none when empty
+    PlotBandSide above;
+    PlotBandSide below;
+
+    bool split() const { return above.set() || below.set(); }
 };
 
 struct PlotOptions {
@@ -324,6 +343,58 @@ inline Color bandColor(const std::vector<PlotSeries>& series, const PlotBand& b,
     return plotColor(b.to, i.value_or(0), t).withAlpha(kBandAlpha);
 }
 
+// The tint of one side of a split band.
+inline Color bandSideColor(const std::vector<PlotSeries>& series,
+                           const PlotBand& b,
+                           const PlotBandSide& side,
+                           const Theme& t) {
+    if (!side.color) return bandColor(series, b, t);
+    return side.color->a == 255 ? side.color->withAlpha(kBandAlpha) : *side.color;
+}
+
+// A band's legend entries: its label, or the label of each side when split.
+inline std::vector<std::pair<std::string, Color>> bandLegend(const std::vector<PlotSeries>& series,
+                                                             const PlotBand& b,
+                                                             const Theme& t) {
+    if (!b.from.visible || !b.to.visible) return {};
+    std::vector<std::pair<std::string, Color>> entries;
+    if (!b.split()) {
+        if (!b.label.empty()) entries.push_back({b.label, bandColor(series, b, t)});
+        return entries;
+    }
+    for (const PlotBandSide* side : {&b.above, &b.below})
+        if (!side->label.empty())
+            entries.push_back({side->label, bandSideColor(series, b, *side, t)});
+    return entries;
+}
+
+// A run of a band on screen: x, and the y of `from` and of `to`. Cut where
+// they cross into pieces that lie each on one side; true for `from` above.
+inline std::vector<std::pair<bool, std::vector<std::array<float, 3>>>> bandSides(
+    const std::vector<std::array<float, 3>>& run) {
+    std::vector<std::pair<bool, std::vector<std::array<float, 3>>>> pieces;
+    const auto aboveAt = [](const std::array<float, 3>& p) { return p[1] < p[2]; };
+    for (std::size_t i = 0; i < run.size(); ++i) {
+        const bool above = aboveAt(run[i]);
+        if (pieces.empty()) {
+            pieces.push_back({above, {run[i]}});
+            continue;
+        }
+        const auto& prev = run[i - 1];
+        if (above != pieces.back().first && run[i][1] != run[i][2]) {
+            // where the two lines meet, between the points
+            const float d0 = prev[1] - prev[2], d1 = run[i][1] - run[i][2];
+            const float f = d0 == d1 ? 0.f : d0 / (d0 - d1);
+            const float x = prev[0] + (run[i][0] - prev[0]) * f;
+            const float y = prev[1] + (run[i][1] - prev[1]) * f;
+            pieces.back().second.push_back({x, y, y});
+            pieces.push_back({above, {{x, y, y}}});
+        }
+        pieces.back().second.push_back(run[i]);
+    }
+    return pieces;
+}
+
 // The y of a piece (by ascending x) at x, between its points.
 inline double pieceAt(const std::vector<PlotPoint>& piece, double x) {
     const auto it = std::ranges::lower_bound(piece, x, {}, &PlotPoint::x);
@@ -459,20 +530,19 @@ inline int drawPlotLegend(DrawScope& d,
         x += w + kBetween;
         any = true;
     }
-    for (const PlotBand& b : bands) {
-        if (b.label.empty() || !b.from.visible || !b.to.visible) continue;
-        const int w = kMark + kGap + d.measureText(b.label, t.caption).w;
-        if (x > 0) x += kBetween / 2;
-        if (x > 0 && x + w > d.width()) {
-            x = 0;
-            y += lineHeight;
+    for (const PlotBand& b : bands)
+        for (const auto& [text, c] : bandLegend(series, b, t)) {
+            const int w = kMark + kGap + d.measureText(text, t.caption).w;
+            if (x > 0) x += kBetween / 2;
+            if (x > 0 && x + w > d.width()) {
+                x = 0;
+                y += lineHeight;
+            }
+            d.fillRect(Rect{x, y + 2, kMark, std::max(2, lineHeight - 4)}, c);
+            d.drawText(text, t.caption, t.textSecondary, x + kMark + kGap, y);
+            x += w + kBetween;
+            any = true;
         }
-        const Color c = bandColor(series, b, t);
-        d.fillRect(Rect{x, y + 2, kMark, std::max(2, lineHeight - 4)}, c);
-        d.drawText(b.label, t.caption, t.textSecondary, x + kMark + kGap, y);
-        x += w + kBetween;
-        any = true;
-    }
     return any ? y + lineHeight + 6 : 0;
 }
 
@@ -625,14 +695,27 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
         const auto [from, fromRange] = bandSide(b.from);
         const auto [to, toRange] = bandSide(b.to);
         const Color color = bandColor(series, b, t);
+        const Color aboveColor = bandSideColor(series, b, b.above, t);
+        const Color belowColor = bandSideColor(series, b, b.below, t);
         for (const auto& run : bandRuns(from, to)) {
-            std::vector<Point> outline;
-            outline.reserve(run.size() * 2);
+            std::vector<std::array<float, 3>> onScreen;
+            onScreen.reserve(run.size());
             for (const auto& [x, ys] : run)
-                outline.push_back({toX(x), toYIn(fromRange, ys.first)});
-            for (auto it = run.rbegin(); it != run.rend(); ++it)
-                outline.push_back({toX(it->first), toYIn(toRange, it->second.second)});
-            d.fillPolygon(outline, color);
+                onScreen.push_back({toX(x), toYIn(fromRange, ys.first), toYIn(toRange, ys.second)});
+            const auto fill = [&](const std::vector<std::array<float, 3>>& piece, Color c) {
+                std::vector<Point> outline;
+                outline.reserve(piece.size() * 2);
+                for (const auto& p : piece) outline.push_back({p[0], p[1]});
+                for (auto it = piece.rbegin(); it != piece.rend(); ++it)
+                    outline.push_back({(*it)[0], (*it)[2]});
+                d.fillPolygon(outline, c);
+            };
+            if (!b.split()) {
+                fill(onScreen, color);
+                continue;
+            }
+            for (const auto& [above, piece] : bandSides(onScreen))
+                fill(piece, above ? aboveColor : belowColor);
         }
     }
     for (std::size_t i = 0; i < lines.size(); ++i) {
