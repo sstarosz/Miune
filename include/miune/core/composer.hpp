@@ -1661,10 +1661,9 @@ inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inheri
         if (visible.w > 0 && visible.h > 0) overRegions_.emplace_back(&n, visible);
     }
     if (n.contentGroup) {
-        collectHitRegionsGroup(*n.contentGroup,
-                               n.isScrollContainer() ? n.innerBounds().intersected(clip)
-                                                     : clip,
-                               cursor);
+        Rect inner = n.isScrollContainer() ? n.innerBounds().intersected(clip) : clip;
+        if (const auto own = n.childClip()) inner = own->intersected(inner);
+        collectHitRegionsGroup(*n.contentGroup, inner, cursor);
     }
 }
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -127,6 +128,9 @@ public:
     // A scroll container pushes a viewport clip around its content group's
     // drawing; the Composer pops it afterwards. Return true if a clip was
     // pushed. The container's own draw() then draws overlays (scrollbar).
+    // A container that shows only part of its children: where clicks on them
+    // count, as clipContent() cuts what is drawn. None: everywhere.
+    virtual std::optional<Rect> childClip() const { return std::nullopt; }
     virtual bool clipContent(Canvas& cv) {
         (void)cv;
         return false;

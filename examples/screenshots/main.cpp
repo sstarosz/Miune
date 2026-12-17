@@ -374,6 +374,17 @@ std::vector<Scene> Scenes() {
         {"sidepanel-docked", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, true); }},
         {"sidepanel-overlay", 760, 320,
          [] { return PlotWithSettings(SidePanelMode::Overlay, true); }},
+        {"sidepanel-sliding", 760, 320,
+         [] { return PlotWithSettings(SidePanelMode::Docked, false); },
+         // Halfway out, after a click on the bar.
+         [](OffscreenView& v) {
+             v.composer().handleMouseMove(730, 160);
+             v.composer().handleMouseDown(730, 160);
+             v.composer().handleMouseUp(730, 160);
+             v.advance(0);
+             v.advance(0);
+             v.advance(detail::kSidePanelSlideMs / 2);
+         }},
     };
 }
 
