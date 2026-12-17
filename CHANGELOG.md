@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Grid:** `Grid({.minCellWidth = 220, .spacing = 12}, cards)` lays items out in rows
+  that wrap, as many columns as fit, cells sharing the width.
 - **NumberField:** `NumberField(rate, {.unit = "°/s", .min = 1, .max = 10})`, a number with
   its unit and range, an error shown under it, and Up and Down to step.
 - **`Node::onBlur`:** called when a node loses focus.
