@@ -13,6 +13,7 @@
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/pointer.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
@@ -52,6 +53,9 @@ struct SidePanelNode : Node {
     bool open = false;
     std::vector<Node*> m_children;
     int m_windowW = 0;
+    // Set when the panel has just opened or closed: where the focus goes at
+    // the next layout.
+    enum class MoveFocus { None, Panel, Bar } m_moveFocus = MoveFocus::None;
 
     SidePanelNode(Modifier m, SidePanelOptions o, bool isOpen)
         : Node(NodeKind::SidePanel, std::move(m)), options(std::move(o)), open(isOpen) {}
@@ -59,9 +63,13 @@ struct SidePanelNode : Node {
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
         const auto& other = static_cast<const SidePanelNode&>(src);
+        if (other.open != open) m_moveFocus = other.open ? MoveFocus::Panel : MoveFocus::Bar;
         options = other.options;
         open = other.open;
     }
+
+    // Over the content, Tab stays in the panel and its bar.
+    bool keepsFocus() const override { return overlay(); }
 
     bool overlay() const { return open && options.mode == SidePanelMode::Overlay; }
     bool docked() const { return open && options.mode == SidePanelMode::Docked; }
@@ -95,6 +103,12 @@ struct SidePanelNode : Node {
             exact(bar(), kSidePanelBar);
             exact(panel(), panelW());
             exact(scrim(), m_windowW); // cut to the content's side in place()
+            // Into the panel as it opens; back to the bar as it closes, unless
+            // the focus has gone elsewhere meanwhile.
+            if (m_moveFocus == MoveFocus::Panel && panel()) comp.focusAfterLayout(*panel());
+            if (m_moveFocus == MoveFocus::Bar && bar() && !comp.focusedNode())
+                comp.focusAfterLayout(*bar());
+            m_moveFocus = MoveFocus::None;
             return Size{kSidePanelBar + (docked() ? panelW() : 0), h};
         });
         measuredSize = r;
@@ -165,7 +179,10 @@ inline Element sidePanel(bool open,
     if (open && o.mode == SidePanelMode::Overlay) {
         children.push_back(Box(Modifier{}
                                    .background(Color{0, 0, 0, kScrimAlpha})
-                                   .clickable([setOpen] { setOpen(false); })
+                                   // not a Tab stop: only the panel and the bar are
+                                   .pointerInput([setOpen](const PointerEvent& e) {
+                                       if (e.type == PointerEventType::Click) setOpen(false);
+                                   })
                                    .onKey([setOpen](const KeyEvent& e) {
                                        if (e.key != Key::Escape) return false;
                                        setOpen(false);

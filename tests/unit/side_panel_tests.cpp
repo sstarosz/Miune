@@ -119,6 +119,82 @@ void test_left_edge() {
     std::printf("ok: at the left edge, the bar is on the left\n");
 }
 
+// A text field in the content, and two in the panel.
+struct FormScene {
+    State<bool> open = mutableStateOf(false);
+    State<std::string> query = mutableStateOf(std::string("q"));
+    State<std::string> first = mutableStateOf(std::string("a"));
+    State<std::string> second = mutableStateOf(std::string("b"));
+    Scene s;
+
+    explicit FormScene(SidePanelMode mode)
+        : s(elementRoot(
+                [open = open, query = query, first = first, second = second, mode]() -> Element {
+                    return Row(
+                        Modifier{}.fillMaxWidth().fillMaxHeight(),
+                        Column(Modifier{}.weight(1).fillMaxHeight(),
+                               TextField(query, Modifier{}.key("query").width(100))),
+                        SidePanel(open,
+                                  {.title = "Settings", .width = 200, .mode = mode},
+                                  [first, second] {
+                                      return Column(
+                                          TextField(first, Modifier{}.key("first").width(100)),
+                                          TextField(second, Modifier{}.key("second").width(100)));
+                                  }));
+                }),
+            600,
+            300) {}
+    bool focused(const char* key) {
+        const Node* n = s.node(key);
+        return n && s.composer.focusedNode() == n;
+    }
+};
+
+void test_focus_moves_in_and_back() {
+    FormScene f(SidePanelMode::Docked);
+    f.s.click(590, 150); // the bar
+    f.s.frame();
+    CHECK(f.open.get());
+    CHECK(f.focused("first"));
+    f.s.composer.handleKeyDown(Key::Tab);
+    CHECK(f.focused("second"));
+    f.open = false; // closed by the app, with the focus inside
+    f.s.frame();
+    const Node* focused = f.s.composer.focusedNode();
+    CHECK(focused && focused->bounds.x > 500); // the bar
+    // Closed while the focus is elsewhere: it stays there.
+    f.open = true;
+    f.s.frame();
+    f.s.clickText("q");
+    f.s.frame();
+    CHECK(f.focused("query"));
+    f.open = false;
+    f.s.frame();
+    CHECK(f.focused("query"));
+    std::printf("ok: the focus moves into the panel as it opens, and back to the bar\n");
+}
+
+void test_overlay_keeps_tab() {
+    FormScene f(SidePanelMode::Overlay);
+    f.open = true;
+    f.s.frame();
+    bool content = false;
+    for (int i = 0; i < 6; ++i) {
+        f.s.composer.handleKeyDown(Key::Tab);
+        content = content || f.focused("query");
+    }
+    CHECK(!content);
+    f.open = false;
+    f.s.frame();
+    f.s.composer.clearFocus();
+    for (int i = 0; i < 3; ++i) {
+        f.s.composer.handleKeyDown(Key::Tab);
+        content = content || f.focused("query");
+    }
+    CHECK(content); // closed, the content is in the Tab order again
+    std::printf("ok: over the content, Tab stays in the panel\n");
+}
+
 void test_controlled() {
     bool told = false;
     Scene s(elementRoot([&told]() -> Element {
@@ -146,6 +222,8 @@ int main() {
     test_docked();
     test_overlay();
     test_left_edge();
+    test_focus_moves_in_and_back();
+    test_overlay_keeps_tab();
     test_controlled();
     std::printf("SidePanel tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
