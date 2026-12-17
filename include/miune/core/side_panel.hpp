@@ -1,0 +1,229 @@
+// Miune — SidePanel: a panel at the edge of the window that folds into a bar.
+#pragma once
+
+#include <algorithm>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "miune/core/composer.hpp"
+#include "miune/core/element.hpp"
+#include "miune/core/layout.hpp"
+#include "miune/core/modifier.hpp"
+#include "miune/core/node.hpp"
+#include "miune/core/state.hpp"
+#include "miune/core/theme.hpp"
+#include "miune/core/widgets.hpp"
+
+namespace miune {
+inline namespace v1 {
+
+// What an open SidePanel does to the content beside it.
+enum class SidePanelMode {
+    Docked,  // opens beside the bar; the content gets narrower
+    Overlay, // opens over the content, which is dimmed; a click there closes it
+};
+
+// Which edge of the window the panel is at. Its bar is always on that edge.
+enum class Edge { Left, Right };
+
+struct SidePanelOptions {
+    std::string title; // on the bar, turned to read down it, and over the panel
+    int width = 260;   // of the open panel, without the bar
+    SidePanelMode mode = SidePanelMode::Docked;
+    Edge edge = Edge::Right;
+};
+
+namespace detail {
+
+inline constexpr int kSidePanelBar = 28;
+inline constexpr std::uint8_t kScrimAlpha = 70;
+
+// ---------------------------------------------------------------------------
+// SidePanelNode — the bar, and while open the panel and, over the content, a
+// scrim. Docked, it is as wide as the bar and the panel. Over the content, it
+// is as wide as the bar alone: the panel and the scrim are placed beyond it,
+// and drawn and hit after what comes before it.
+// ---------------------------------------------------------------------------
+struct SidePanelNode : Node {
+    SidePanelOptions options;
+    bool open = false;
+    std::vector<Node*> m_children;
+    int m_windowW = 0;
+
+    SidePanelNode(Modifier m, SidePanelOptions o, bool isOpen)
+        : Node(NodeKind::SidePanel, std::move(m)), options(std::move(o)), open(isOpen) {}
+
+    void applyConfig(const Node& src) override {
+        Node::applyConfig(src);
+        const auto& other = static_cast<const SidePanelNode&>(src);
+        options = other.options;
+        open = other.open;
+    }
+
+    bool overlay() const { return open && options.mode == SidePanelMode::Overlay; }
+    bool docked() const { return open && options.mode == SidePanelMode::Docked; }
+    int panelW() const { return std::max(0, options.width); }
+
+    // The children are the scrim (over the content only), the panel (open
+    // only) and the bar, in that order.
+    Node* scrim() const { return overlay() && m_children.size() == 3 ? m_children[0] : nullptr; }
+    Node* panel() const {
+        if (!open || m_children.size() < 2) return nullptr;
+        return m_children[m_children.size() - 2];
+    }
+    Node* bar() const { return m_children.empty() ? nullptr : m_children.back(); }
+
+    Size measure(const Constraints& c, Composer& comp) override {
+        Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
+            m_children.clear();
+            if (contentGroup)
+                forEachNodeInGroup(*contentGroup, [&](Node& ch) { m_children.push_back(&ch); });
+            m_windowW = comp.viewport().w;
+            int h = ic.hasBoundedHeight() ? ic.maxH : 0;
+            const auto exact = [&](Node* n, int w) {
+                if (!n) return;
+                const Size s = n->measure(Constraints{w, w, h, h}, comp);
+                n->measuredSize = {w, s.h};
+            };
+            if (!ic.hasBoundedHeight()) { // as tall as the panel's content
+                for (Node* n : m_children)
+                    h = std::max(h, n->measure(Constraints{0, panelW(), 0, ic.maxH}, comp).h);
+            }
+            exact(bar(), kSidePanelBar);
+            exact(panel(), panelW());
+            exact(scrim(), m_windowW); // cut to the content's side in place()
+            return Size{kSidePanelBar + (docked() ? panelW() : 0), h};
+        });
+        measuredSize = r;
+        return r;
+    }
+
+    void place(int x, int y) override {
+        bounds = {x, y, measuredSize.w, measuredSize.h};
+        const int left = x + mod.padLeft();
+        const int top = y + mod.padTop();
+        const bool atLeft = options.edge == Edge::Left;
+        if (Node* s = scrim()) { // from the bar to the far side of the window
+            const int from = atLeft ? left + kSidePanelBar : 0;
+            const int to = atLeft ? m_windowW : left;
+            s->measuredSize.w = std::max(0, to - from);
+            s->place(from, top);
+        }
+        if (Node* b = bar()) b->place(atLeft ? left : left + (docked() ? panelW() : 0), top);
+        if (Node* p = panel()) {
+            const int px = atLeft ? left + kSidePanelBar : (docked() ? left : left - panelW());
+            p->place(px, top);
+        }
+    }
+
+    void draw(Canvas&) override {}
+};
+
+// The bar: a chevron that points the way the panel moves next, and the title
+// turned to read from top to bottom.
+inline Element sidePanelBar(const SidePanelOptions& o, bool open, std::function<void()> toggle) {
+    const Theme& t = currentTheme();
+    const bool atLeft = o.edge == Edge::Left;
+    return DrawArea(Modifier{}
+                        .background(t.surface)
+                        .clickable(std::move(toggle))
+                        .hoverBackground(t.text.withAlpha(14))
+                        .cursor(Cursor::Hand),
+                    [title = o.title, open, atLeft, t](DrawScope& d) {
+                        const auto w = static_cast<float>(d.width());
+                        const auto h = static_cast<float>(d.height());
+                        d.fillRect(RectF{0.f, 0.f, 1.f, h}, t.border);
+                        d.fillRect(RectF{w - 1.f, 0.f, 1.f, h}, t.border);
+                        // Toward the content closes it; away from it opens it.
+                        const bool pointsRight = open != atLeft;
+                        const char* chevron = pointsRight ? "\xE2\x80\xBA" : "\xE2\x80\xB9";
+                        const Size cs = d.measureText(chevron, t.title);
+                        d.drawText(chevron, t.title, t.textSecondary, (d.width() - cs.w) / 2, 6);
+                        if (title.empty()) return;
+                        const Size ts = d.measureText(title, t.label);
+                        const Point pivot{w / 2.f, 44.f};
+                        d.pushTransform(Affine2D::rotate(90.f, pivot));
+                        d.drawText(title,
+                                   t.label,
+                                   t.text,
+                                   static_cast<int>(pivot.x),
+                                   static_cast<int>(pivot.y - static_cast<float>(ts.h) / 2.f));
+                        d.popTransform();
+                    });
+}
+
+inline Element sidePanel(bool open,
+                         std::function<void(bool)> setOpen,
+                         SidePanelOptions o,
+                         std::function<Element()> content,
+                         Modifier m) {
+    const Theme& t = currentTheme();
+    std::vector<Element> children;
+    if (open && o.mode == SidePanelMode::Overlay) {
+        children.push_back(Box(Modifier{}
+                                   .background(Color{0, 0, 0, kScrimAlpha})
+                                   .clickable([setOpen] { setOpen(false); })
+                                   .onKey([setOpen](const KeyEvent& e) {
+                                       if (e.key != Key::Escape) return false;
+                                       setOpen(false);
+                                       return true;
+                                   })));
+    }
+    if (open) {
+        children.push_back(Column(Modifier{}.background(t.surface).border(t.border),
+                                  o.title.empty() ? Element::none()
+                                                  : Row(Modifier{}.fillMaxWidth().padding(12, 8),
+                                                        Text(o.title, t.label, t.text)),
+                                  Box(Modifier{}.fillMaxWidth().weight(1).padding(12, 4, 12, 12),
+                                      Element(std::move(content)))));
+    }
+    children.push_back(sidePanelBar(o, open, [setOpen, open] { setOpen(!open); }));
+    Element e(std::make_unique<SidePanelNode>(m.fillMaxHeight(), std::move(o), open));
+    e.children = std::move(children);
+    return e;
+}
+
+} // namespace detail
+
+// A panel at the edge of the window that folds into a bar. The bar stays at
+// the edge with the title on it; a click on it opens or closes the panel. Put
+// it last in a Row for the right edge, first for the left one:
+//
+//   Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+//       Content(Modifier{}.weight(1)),
+//       SidePanel(settingsOpen, {.title = "Settings"}, SettingsForm));
+//
+// Docked (the default), the open panel takes room from the content. With
+// .mode = SidePanelMode::Overlay it opens over the content, which is dimmed;
+// a click there or Escape folds it back.
+inline Element SidePanel(State<bool> open,
+                         SidePanelOptions options,
+                         std::function<Element()> content,
+                         Modifier m = {}) {
+    return detail::sidePanel(
+        open.get(),
+        [open](bool v) { open = v; },
+        std::move(options),
+        std::move(content),
+        std::move(m));
+}
+
+// The same, for an app that keeps whether it is open: onChange is called with
+// the new value, and the panel shows what it is given.
+inline Element SidePanel(bool open,
+                         std::function<void(bool)> onChange,
+                         SidePanelOptions options,
+                         std::function<Element()> content,
+                         Modifier m = {}) {
+    return detail::sidePanel(open,
+                             std::move(onChange),
+                             std::move(options),
+                             std::move(content),
+                             std::move(m));
+}
+
+} // namespace v1
+} // namespace miune

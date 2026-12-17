@@ -143,6 +143,8 @@ public:
         layoutDone_ = false;
         markDamageAll();   // a resize repaints everything
     }
+    // The size of the window, in DIPs.
+    Size viewport() const { return {viewportW_, viewportH_}; }
     void setMeasureCanvas(Canvas* cv) { measureCanvas_ = cv; }
 
     // ---- dirty-region invalidation ---------------------------------------
