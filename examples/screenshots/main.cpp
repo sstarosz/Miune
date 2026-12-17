@@ -68,15 +68,24 @@ std::vector<Scene> Scenes() {
          480,
          240,
          [] {
-             auto speed = rememberState(1);
-             auto mode = rememberState(0);
-             auto unit = rememberState(2);
+             enum class Speed { real, ten, hundred };
+             enum class Mode { route, heading };
+             const std::vector<std::string> units = {"m/s", "km/h", "kn"};
+             auto speed = rememberState(Speed::ten);
+             auto mode = rememberState(Mode::route);
+             auto unit = rememberState(std::string("kn"));
              return Column(Modifier{}.fillMaxWidth(),
-                           SegmentedButtons(speed, {"1x", "10x", "100x"}),
+                           SegmentedButtons(speed,
+                                            Option(Speed::real, "1x"),
+                                            Option(Speed::ten, "10x"),
+                                            Option(Speed::hundred, "100x")),
                            Spacer(Modifier{}.height(12)),
-                           RadioGroup(mode, {"Follow the route", "Hold the heading"}),
+                           RadioGroup(mode,
+                                      Option(Mode::route, "Follow the route"),
+                                      Option(Mode::heading, "Hold the heading")),
                            Spacer(Modifier{}.height(12)),
-                           Dropdown(unit, {"m/s", "km/h", "kn"}, Modifier{}.width(160)));
+                           Dropdown(unit, units, [](const std::string& u) { return u; },
+                                    Modifier{}.width(160)));
          }},
         {"line-plot",
          560,
@@ -185,6 +194,32 @@ std::vector<Scene> Scenes() {
                              Modifier{}.fillMaxWidth().fillMaxHeight(),
                              {.minY2 = -40, .maxY2 = 40});
          }},
+        {"buttons", 520, 150,
+         [] {
+             const auto none = [] {};
+             return Column(
+                 Modifier{}.fillMaxWidth(),
+                 Row(Modifier{},
+                     Button("Play", none),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Step", none, ButtonStyle::Secondary),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Reset", none, ButtonStyle::Text),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Save", none, {.enabled = false}),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Undo", none, {.style = ButtonStyle::Secondary, .enabled = false})),
+                 Spacer(Modifier{}.height(16)),
+                 Row(Modifier{},
+                     Button("Whole route", none,
+                            {.style = ButtonStyle::Secondary, .selected = true}),
+                     Spacer(Modifier{}.width(4)),
+                     Button("Follow ship", none, ButtonStyle::Secondary),
+                     Spacer(Modifier{}.width(16)),
+                     Button("Hovered", none, ButtonStyle::Text)));
+         },
+         // The pointer over the last button.
+         [](OffscreenView& v) { v.composer().handleMouseMove(262, 77); }},
         {"box-overlay", 640, 300,
          [] {
              const Theme& t = currentTheme();
@@ -195,10 +230,10 @@ std::vector<Scene> Scenes() {
                         Box(Modifier{}.weight(1).fillMaxHeight(),
                             LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
                                      Modifier{}.fillMaxWidth().fillMaxHeight()),
-                            Button("Grid",
-                                   Modifier{}.align(Alignment::TopEnd),
-                                   t.surface,
-                                   t.text)));
+                            // As high as the legend row, so it covers no data.
+                            Button("Grid", [] {},
+                                   {.style = ButtonStyle::Secondary, .selected = true},
+                                   Modifier{}.align(Alignment::TopEnd).height(22))));
          }},
     };
 }
