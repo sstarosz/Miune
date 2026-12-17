@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Hover without a pointer handler:** `Modifier::hoverBackground(color)` for the look and
+  `Modifier::onHover(fn)` for an app that needs to know. Both count the pointer over a child
+  as over the element.
 - **Plot markers:** `PlotOptions::markers` draws vertical lines (`.x`),
   horizontal lines (`.y`) and points (both) over the series, each with an
   optional short label and its own color, such as events, the time a playback

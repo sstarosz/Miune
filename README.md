@@ -43,8 +43,18 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
+  `clickable`, `hoverBackground`, `onHover`, `pointerInput`, `onKey`, `shortcut`, `align`,
+  `weight`, `fillMaxWidth`,
   `fillMaxHeight`, `key`.
+- **Hover** — `hoverBackground(color)` shows a background while the pointer is
+  over an element or its children; `onHover(fn)` tells the app, with true when
+  the pointer comes and false when it goes. No pointer handler is needed:
+  ```cpp
+  Row(Modifier{}.fillMaxWidth()
+          .hoverBackground(mark.withAlpha(40))
+          .onHover([marked, id](bool over) { marked = over ? id : ""; }),
+      Text(name), Text(value))
+  ```
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
