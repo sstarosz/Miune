@@ -484,6 +484,70 @@ void test_tabs_controlled() {
     std::printf("ok: tabs with a selection the app keeps\n");
 }
 
+enum class Scale { real, ten, fastest };
+
+// Options name their values: a click writes the value, not an index.
+void test_typed_options() {
+    State<Scale> scale = mutableStateOf(Scale::ten);
+    Scene s(elementRoot([scale]() -> Element {
+        return SegmentedButtons(scale,
+                                Modifier{}.width(300),
+                                Option(Scale::real, "x1"),
+                                Option(Scale::ten, "x10"),
+                                Option(Scale::fastest, "max"));
+    }));
+    s.click(250, 10);
+    CHECK(scale.get() == Scale::fastest);
+    s.comp.handleKeyDown(Key::Home);
+    CHECK(scale.get() == Scale::real);
+    // A value not among the options selects none: the arrows start from the first.
+    State<int> n = mutableStateOf(7);
+    Scene none(elementRoot([n]() -> Element {
+        return RadioGroup(n, Option(1, "one"), Option(2, "two"));
+    }));
+    none.comp.handleKeyDown(Key::Tab);
+    none.comp.handleKeyDown(Key::End);
+    CHECK(n.get() == 2);
+    std::printf("ok: typed options write their values\n");
+}
+
+struct Item {
+    int id;
+    std::string name;
+};
+
+// From a list: each item's value and label, without a second list of names.
+void test_choice_from_a_list() {
+    const std::vector<Item> items = {{10, "Alpha"}, {20, "Bravo"}, {30, "Charlie"}};
+    State<int> id = mutableStateOf(20);
+    Scene s(elementRoot([id, &items]() -> Element {
+        return Column(Dropdown(id, items, &Item::id, &Item::name, Modifier{}.width(100)));
+    }));
+    CHECK(s.frame() == "idle");
+    s.comp.handleKeyDown(Key::Tab);
+    s.comp.handleKeyDown(Key::End);
+    CHECK(id.get() == 30);
+    CHECK(s.frame() == " Charlie");
+    // The items are the values themselves.
+    const std::vector<std::string> units = {"m/s", "km/h", "kn"};
+    State<std::string> unit = mutableStateOf(std::string("kn"));
+    Scene u(elementRoot([unit, &units]() -> Element {
+        return SegmentedButtons(unit, units, [](const std::string& v) { return v; },
+                                Modifier{}.width(300));
+    }));
+    u.click(150, 10);
+    CHECK(unit.get() == "km/h");
+    // Controlled: the app keeps the value and is told about a choice.
+    std::vector<int> asked;
+    Scene c(elementRoot([&asked, &items]() -> Element {
+        return SegmentedButtons(10, [&asked](int v) { asked.push_back(v); }, items, &Item::id,
+                                &Item::name, Modifier{}.width(300));
+    }));
+    c.click(250, 10);
+    CHECK((asked == std::vector<int>{30}));
+    std::printf("ok: a choice from a list of items\n");
+}
+
 void test_classic_api() {
     State<int> sel = mutableStateOf(1);
     Scene s([sel](ComposeScope& c) {
@@ -517,6 +581,8 @@ int main() {
     test_tab_row();
     test_tabs();
     test_tabs_controlled();
+    test_typed_options();
+    test_choice_from_a_list();
     test_classic_api();
     std::printf("Choice tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

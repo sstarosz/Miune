@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <string>
 #include <utility>
@@ -512,7 +513,9 @@ struct DropdownNode : ChoiceNode {
 };
 
 // ---------------------------------------------------------------------------
-// Pick one of several options. `selected` is the index of the option. Either a
+// Pick one of several options by index. For values of the app's own type,
+// see the typed choices below (Option).
+// `selected` is the index of the option. Either a
 // State<int> holds it, which is read and written like the value of a Slider:
 //
 //   static Element Speed() {
@@ -612,16 +615,13 @@ Tab(T, const char*, F) -> Tab<T>;
 
 namespace detail {
 
-// The selected value comes from `selected()`, read whenever the row needs it.
-template <class T>
-Element tabRow(std::function<T()> selected, std::function<void(T)> onSelect,
-               const std::vector<Tab<T>>& tabs, Modifier m) {
-    std::vector<std::string> titles;
-    auto values = std::make_shared<std::vector<T>>();
-    for (const Tab<T>& t : tabs) {
-        titles.push_back(t.title);
-        values->push_back(t.value);
-    }
+// A choice of typed values with these labels. The selected value comes from
+// `selected()`, read whenever the node needs it; a value that is not among
+// them selects none.
+template <class NodeT, class T>
+Element typedChoice(std::function<T()> selected, std::function<void(T)> onSelect,
+                    std::vector<T> valueList, std::vector<std::string> labels, Modifier m) {
+    auto values = std::make_shared<std::vector<T>>(std::move(valueList));
     auto index = [values, selected = std::move(selected)] {
         const T v = selected();
         const auto it = std::find(values->begin(), values->end(), v);
@@ -631,8 +631,21 @@ Element tabRow(std::function<T()> selected, std::function<void(T)> onSelect,
         if (onSelect && i >= 0 && i < static_cast<int>(values->size()))
             onSelect((*values)[static_cast<std::size_t>(i)]);
     };
-    return Element(std::make_unique<TabRowNode>(
-        std::move(m), ChoiceSelection(std::move(index), std::move(choose)), std::move(titles)));
+    return Element(std::make_unique<NodeT>(
+        std::move(m), ChoiceSelection(std::move(index), std::move(choose)), std::move(labels)));
+}
+
+template <class T>
+Element tabRow(std::function<T()> selected, std::function<void(T)> onSelect,
+               const std::vector<Tab<T>>& tabs, Modifier m) {
+    std::vector<std::string> titles;
+    std::vector<T> values;
+    for (const Tab<T>& t : tabs) {
+        titles.push_back(t.title);
+        values.push_back(t.value);
+    }
+    return typedChoice<TabRowNode, T>(std::move(selected), std::move(onSelect), std::move(values),
+                                      std::move(titles), std::move(m));
 }
 
 template <class T>
@@ -719,6 +732,135 @@ Element TabRow(T selected, std::type_identity_t<std::function<void(T)>> onSelect
                   std::move(tabs)...);
 }
 
+// ---------------------------------------------------------------------------
+// Typed choices — Dropdown, SegmentedButtons and RadioGroup of values rather
+// than indexes, like Tabs. Each Option names its value and its label:
+//
+//   enum class Scale { real, ten, fastest };
+//   auto scale = rememberState(Scale::real);
+//
+//   return SegmentedButtons(scale,
+//                           Option(Scale::real, "×1"),
+//                           Option(Scale::ten, "×10"),
+//                           Option(Scale::fastest, "Fastest"));
+//
+// To pick from a list, name how each item reads; the items themselves are
+// the values, or `value` gives each one's value, such as an id:
+//
+//   Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(240))
+//   Dropdown(unit, units, [](Unit u) { return std::string(unitName(u)); })
+//
+// Both also take the selected value and a function told about a choice, in
+// place of the State. A value that is not among the options selects none.
+// ---------------------------------------------------------------------------
+template <class T>
+struct Option {
+    T value;
+    std::string label;
+
+    Option(T v, std::string l) : value(std::move(v)), label(std::move(l)) {}
+};
+template <class T>
+Option(T, const char*) -> Option<T>;
+
+namespace detail {
+
+template <class NodeT, class T>
+Element options(std::function<T()> selected, std::function<void(T)> onSelect,
+                std::vector<Option<T>> list, Modifier m) {
+    std::vector<T> values;
+    std::vector<std::string> labels;
+    for (Option<T>& o : list) {
+        values.push_back(std::move(o.value));
+        labels.push_back(std::move(o.label));
+    }
+    return typedChoice<NodeT, T>(std::move(selected), std::move(onSelect), std::move(values),
+                                 std::move(labels), std::move(m));
+}
+
+template <class NodeT, class T, class Items, class ValueFn, class LabelFn>
+Element fromList(std::function<T()> selected, std::function<void(T)> onSelect, const Items& items,
+                 ValueFn value, LabelFn label, Modifier m) {
+    std::vector<T> values;
+    std::vector<std::string> labels;
+    for (const auto& item : items) {
+        values.push_back(std::invoke(value, item));
+        labels.push_back(std::string(std::invoke(label, item)));
+    }
+    return typedChoice<NodeT, T>(std::move(selected), std::move(onSelect), std::move(values),
+                                 std::move(labels), std::move(m));
+}
+
+inline constexpr auto itself = [](const auto& item) { return item; };
+
+template <class Items, class F>
+using ItemResult = std::invoke_result_t<F&, std::ranges::range_reference_t<const Items>>;
+
+// The forms the typed choices take, written once for the three.
+template <class NodeT, class T, class... Os>
+    requires(sizeof...(Os) > 0 && (std::convertible_to<Os, Option<T>> && ...))
+Element choose(State<T> selected, Modifier m, Os... list) {
+    return options<NodeT, T>(readFrom(selected), writeTo(selected), {Option<T>(std::move(list))...},
+                             std::move(m));
+}
+template <class NodeT, class T, class... Os>
+    requires(sizeof...(Os) > 0 && (std::convertible_to<Os, Option<T>> && ...))
+Element choose(State<T> selected, Os... list) {
+    return choose<NodeT>(std::move(selected), Modifier{}, std::move(list)...);
+}
+template <class NodeT, class T, class... Os>
+    requires(sizeof...(Os) > 0 && (std::convertible_to<Os, Option<T>> && ...))
+Element choose(T selected, std::type_identity_t<std::function<void(T)>> onSelect, Modifier m,
+               Os... list) {
+    return options<NodeT, T>(fixed(std::move(selected)), std::move(onSelect),
+                             {Option<T>(std::move(list))...}, std::move(m));
+}
+template <class NodeT, class T, class... Os>
+    requires(sizeof...(Os) > 0 && (std::convertible_to<Os, Option<T>> && ...))
+Element choose(T selected, std::type_identity_t<std::function<void(T)>> onSelect, Os... list) {
+    return choose<NodeT>(std::move(selected), std::move(onSelect), Modifier{}, std::move(list)...);
+}
+template <class NodeT, class T, std::ranges::input_range Items, class ValueFn, class LabelFn>
+    requires std::convertible_to<ItemResult<Items, ValueFn>, T>
+Element choose(State<T> selected, const Items& items, ValueFn value, LabelFn label,
+               Modifier m = {}) {
+    return fromList<NodeT, T>(readFrom(selected), writeTo(selected), items, std::move(value),
+                              std::move(label), std::move(m));
+}
+template <class NodeT, class T, std::ranges::input_range Items, class LabelFn>
+    requires std::same_as<std::ranges::range_value_t<Items>, T>
+Element choose(State<T> selected, const Items& items, LabelFn label, Modifier m = {}) {
+    return choose<NodeT>(std::move(selected), items, itself, std::move(label), std::move(m));
+}
+template <class NodeT, class T, std::ranges::input_range Items, class ValueFn, class LabelFn>
+    requires std::convertible_to<ItemResult<Items, ValueFn>, T>
+Element choose(T selected, std::type_identity_t<std::function<void(T)>> onSelect,
+               const Items& items, ValueFn value, LabelFn label, Modifier m = {}) {
+    return fromList<NodeT, T>(fixed(std::move(selected)), std::move(onSelect), items,
+                              std::move(value), std::move(label), std::move(m));
+}
+
+template <class NodeT, class... Args>
+concept Choosable = requires(Args&&... args) { choose<NodeT>(std::forward<Args>(args)...); };
+
+} // namespace detail
+
+template <class... Args>
+    requires detail::Choosable<DropdownNode, Args...>
+Element Dropdown(Args&&... args) {
+    return detail::choose<DropdownNode>(std::forward<Args>(args)...);
+}
+template <class... Args>
+    requires detail::Choosable<SegmentedButtonsNode, Args...>
+Element SegmentedButtons(Args&&... args) {
+    return detail::choose<SegmentedButtonsNode>(std::forward<Args>(args)...);
+}
+template <class... Args>
+    requires detail::Choosable<RadioGroupNode, Args...>
+Element RadioGroup(Args&&... args) {
+    return detail::choose<RadioGroupNode>(std::forward<Args>(args)...);
+}
+
 // Classic API.
 inline void Dropdown(ComposeScope& s, State<int> selected, std::vector<std::string> options,
                      const Modifier& m = {}) {

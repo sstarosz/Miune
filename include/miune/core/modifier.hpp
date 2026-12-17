@@ -26,6 +26,17 @@ enum class Backend {
     Vulkan,   // the Vulkan backend (Windows, needs the Vulkan SDK)
 };
 
+// Where a child sits in a Box, on both axes: across (Start, Center, End) and
+// down (Top, Center, Bottom). In a Row only the vertical part counts; in a
+// Column only the horizontal one.
+//
+//   Box(Chart(), Button("Grid", toggle, {}, Modifier{}.align(Alignment::TopEnd)))
+enum class Alignment {
+    TopStart, TopCenter, TopEnd,
+    CenterStart, Center, CenterEnd,
+    BottomStart, BottomCenter, BottomEnd,
+};
+
 // Immutable-ish chain of appearance/behavior options attached to a node,
 // mirroring Compose's Modifier. Built with chained calls:
 //
@@ -53,7 +64,9 @@ struct Modifier {
     std::optional<TooltipSpec>    tooltip_;
     std::optional<Color>          hoverBackground_;
     std::function<void(bool)>     onHover_;
-    std::optional<Align>          align_;
+    std::optional<Align>          align_;     // on the cross axis, both in a Box
+    std::optional<Align>          alignX_;    // across; wins over align_
+    std::optional<Align>          alignY_;    // down; wins over align_
     Cursor cursor_ = Cursor::Default;
     std::vector<std::function<bool(const KeyEvent&)>> onKey_;
     float weight_ = 0.f;             // consumed by Row/Column parents
@@ -175,6 +188,12 @@ struct Modifier {
     //   Modifier{}.onHover([marked, id](bool over) { marked = over ? id : ""; })
     Modifier& onHover(std::function<void(bool)> f) { onHover_ = std::move(f); return *this; }
     Modifier& align(Align a) { align_ = a; return *this; }
+    Modifier& align(Alignment a) {
+        const int i = static_cast<int>(a);
+        alignX_ = static_cast<Align>(i % 3);
+        alignY_ = static_cast<Align>(i / 3);
+        return *this;
+    }
     // In a Row or Column: the children without weight() are measured first, and
     // the weighted ones split the width (Column: height) that is left, in
     // proportion to their weights, whatever the size of their content. Where

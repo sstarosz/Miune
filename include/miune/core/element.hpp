@@ -110,6 +110,45 @@ inline Element Button(std::string_view label, Modifier m = {},
                                                 bg, fg, std::move(font)));
 }
 
+// How a button looks: Primary is filled with the theme's primary color, for the
+// main action; Secondary is outlined on the surface, for the others; Text is
+// only its label, for actions that should not draw the eye.
+enum class ButtonStyle { Primary, Secondary, Text };
+
+struct ButtonOptions {
+    ButtonStyle style = ButtonStyle::Primary;
+    bool selected = false;   // a button that stays on, such as a mode: drawn as Primary
+    bool enabled = true;     // false: dimmed, and clicks do nothing
+};
+
+// A button with its action:
+//
+//   Button("Play", [clock] { clock->resume(); })
+//   Button("Step", [clock] { clock->step(); }, ButtonStyle::Secondary)
+//   Button("Follow ship", [mode] { mode = Mode::follow; },
+//          {.style = ButtonStyle::Secondary, .selected = following})
+//   Button("Save", save, {.enabled = changed})
+inline Element Button(std::string_view label, std::function<void()> onClick,
+                      ButtonOptions options = {}, Modifier m = {}) {
+    const Theme& t = currentTheme();
+    const ButtonStyle look = options.selected ? ButtonStyle::Primary : options.style;
+    const Color bg = look == ButtonStyle::Primary     ? t.primary
+                     : look == ButtonStyle::Secondary ? t.surface
+                                                      : Color{0, 0, 0, 0};
+    const Color fg = look == ButtonStyle::Primary     ? t.onPrimary
+                     : look == ButtonStyle::Secondary ? t.text
+                                                      : t.primary;
+    if (options.enabled && onClick) m.clickable(std::move(onClick));
+    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.label);
+    if (look == ButtonStyle::Secondary) node->line = t.border;
+    node->enabled = options.enabled;
+    return Element(std::move(node));
+}
+inline Element Button(std::string_view label, std::function<void()> onClick, ButtonStyle style,
+                      Modifier m = {}) {
+    return Button(label, std::move(onClick), ButtonOptions{.style = style}, std::move(m));
+}
+
 inline Element Spacer(Modifier m = {}) {
     return Element(std::make_unique<SpacerNode>(std::move(m)));
 }

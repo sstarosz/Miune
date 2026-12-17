@@ -25,7 +25,7 @@ so an idle window costs **zero** GPU work.
       return Column(
           Modifier{}.padding(16),
           Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
-          Button("+1", Modifier{}.clickable([count] { count = count + 1; })));
+          Button("+1", [count] { count = count + 1; }));
   }
   ```
 - **Observable state** — `mutableStateOf(v)` / `rememberState(v)` return a
@@ -43,9 +43,8 @@ so an idle window costs **zero** GPU work.
 - **Conditional content** — `if`/loops inside composables work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
-  `clickable`, `hoverBackground`, `onHover`, `pointerInput`, `onKey`, `shortcut`, `align`,
-  `weight`, `fillMaxWidth`,
-  `fillMaxHeight`, `key`.
+  `clickable`, `hoverBackground`, `onHover`, `pointerInput`, `onKey`, `shortcut`,
+  `align`, `weight`, `fillMaxWidth`, `fillMaxHeight`, `key`.
 - **Hover** — `hoverBackground(color)` shows a background while the pointer is
   over an element or its children; `onHover(fn)` tells the app, with true when
   the pointer comes and false when it goes. No pointer handler is needed:
@@ -55,6 +54,28 @@ so an idle window costs **zero** GPU work.
           .onHover([marked, id](bool over) { marked = over ? id : ""; }),
       Text(name), Text(value))
   ```
+- **Layers** — `Box` stacks its children, later ones on top, and each sits
+  where its `align(Alignment::...)` puts it: `TopStart` ... `BottomEnd`. A small
+  control in the corner of a chart is one more child. The top one gets the
+  clicks on it, and the chart gets the rest:
+  ```cpp
+  Box(Modifier{}.weight(1).fillMaxHeight(),
+      LinePlot(series, Modifier{}.fillMaxWidth().fillMaxHeight()),
+      Button("Grid", Modifier{}.align(Alignment::TopEnd).clickable(toggleGrid)))
+  ```
+  In a `Row` only the vertical part of an `Alignment` counts, and in a `Column`
+  only the horizontal one.
+- **Buttons** — a label and an action, `Button("Play", play)`, in one of three
+  looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined) or
+  `Text` (the label only). `{.selected = on}` keeps a button lit, such as the
+  current mode; `{.enabled = false}` dims it and ignores clicks:
+  ```cpp
+  Row(Button("Play", play),
+      Button("Step", step, ButtonStyle::Secondary),
+      Button("Follow ship", follow, {.style = ButtonStyle::Secondary, .selected = following}),
+      Button("Save", save, {.enabled = changed}))
+  ```
+  `Button(label, Modifier, bg, fg)` with `clickable` still works.
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
@@ -153,9 +174,10 @@ static Element ClickCounter() {   // a section = its own recomposition boundary
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
+            Button("-1", [count] { count = count - 1; }, ButtonStyle::Secondary,
+                   Modifier{}.weight(1)),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
+            Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
         If(count > 3, Text("More than three!")));   // conditional content
 }
 
@@ -461,32 +483,57 @@ live percentage label driven by the same state.
 
 ## Choosing an option
 
-Three widgets pick one of several options. The index of the selected one can
-live in a `State<int>`, which they read and write:
+Three widgets pick one of several options. Each `Option` names the value it
+stands for and its label, so the selection is a value of your own type, kept in
+a `State` that the widget reads and writes:
 
 ```cpp
+enum class Speed { real, ten, hundred };
+enum class Weather { calm, windy, stormy };
+
 static Element Simulation() {
-    auto speed = rememberState(0);
-    auto ship = rememberState(-1);      // none yet
-    auto weather = rememberState(0);
+    auto speed = rememberState(Speed::real);
+    auto weather = rememberState(Weather::calm);
     return Column(
-        SegmentedButtons(speed, {"1x", "10x", "100x"}),
-        Dropdown(ship, {"Tug", "Ferry", "Tanker"}, Modifier{}.width(200)),
-        RadioGroup(weather, {"Calm", "Windy", "Stormy"}));
+        SegmentedButtons(speed,
+                         Option(Speed::real, "1x"),
+                         Option(Speed::ten, "10x"),
+                         Option(Speed::hundred, "100x")),
+        RadioGroup(weather,
+                   Option(Weather::calm, "Calm"),
+                   Option(Weather::windy, "Windy"),
+                   Option(Weather::stormy, "Stormy")));
 }
 ```
 
-When the value lives elsewhere, pass the index and a function to call instead.
-The widget keeps no copy of its own, so it shows a choice only once you pass the
-new index:
+To pick from a list, say how each item reads, and what its value is when that
+is not the item itself, such as an id. The names are not written twice:
 
 ```cpp
-SegmentedButtons(sim.status().speed, {"1x", "10x", "100x"},
-                 [](int i) { sim.send(SetSpeed{i}); });
+auto shipId = rememberState(ships.front().id);
+Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(200));
+
+auto unit = rememberState(std::string("kn"));
+SegmentedButtons(unit, units, [](const std::string& u) { return u; });
 ```
 
-The index must come from something that recomposes the UI when it changes, such
-as a `State` or a `SharedState`.
+A `Modifier` goes after the State for options (`SegmentedButtons(speed,
+Modifier{}.width(300), Option(...), ...)`) and last for a list.
+
+When the value lives elsewhere, pass it and a function to call instead. The
+widget keeps no copy of its own, so it shows a choice only once you pass the
+new value:
+
+```cpp
+SegmentedButtons(sim.status().speed, [](Speed s) { sim.send(SetSpeed{s}); },
+                 Option(Speed::real, "1x"), Option(Speed::ten, "10x"));
+```
+
+The value must come from something that recomposes the UI when it changes, such
+as a `State` or a `SharedState`. A value that is not among the options selects
+none. The widgets also take an index and a list of labels
+(`Dropdown(index, {"Tug", "Ferry"})`), where any number that is not an index,
+such as `-1`, selects none.
 
 - **Which one:** `SegmentedButtons` for a few short options, `RadioGroup` for a few
   longer ones, `Dropdown` for many options or little room.
@@ -495,7 +542,6 @@ as a `State` or a `SharedState`.
   it or `Escape` closes it.
 - **Keyboard:** each widget is one `Tab` stop. The arrows, `Home` and `End` select;
   `Enter` or `Space` opens a dropdown and takes the marked option.
-- **No selection:** any number that is not an index, such as `-1`.
 
 ### Tabs
 
