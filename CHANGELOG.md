@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Comparing runs in a plot:** `PlotSeries::group` names a run once in the legend,
+  and `PlotOptions::bands` fills between two series named by their `PlotSeries::id`.
 - **Hover without a pointer handler:** `Modifier::hoverBackground(color)` for the look and
   `Modifier::onHover(fn)` for an app that needs to know. Both count the pointer over a child
   as over the element.

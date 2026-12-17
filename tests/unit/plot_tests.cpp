@@ -79,6 +79,15 @@ struct RecordingCanvas : Canvas {
         see(pts);
         lines.push_back({pts, c, w});
     }
+    struct Fill {
+        std::vector<Point> pts;
+        Color color;
+    };
+    std::vector<Fill> fills;
+    void fillPolygon(const std::vector<Point>& pts, Color c) override {
+        see(pts);
+        fills.push_back({pts, c});
+    }
     void drawPoints(const std::vector<Point>& pts, Color, float) override {
         see(pts);
         points.insert(points.end(), pts.begin(), pts.end());
@@ -644,6 +653,57 @@ void test_legend_and_colors() {
     std::printf("ok: legend and colors\n");
 }
 
+PlotSeries named(std::string id, double from, double to, double dy, std::string group = {}) {
+    PlotSeries s;
+    for (double x = from; x <= to; x += 1.0) s.points.push_back({x, x + dy});
+    s.label = id;
+    s.id = std::move(id);
+    s.group = std::move(group);
+    return s;
+}
+
+void test_bands() {
+    // Between two series, over the x range they share, in a tint of `to`.
+    std::vector<PlotSeries> series{named("model", 0, 10, 0), named("trial", 4, 20, 5)};
+    series[1].color = Colors::black;
+    RecordingCanvas cv =
+        draw(series, {.bands = {{.from = "model", .to = "trial", .label = "Difference"}}});
+    CHECK(cv.fills.size() == 1);
+    CHECK(cv.fills[0].color == Colors::black.withAlpha(detail::kBandAlpha));
+    CHECK(cv.fills[0].pts.size() == 2 * 7); // x = 4..10, there and back
+    float minX = 1e9f, maxX = -1e9f;
+    for (const Point& p : cv.fills[0].pts) {
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+    }
+    CHECK(near(minX, cv.lines[1].pts.front().x)); // where trial starts
+    CHECK(near(maxX, cv.lines[0].pts.back().x));  // where model ends
+    CHECK(std::ranges::any_of(cv.texts, [](const auto& l) { return l.text == "Difference"; }));
+
+    // An unknown id or a hidden series draws no band, and no legend entry.
+    cv = draw(series, {.bands = {{.from = "model", .to = "nothing", .label = "Difference"}}});
+    CHECK(cv.fills.empty());
+    CHECK(std::ranges::none_of(cv.texts, [](const auto& l) { return l.text == "Difference"; }));
+    series[0].visible = false;
+    cv = draw(series, {.bands = {{.from = "model", .to = "trial"}}});
+    CHECK(cv.fills.empty());
+    std::printf("ok: a band between two series\n");
+}
+
+void test_legend_groups() {
+    std::vector<PlotSeries> series{named("Rudder", 0, 5, 0, "Trial"),
+                                   named("Heading", 0, 5, 1, "Trial"),
+                                   named("Rudder", 0, 5, 2, "Model"),
+                                   named("Heading", 0, 5, 3, "Model")};
+    const RecordingCanvas cv = draw(series, {}, 600);
+    std::vector<std::string> legend;
+    for (const auto& l : cv.texts)
+        if (l.y == cv.texts[0].y) legend.push_back(l.text);
+    CHECK((legend ==
+           std::vector<std::string>{"Trial:", "Rudder", "Heading", "Model:", "Rudder", "Heading"}));
+    std::printf("ok: the legend names each group once\n");
+}
+
 void test_follows_state() {
     State<PlotSeries> data = mutableStateOf(ramp(0, 10));
     RecordingCanvas cv;
@@ -686,6 +746,8 @@ int main() {
     test_short_fixed_range();
     test_dashed_series();
     test_legend_and_colors();
+    test_bands();
+    test_legend_groups();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

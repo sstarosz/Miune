@@ -804,6 +804,16 @@ angle.update([&](PlotSeries& s) {
   reads y against the right axis. Nothing shows outside the ranges on screen.
   With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
   their labels in a strip above the plot, clear of the lines.
+- **Comparing runs:** `group` on a series puts the group's name once in the
+  legend, before its series ("Trial: Rudder Heading  Model: Rudder Heading").
+  A band fills between two series, named by their `id`, in a light tint of the
+  second one's color:
+  ```cpp
+  PlotSeries model{.label = "Heading", .id = "model heading", .group = "Model"};
+  PlotSeries trial{.label = "Heading", .id = "trial heading", .group = "Trial"};
+  LinePlot({trial, model}, m,
+           {.bands = {{.from = "model heading", .to = "trial heading", .label = "Difference"}}});
+  ```
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of
   dashes and gaps in pixels, as in `StrokeStyle`: `ordered.dash = {8, 5};`. The
   legend mark shows the same pattern, fitted to two dashes.
