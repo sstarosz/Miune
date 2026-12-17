@@ -382,6 +382,8 @@ struct ButtonNode : Node {
     Color bg;
     Color fg;
     Color focusColor;
+    Color line{0, 0, 0, 0}; // an outline; none when transparent
+    bool enabled = true;   // a disabled button is dimmed, and takes no clicks
     int radius = 6;
 
     ButtonNode(Modifier m, std::string label_, Color bg_ = Colors::primary,
@@ -402,6 +404,8 @@ struct ButtonNode : Node {
         bg = o.bg;
         fg = o.fg;
         focusColor = o.focusColor;
+        line = o.line;
+        enabled = o.enabled;
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
@@ -418,16 +422,25 @@ struct ButtonNode : Node {
     }
 
     void draw(Canvas& cv) override {
+        const auto dim = [this](Color c) {
+            return enabled ? c : c.withAlpha(static_cast<uint8_t>(c.a * 45 / 100));
+        };
         Color fill = bg;
-        if (pressed) fill = darken(bg, 0.18f);
-        else if (hovered) fill = lighten(bg, 0.07f);
-        cv.fillRoundedRect(bounds, static_cast<float>(radius), fill);
+        if (enabled && bg.a == 0) {   // no fill of its own: a tint of the text
+            if (pressed) fill = fg.withAlpha(40);
+            else if (hovered) fill = fg.withAlpha(20);
+        } else if (enabled) {
+            if (pressed) fill = darken(bg, 0.18f);
+            else if (hovered) fill = lighten(bg, 0.07f);
+        }
+        const float rad = static_cast<float>(radius);
+        if (fill.a) cv.fillRoundedRect(bounds, rad, dim(fill));
+        if (line.a) cv.strokeRoundedRect(bounds, rad, 1.f, dim(line));
         if (focused) {   // Tab traversal focus ring
-            cv.strokeRoundedRect(bounds, static_cast<float>(radius), 2.f,
-                                 focusColor);
+            cv.strokeRoundedRect(bounds, rad, 2.f, focusColor);
         }
         const Size t = cv.measureText(label, font);
-        cv.drawText(label, font, fg,
+        cv.drawText(label, font, dim(fg),
                     bounds.x + (bounds.w - t.w) / 2,
                     bounds.y + (bounds.h - t.h) / 2);
     }

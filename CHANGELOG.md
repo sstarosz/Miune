@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Button with an action and a style:** `Button("Step", step, ButtonStyle::Secondary)`,
+  with `Primary`, `Secondary` and `Text` looks from the theme, `selected` for a
+  button that stays on and `enabled = false` for a dimmed one.
 - **Typed choices:** `Dropdown`, `SegmentedButtons` and `RadioGroup` take
   values of the app's own type, like `Tabs`: `Option(Speed::ten, "10x")`, or a
   list of items with how each reads (`Dropdown(shipId, ships, &Ship::id, &Ship::name)`).
