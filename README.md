@@ -802,6 +802,9 @@ angle.update([&](PlotSeries& s) {
   playback has reached; `{.y = -30, .label = "Limit"}` a horizontal line;
   `{.x = 45, .y = 35, .label = "Peak"}` a point. `axis = PlotAxis::Right`
   reads y against the right axis. Nothing shows outside the ranges on screen.
+  A point can have a shape, to tell kinds of points apart:
+  `.shape = MarkerShape::Cross` (or `Square`, `Diamond`, `Triangle`; `Circle`
+  by default).
   With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
   their labels in a strip above the plot, clear of the lines.
 - **Dashed lines:** `dash` on a series draws it dashed, with the lengths of

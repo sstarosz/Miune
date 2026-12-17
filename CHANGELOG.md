@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Marker shapes:** a point marker takes `.shape = MarkerShape::Cross`, `Square`, `Diamond`
+  or `Triangle`, to tell kinds of points apart. `Circle` stays the default.
 - **Hover without a pointer handler:** `Modifier::hoverBackground(color)` for the look and
   `Modifier::onHover(fn)` for an app that needs to know. Both count the pointer over a child
   as over the element.

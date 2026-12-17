@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -38,12 +39,16 @@ enum class PlotAxis { Left, Right };
 //   {.x = 12}             a vertical line at x = 12, such as an event
 //   {.y = 30}             a horizontal line at y = 30, such as a limit
 //   {.x = 12, .y = 30}    a point at (12, 30), such as a peak
+// A point has a shape, to tell kinds of points apart; lines ignore it.
+enum class MarkerShape { Circle, Cross, Square, Diamond, Triangle };
+
 struct PlotMarker {
     std::optional<double> x;
     std::optional<double> y;
     std::string label;            // none when empty
     std::optional<Color> color;   // default: the theme's text color
     PlotAxis axis = PlotAxis::Left;   // which y axis y is read against
+    MarkerShape shape = MarkerShape::Circle; // of a point
 };
 
 // Where the labels of vertical markers go: Inside the plot at its top edge, or
@@ -281,6 +286,50 @@ inline std::vector<float> legendDash(std::vector<float> dash, int mark) {
     return dash;
 }
 
+// A point marker's shape at p, on a backing in the window color so that it
+// stays visible over the lines. All shapes are about as big as the circle.
+inline void drawMarkerShape(DrawScope& d, MarkerShape shape, Point p, Color color, Color backing) {
+    const auto polygon = [&](std::initializer_list<Point> unit, float size) {
+        std::vector<Point> pts;
+        for (const Point& u : unit) pts.push_back({p.x + u.x * size, p.y + u.y * size});
+        return pts;
+    };
+    switch (shape) {
+    case MarkerShape::Circle:
+        d.drawPoints({p}, backing, 6.f);
+        d.drawPoints({p}, color, 4.f);
+        return;
+    case MarkerShape::Cross: {
+        const auto cross = [&](float half, float width, Color c) {
+            const StrokeStyle style{.width = width, .cap = StrokeCap::Round};
+            d.drawPolyline({{p.x - half, p.y - half}, {p.x + half, p.y + half}}, c, style);
+            d.drawPolyline({{p.x - half, p.y + half}, {p.x + half, p.y - half}}, c, style);
+        };
+        cross(4.5f, 5.f, backing);
+        cross(4.5f, 2.f, color);
+        return;
+    }
+    case MarkerShape::Square: {
+        const std::initializer_list<Point> unit{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        d.fillPolygon(polygon(unit, 5.5f), backing);
+        d.fillPolygon(polygon(unit, 3.6f), color);
+        return;
+    }
+    case MarkerShape::Diamond: {
+        const std::initializer_list<Point> unit{{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+        d.fillPolygon(polygon(unit, 7.5f), backing);
+        d.fillPolygon(polygon(unit, 5.f), color);
+        return;
+    }
+    case MarkerShape::Triangle: { // pointing up, centered on p
+        const std::initializer_list<Point> unit{{0, -1}, {0.866f, 0.5f}, {-0.866f, 0.5f}};
+        d.fillPolygon(polygon(unit, 8.5f), backing);
+        d.fillPolygon(polygon(unit, 5.5f), color);
+        return;
+    }
+    }
+}
+
 // Draws the legend from the top left corner on; returns its height. A hidden
 // series is dimmed; `hovered` (an index into series) gets a veil.
 inline int drawPlotLegend(DrawScope& d, const std::vector<PlotSeries>& series, const Theme& t,
@@ -498,8 +547,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
             continue;
         if (hasX && hasY) {   // a point, its label above and right of it
             const Point p{toX(*m.x), toYIn(yr, *m.y)};
-            d.drawPoints({p}, t.background, 6.f);
-            d.drawPoints({p}, color, 4.f);
+            drawMarkerShape(d, m.shape, p, color, t.background);
             label(m.label, color, static_cast<int>(p.x) + 6,
                   static_cast<int>(p.y) - lineHeight - 2);
         } else if (hasX) {    // a vertical line, its label at the top
