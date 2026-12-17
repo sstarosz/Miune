@@ -185,6 +185,32 @@ std::vector<Scene> Scenes() {
                              Modifier{}.fillMaxWidth().fillMaxHeight(),
                              {.minY2 = -40, .maxY2 = 40});
          }},
+        {"buttons", 520, 150,
+         [] {
+             const auto none = [] {};
+             return Column(
+                 Modifier{}.fillMaxWidth(),
+                 Row(Modifier{},
+                     Button("Play", none),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Step", none, ButtonStyle::Secondary),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Reset", none, ButtonStyle::Text),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Save", none, {.enabled = false}),
+                     Spacer(Modifier{}.width(8)),
+                     Button("Undo", none, {.style = ButtonStyle::Secondary, .enabled = false})),
+                 Spacer(Modifier{}.height(16)),
+                 Row(Modifier{},
+                     Button("Whole route", none,
+                            {.style = ButtonStyle::Secondary, .selected = true}),
+                     Spacer(Modifier{}.width(4)),
+                     Button("Follow ship", none, ButtonStyle::Secondary),
+                     Spacer(Modifier{}.width(16)),
+                     Button("Hovered", none, ButtonStyle::Text)));
+         },
+         // The pointer over the last button.
+         [](OffscreenView& v) { v.composer().handleMouseMove(262, 77); }},
     };
 }
 

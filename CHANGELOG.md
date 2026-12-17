@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Button with an action and a style:** `Button("Step", step, ButtonStyle::Secondary)`,
+  with `Primary`, `Secondary` and `Text` looks from the theme, `selected` for a
+  button that stays on and `enabled = false` for a dimmed one.
 - **Plot markers:** `PlotOptions::markers` draws vertical lines (`.x`),
   horizontal lines (`.y`) and points (both) over the series, each with an
   optional short label and its own color, such as events, the time a playback

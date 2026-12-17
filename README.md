@@ -25,7 +25,7 @@ so an idle window costs **zero** GPU work.
       return Column(
           Modifier{}.padding(16),
           Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
-          Button("+1", Modifier{}.clickable([count] { count = count + 1; })));
+          Button("+1", [count] { count = count + 1; }));
   }
   ```
 - **Observable state** — `mutableStateOf(v)` / `rememberState(v)` return a
@@ -45,6 +45,17 @@ so an idle window costs **zero** GPU work.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `pointerInput`, `onKey`, `shortcut`, `align`, `weight`, `fillMaxWidth`,
   `fillMaxHeight`, `key`.
+- **Buttons** — a label and an action, `Button("Play", play)`, in one of three
+  looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined) or
+  `Text` (the label only). `{.selected = on}` keeps a button lit, such as the
+  current mode; `{.enabled = false}` dims it and ignores clicks:
+  ```cpp
+  Row(Button("Play", play),
+      Button("Step", step, ButtonStyle::Secondary),
+      Button("Follow ship", follow, {.style = ButtonStyle::Secondary, .selected = following}),
+      Button("Save", save, {.enabled = changed}))
+  ```
+  `Button(label, Modifier, bg, fg)` with `clickable` still works.
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
@@ -143,9 +154,10 @@ static Element ClickCounter() {   // a section = its own recomposition boundary
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
-            Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
+            Button("-1", [count] { count = count - 1; }, ButtonStyle::Secondary,
+                   Modifier{}.weight(1)),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
+            Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
         If(count > 3, Text("More than three!")));   // conditional content
 }
 
