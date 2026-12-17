@@ -68,15 +68,24 @@ std::vector<Scene> Scenes() {
          480,
          240,
          [] {
-             auto speed = rememberState(1);
-             auto mode = rememberState(0);
-             auto unit = rememberState(2);
+             enum class Speed { real, ten, hundred };
+             enum class Mode { route, heading };
+             const std::vector<std::string> units = {"m/s", "km/h", "kn"};
+             auto speed = rememberState(Speed::ten);
+             auto mode = rememberState(Mode::route);
+             auto unit = rememberState(std::string("kn"));
              return Column(Modifier{}.fillMaxWidth(),
-                           SegmentedButtons(speed, {"1x", "10x", "100x"}),
+                           SegmentedButtons(speed,
+                                            Option(Speed::real, "1x"),
+                                            Option(Speed::ten, "10x"),
+                                            Option(Speed::hundred, "100x")),
                            Spacer(Modifier{}.height(12)),
-                           RadioGroup(mode, {"Follow the route", "Hold the heading"}),
+                           RadioGroup(mode,
+                                      Option(Mode::route, "Follow the route"),
+                                      Option(Mode::heading, "Hold the heading")),
                            Spacer(Modifier{}.height(12)),
-                           Dropdown(unit, {"m/s", "km/h", "kn"}, Modifier{}.width(160)));
+                           Dropdown(unit, units, [](const std::string& u) { return u; },
+                                    Modifier{}.width(160)));
          }},
         {"line-plot",
          560,

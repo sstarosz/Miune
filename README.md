@@ -463,32 +463,57 @@ live percentage label driven by the same state.
 
 ## Choosing an option
 
-Three widgets pick one of several options. The index of the selected one can
-live in a `State<int>`, which they read and write:
+Three widgets pick one of several options. Each `Option` names the value it
+stands for and its label, so the selection is a value of your own type, kept in
+a `State` that the widget reads and writes:
 
 ```cpp
+enum class Speed { real, ten, hundred };
+enum class Weather { calm, windy, stormy };
+
 static Element Simulation() {
-    auto speed = rememberState(0);
-    auto ship = rememberState(-1);      // none yet
-    auto weather = rememberState(0);
+    auto speed = rememberState(Speed::real);
+    auto weather = rememberState(Weather::calm);
     return Column(
-        SegmentedButtons(speed, {"1x", "10x", "100x"}),
-        Dropdown(ship, {"Tug", "Ferry", "Tanker"}, Modifier{}.width(200)),
-        RadioGroup(weather, {"Calm", "Windy", "Stormy"}));
+        SegmentedButtons(speed,
+                         Option(Speed::real, "1x"),
+                         Option(Speed::ten, "10x"),
+                         Option(Speed::hundred, "100x")),
+        RadioGroup(weather,
+                   Option(Weather::calm, "Calm"),
+                   Option(Weather::windy, "Windy"),
+                   Option(Weather::stormy, "Stormy")));
 }
 ```
 
-When the value lives elsewhere, pass the index and a function to call instead.
-The widget keeps no copy of its own, so it shows a choice only once you pass the
-new index:
+To pick from a list, say how each item reads, and what its value is when that
+is not the item itself, such as an id. The names are not written twice:
 
 ```cpp
-SegmentedButtons(sim.status().speed, {"1x", "10x", "100x"},
-                 [](int i) { sim.send(SetSpeed{i}); });
+auto shipId = rememberState(ships.front().id);
+Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(200));
+
+auto unit = rememberState(std::string("kn"));
+SegmentedButtons(unit, units, [](const std::string& u) { return u; });
 ```
 
-The index must come from something that recomposes the UI when it changes, such
-as a `State` or a `SharedState`.
+A `Modifier` goes after the State for options (`SegmentedButtons(speed,
+Modifier{}.width(300), Option(...), ...)`) and last for a list.
+
+When the value lives elsewhere, pass it and a function to call instead. The
+widget keeps no copy of its own, so it shows a choice only once you pass the
+new value:
+
+```cpp
+SegmentedButtons(sim.status().speed, [](Speed s) { sim.send(SetSpeed{s}); },
+                 Option(Speed::real, "1x"), Option(Speed::ten, "10x"));
+```
+
+The value must come from something that recomposes the UI when it changes, such
+as a `State` or a `SharedState`. A value that is not among the options selects
+none. The widgets also take an index and a list of labels
+(`Dropdown(index, {"Tug", "Ferry"})`), where any number that is not an index,
+such as `-1`, selects none.
 
 - **Which one:** `SegmentedButtons` for a few short options, `RadioGroup` for a few
   longer ones, `Dropdown` for many options or little room.
@@ -497,7 +522,6 @@ as a `State` or a `SharedState`.
   it or `Escape` closes it.
 - **Keyboard:** each widget is one `Tab` stop. The arrows, `Home` and `End` select;
   `Enter` or `Space` opens a dropdown and takes the marked option.
-- **No selection:** any number that is not an index, such as `-1`.
 
 ### Tabs
 

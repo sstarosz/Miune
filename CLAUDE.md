@@ -92,6 +92,9 @@ pictures of it in its description, so the reviewer can see what is being added.
 ## Pull requests
 
 - Note every gap or idea as a GitHub issue first.
+- An issue that proposes an API or UI change shows **before and after**: the code an
+  app writes today, then the code it would write after the change.
+  Where the change is visible, add a picture of each (a mockup for the after).
 - One small, single-purpose PR per issue, on a feature branch from the latest
   `main`, with `Fixes #<issue>` in the description.
 - Update `README.md` and the `[Unreleased]` section of `CHANGELOG.md` with the
