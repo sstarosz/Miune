@@ -49,10 +49,20 @@ inline void forEachNodeInGroup(Group& g, F&& f) {
 // ---------------------------------------------------------------------------
 // Cross-axis alignment helper
 // ---------------------------------------------------------------------------
-inline int crossAlignOffset(const Modifier& child, const Modifier& parent,
-                            int available, int childSize) {
+namespace detail {
+enum class Axis { X, Y };
+}
+
+inline int crossAlignOffset(const Modifier& child,
+                            const Modifier& parent,
+                            int available,
+                            int childSize,
+                            detail::Axis axis) {
+    const auto onAxis = [axis](const Modifier& m) {
+        return (axis == detail::Axis::X ? m.alignX_ : m.alignY_).or_else([&] { return m.align_; });
+    };
     const Modifier::Align a =
-        child.align_.value_or(parent.align_.value_or(Modifier::Align::Start));
+        onAxis(child).or_else([&] { return onAxis(parent); }).value_or(Modifier::Align::Start);
     if (a == Modifier::Align::Center) return (available - childSize) / 2;
     if (a == Modifier::Align::End) return available - childSize;
     return 0;
@@ -171,7 +181,8 @@ struct ColumnNode : Node {
             const int childW = (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
             const int childH = (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
             const int availW = measuredSize.w - mod.padLeft() - mod.padRight();
-            const int childX = x + mod.padLeft() + crossAlignOffset(ch->mod, mod, availW, childW);
+            const int childX =
+                x + mod.padLeft() + crossAlignOffset(ch->mod, mod, availW, childW, detail::Axis::X);
             ch->place(childX, cy);
             if (ch->mod.weight_ > 0.f) ch->bounds.h = childH;
             cy += childH + spacing;
@@ -260,7 +271,8 @@ struct RowNode : Node {
             const int childW = (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
             const int childH = (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
             const int availH = measuredSize.h - mod.padTop() - mod.padBottom();
-            const int childY = y + mod.padTop() + crossAlignOffset(ch->mod, mod, availH, childH);
+            const int childY =
+                y + mod.padTop() + crossAlignOffset(ch->mod, mod, availH, childH, detail::Axis::Y);
             ch->place(cx, childY);
             if (ch->mod.weight_ > 0.f) ch->bounds.w = childW;
             cx += childW + spacing;
@@ -305,10 +317,12 @@ struct BoxNode : Node {
         const int availW = measuredSize.w - mod.padLeft() - mod.padRight();
         const int availH = measuredSize.h - mod.padTop() - mod.padBottom();
         for (Node* ch : flatChildren_) {
-            const int childX = x + mod.padLeft() +
-                               crossAlignOffset(ch->mod, mod, availW, ch->measuredSize.w);
-            const int childY = y + mod.padTop() +
-                               crossAlignOffset(ch->mod, mod, availH, ch->measuredSize.h);
+            const int childX =
+                x + mod.padLeft() +
+                crossAlignOffset(ch->mod, mod, availW, ch->measuredSize.w, detail::Axis::X);
+            const int childY =
+                y + mod.padTop() +
+                crossAlignOffset(ch->mod, mod, availH, ch->measuredSize.h, detail::Axis::Y);
             ch->place(childX, childY);
         }
     }
@@ -1542,7 +1556,8 @@ struct ScrollColumnNode : Node {
                 (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
             const int childH =
                 (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
-            const int childX = x + pl + crossAlignOffset(ch->mod, mod, availW, childW);
+            const int childX =
+                x + pl + crossAlignOffset(ch->mod, mod, availW, childW, detail::Axis::X);
             ch->place(childX, cy);
             cy += childH;
         }
@@ -1769,7 +1784,8 @@ struct LazyColumnNode : Node {
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& ch) {
                 const int itemX =
-                    x + pl + crossAlignOffset(ch.mod, mod, availW, ch.measuredSize.w);
+                    x + pl +
+                    crossAlignOffset(ch.mod, mod, availW, ch.measuredSize.w, detail::Axis::X);
                 ch.place(itemX, y + pt + (first + k) * itemHeight - s);
                 ++k;
             });
@@ -2103,7 +2119,8 @@ struct ScrollRowNode : Node {
                 (i < childSizes_.size()) ? childSizes_[i].w : ch->measuredSize.w;
             const int childH =
                 (i < childSizes_.size()) ? childSizes_[i].h : ch->measuredSize.h;
-            const int childY = y + pt + crossAlignOffset(ch->mod, mod, availH, childH);
+            const int childY =
+                y + pt + crossAlignOffset(ch->mod, mod, availH, childH, detail::Axis::Y);
             ch->place(cx, childY);
             cx += childW;
         }

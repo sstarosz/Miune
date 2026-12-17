@@ -220,6 +220,20 @@ std::vector<Scene> Scenes() {
          },
          // The pointer over the last button.
          [](OffscreenView& v) { v.composer().handleMouseMove(262, 77); }},
+        {"box-overlay", 640, 300,
+         [] {
+             const Theme& t = currentTheme();
+             return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                        Column(Modifier{}.width(140),
+                               Text("Trial 3"),
+                               Text("Zig-zag 10/10", t.caption, t.textSecondary)),
+                        Box(Modifier{}.weight(1).fillMaxHeight(),
+                            LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
+                                     Modifier{}.fillMaxWidth().fillMaxHeight()),
+                            // As high as the legend row, so it covers no data.
+                            Button("Grid", [] {},
+                                   {.style = ButtonStyle::Secondary, .selected = true},
+                                   Modifier{}.align(Alignment::TopEnd).height(22))));
         {"number-field", 420, 170,
          [] {
              const Theme& t = currentTheme();
