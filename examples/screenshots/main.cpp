@@ -234,6 +234,7 @@ std::vector<Scene> Scenes() {
                             Button("Grid", [] {},
                                    {.style = ButtonStyle::Secondary, .selected = true},
                                    Modifier{}.align(Alignment::TopEnd).height(22))));
+         }},
         {"number-field", 420, 170,
          [] {
              const Theme& t = currentTheme();
