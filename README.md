@@ -56,6 +56,13 @@ so an idle window costs **zero** GPU work.
       Button("Save", save, {.enabled = changed}))
   ```
   `Button(label, Modifier, bg, fg)` with `clickable` still works.
+- **NumberField** — a number with its unit and range. Typing writes the value
+  once the text is a number in the range; until then the field is outlined in
+  the danger color, with what is wrong below it. Up and Down step it:
+  ```cpp
+  NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5})
+  NumberField(sim.gain(), [](double g) { sim.send(SetGain{g}); }, {.decimals = 3})
+  ```
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves
