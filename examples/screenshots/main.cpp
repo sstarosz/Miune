@@ -300,6 +300,22 @@ std::vector<Scene> Scenes() {
          },
          // The pointer over the unchecked one.
          [](OffscreenView& v) { v.composer().handleMouseMove(30, 96); }},
+        {"plot-marker-shapes", 560, 280,
+         [] {
+             const Color model = Color::fromHex(0xFFF47230);
+             const Color danger = currentTheme().danger;
+             PlotOptions o{.minY = -30, .maxY = 30};
+             o.markers = {{.x = 7.5, .y = 20, .label = "Peak", .shape = MarkerShape::Circle},
+                          {.x = 22.5, .y = -20, .label = "Overshoot", .color = danger,
+                           .shape = MarkerShape::Cross},
+                          {.x = 15, .y = 0, .label = "Execute", .shape = MarkerShape::Square},
+                          {.x = 30, .y = 0, .label = "Model", .color = model,
+                           .shape = MarkerShape::Diamond},
+                          {.x = 45, .y = 0, .label = "Measured", .color = model,
+                           .shape = MarkerShape::Triangle}};
+             return LinePlot({Wave("Heading change", 20, 30)},
+                             Modifier{}.fillMaxWidth().fillMaxHeight(), o);
+         }},
     };
 }
 
