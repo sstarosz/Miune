@@ -5,6 +5,9 @@
 // about the UI: the window wakes up, and a LinePlot shows the newest seconds
 // once per frame. The button starts a slow job on a thread of its own, which reports
 // back the same way.
+//
+// Tests and the screenshot tool include this file with MIUNE_EXAMPLE_UI_ONLY
+// defined, to get the UI without the window host.
 
 #include <atomic>
 #include <chrono>
@@ -16,7 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include "miune/backend/win32/app.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
@@ -132,6 +134,10 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                   Composable(Controls, paused));
 }
 
+#ifndef MIUNE_EXAMPLE_UI_ONLY
+
+#include "miune/backend/win32/app.hpp"
+
 int main(int argc, char** argv) {
     const bool vulkan = argc > 1 && std::strcmp(argv[1], "--vulkan") == 0;
     const SharedState<Signal> signal;
@@ -145,3 +151,5 @@ int main(int argc, char** argv) {
     worker.join();
     return code;
 }
+
+#endif // MIUNE_EXAMPLE_UI_ONLY

@@ -6,7 +6,7 @@
 //
 // The existing stress tests only exercised the composer through direct state
 // writes (`n = n + 1`) as "interaction". This test instead drives the REAL
-// demo UI (examples/demo/demo_ui.hpp — the exact same code the windowed app
+// demo UI (examples/demo/main.cpp — the exact same code the windowed app
 // runs) through the REAL input path: handleMouseDown/handleMouseUp on the
 // actual node bounds, interleaved with effect ticks + recomposition, exactly
 // like the app's WM_TIMER / WM_PAINT / WM_LBUTTONDOWN cycle.
@@ -26,7 +26,8 @@
 #include <string_view>
 #include <vector>
 
-#include "demo_ui.hpp"
+#define MIUNE_EXAMPLE_UI_ONLY
+#include "main.cpp"
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/composer.hpp"

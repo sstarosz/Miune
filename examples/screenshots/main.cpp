@@ -8,16 +8,38 @@
 // request that adds or changes an element adds or changes its scene, and puts
 // the picture in its description.
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <random>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "miune/backend/win32/offscreen.hpp"
 #include "miune/core/arguments.hpp"
 #include "miune/core/png.hpp"
 #include "miune/miune.hpp"
+
+// The examples, without their window hosts. Each one is a whole program in one
+// file, so each goes into a namespace of its own.
+#define MIUNE_EXAMPLE_UI_ONLY
+namespace demo_example {
+#include "../demo/main.cpp"
+}
+namespace drawing_example {
+#include "../drawing/main.cpp"
+}
+namespace live_example {
+#include "../live/main.cpp"
+}
 
 using namespace miune;
 
@@ -30,6 +52,8 @@ struct Scene {
     std::function<Element()> content;
     // Input before the picture, such as a hover that shows a tooltip.
     std::function<void(OffscreenView&)> act;
+    // False for an example, which is a whole window and brings its own background.
+    bool framed = true;
 };
 
 // Every scene on the window background, with some room around it.
@@ -101,8 +125,30 @@ Element Card(std::string title, std::string line, Color color) {
 
 enum class Page { map, dynamics, log };
 
+// The live example with five seconds of its signal, measured by its own worker.
+Element LiveExample() {
+    using live_example::Signal;
+    const SharedState<Signal> signal;
+    const SharedState<bool> paused(false);
+    std::atomic<bool> stop{false};
+    std::thread worker([&] { live_example::Measure(signal, paused, stop); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(5200));
+    stop = true;
+    worker.join();
+    paused = true;
+    return Composable(live_example::MainScreen, signal, paused);
+}
+
 std::vector<Scene> Scenes() {
     return {
+        {"example-demo", 860, 1140, [] { return Composable(demo_example::MiuneApp); }, {}, false},
+        {"example-drawing",
+         720,
+         600,
+         [] { return Composable(drawing_example::DrawingApp); },
+         {},
+         false},
+        {"example-live", 760, 520, LiveExample, {}, false},
         {"tabs",
          480,
          200,
@@ -403,7 +449,9 @@ std::vector<Scene> Scenes() {
 }
 
 int Save(const Scene& scene, const std::filesystem::path& dir, float scale) {
-    OffscreenView view(elementRoot([&scene] { return Framed(scene.content); }),
+    OffscreenView view(elementRoot([&scene] {
+                           return scene.framed ? Framed(scene.content) : scene.content();
+                       }),
                        scene.width,
                        scene.height,
                        scale);

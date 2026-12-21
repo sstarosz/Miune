@@ -9,6 +9,9 @@
 //
 // The island is a Mesh of some 20000 triangles. It is built once and stays on
 // the GPU, so moving and zooming it costs next to nothing.
+//
+// Tests and the screenshot tool include this file with MIUNE_EXAMPLE_UI_ONLY
+// defined, to get the UI without the window host.
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +19,6 @@
 #include <string>
 #include <vector>
 
-#include "miune/backend/win32/app.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
@@ -200,6 +202,10 @@ static Element DrawingApp() {
     return WithTheme(dark ? Theme::Dark() : Theme::Light(), Composable(Screen, dark));
 }
 
+#ifndef MIUNE_EXAMPLE_UI_ONLY
+
+#include "miune/backend/win32/app.hpp"
+
 int main(int argc, char** argv) {
     // --vulkan runs the Vulkan backend instead of Direct2D.
     Backend backend = Backend::D2D;
@@ -211,3 +217,5 @@ int main(int argc, char** argv) {
         DrawingApp
     ).run();
 }
+
+#endif // MIUNE_EXAMPLE_UI_ONLY

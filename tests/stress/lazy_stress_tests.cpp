@@ -22,7 +22,8 @@
 #include <string>
 #include <vector>
 
-#include "demo_ui.hpp"
+#define MIUNE_EXAMPLE_UI_ONLY
+#include "main.cpp"
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/composer.hpp"

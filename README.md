@@ -176,9 +176,8 @@ Repository layout:
 include/miune/      public headers (miune.hpp umbrella, core/, backend/)
 src/backend/        win32/ (Direct2D host) and vulkan/ (Vulkan canvas)
 tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
-examples/demo/      the interactive demo
-examples/drawing/   custom drawing with DrawArea
-examples/live/      live data from a worker thread
+examples/           demo/, drawing/, live/: one self-contained main.cpp each, with pictures
+                    in examples/README.md
 tools/              Python dev scripts (window probe, shader embedding)
 cmake/              package config, warnings, version header template
 docs/               consuming.md, api-comparison.md
