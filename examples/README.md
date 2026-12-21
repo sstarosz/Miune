@@ -38,9 +38,8 @@ a slow job on another thread, which reports back the same way.
 
 ## Pictures
 
-The pictures are drawn with no window by `miune_screenshots`, which includes the
-examples without their hosts:
+Each example draws its own picture, with no window:
 
 ```bat
-build\examples\Release\miune_screenshots.exe --out docs\images\examples --scale 1 --only example-demo
+build\examples\Release\miune_demo.exe --screenshot docs\images\examples\example-demo.png
 ```

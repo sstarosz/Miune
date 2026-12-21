@@ -8,8 +8,7 @@
 #include <string>
 #include <vector>
 
-#define MIUNE_EXAMPLE_UI_ONLY
-#include "main.cpp"
+#include "demo_ui.hpp"
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/composer.hpp"

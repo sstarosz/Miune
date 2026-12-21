@@ -5,9 +5,6 @@
 // about the UI: the window wakes up, and a LinePlot shows the newest seconds
 // once per frame. The button starts a slow job on a thread of its own, which reports
 // back the same way.
-//
-// Tests and the screenshot tool include this file with MIUNE_EXAMPLE_UI_ONLY
-// defined, to get the UI without the window host.
 
 #include <atomic>
 #include <chrono>
@@ -19,6 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "miune/backend/win32/app.hpp"
+#include "miune/backend/win32/offscreen.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
@@ -134,22 +133,25 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                   Composable(Controls, paused));
 }
 
-#ifndef MIUNE_EXAMPLE_UI_ONLY
-
-#include "miune/backend/win32/app.hpp"
-
 int main(int argc, char** argv) {
     const bool vulkan = argc > 1 && std::strcmp(argv[1], "--vulkan") == 0;
     const SharedState<Signal> signal;
     const SharedState<bool> paused(false);
     std::atomic<bool> stop{false};
     std::thread worker([&] { Measure(signal, paused, stop); });
-    const int code = App(Modifier{}.title("Miune live data").size(760, 520)
+    // --screenshot FILE draws the window into a PNG file after five seconds of
+    // signal, with no window.
+    int code = 0;
+    if (argc > 2 && std::strcmp(argv[1], "--screenshot") == 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5200));
+        paused = true;
+        code = saveScreenshot(elementRoot(MainScreen, signal, paused), 760, 520, argv[2]) ? 0 : 1;
+    } else {
+        code = App(Modifier{}.title("Miune live data").size(760, 520)
                              .backend(vulkan ? Backend::Vulkan : Backend::D2D),
                          elementRoot(MainScreen, signal, paused)).run();
+    }
     stop = true;
     worker.join();
     return code;
 }
-
-#endif // MIUNE_EXAMPLE_UI_ONLY

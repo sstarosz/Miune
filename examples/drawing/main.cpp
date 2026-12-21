@@ -1,4 +1,4 @@
-// Miune — custom drawing with DrawArea.
+// Miune â€” custom drawing with DrawArea.
 //
 // DrawPlot draws an endless grid and curve through a view, an Affine2D that
 // maps the plot to the element: dragging moves it, the wheel zooms at the
@@ -9,9 +9,6 @@
 //
 // The island is a Mesh of some 20000 triangles. It is built once and stays on
 // the GPU, so moving and zooming it costs next to nothing.
-//
-// Tests and the screenshot tool include this file with MIUNE_EXAMPLE_UI_ONLY
-// defined, to get the UI without the window host.
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "miune/backend/win32/app.hpp"
+#include "miune/backend/win32/offscreen.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
@@ -202,20 +201,17 @@ static Element DrawingApp() {
     return WithTheme(dark ? Theme::Dark() : Theme::Light(), Composable(Screen, dark));
 }
 
-#ifndef MIUNE_EXAMPLE_UI_ONLY
-
-#include "miune/backend/win32/app.hpp"
-
 int main(int argc, char** argv) {
     // --vulkan runs the Vulkan backend instead of Direct2D.
     Backend backend = Backend::D2D;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--vulkan") == 0) backend = Backend::Vulkan;
+        // --screenshot FILE draws the first frame into a PNG file, with no window.
+        if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc)
+            return saveScreenshot(elementRoot(DrawingApp), 720, 600, argv[i + 1]) ? 0 : 1;
     }
     return App(
-        Modifier{}.title("Miune — Custom drawing").size(720, 600).backend(backend),
+        Modifier{}.title("Miune â€” Custom drawing").size(720, 600).backend(backend),
         DrawingApp
     ).run();
 }
-
-#endif // MIUNE_EXAMPLE_UI_ONLY

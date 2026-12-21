@@ -19,8 +19,6 @@ function(miune_add_test name source)
   endif()
 endfunction()
 
-set(MIUNE_DEMO_DIR ${PROJECT_SOURCE_DIR}/examples/demo)
-
 # ---- unit: headless, fast ----------------------------------------------------
 foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox side_panel)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
@@ -40,7 +38,7 @@ target_sources(miune_multi_tu_tests PRIVATE unit/multi_tu_other.cpp)
 #   miune_fuzz_tests --iterations 200000 --seed 7 --sections 32
 miune_add_test(fuzz_tests stress/fuzz_tests.cpp)
 foreach(t dark_crash lazy_stress strip_stress)
-  miune_add_test(${t}_tests stress/${t}_tests.cpp INCLUDES ${MIUNE_DEMO_DIR})
+  miune_add_test(${t}_tests stress/${t}_tests.cpp)
 endforeach()
 
 # ---- visual: software rasterizer vs PNG goldens in visual/golden/ ---------------

@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <utility>
 
+#include "miune/core/png.hpp"
+
 namespace miune {
 inline namespace v1 {
 
@@ -44,6 +46,16 @@ Bitmap renderToBitmap(Composer::RootFn root, int width, int height, float scale)
     OffscreenView view(std::move(root), width, height, scale);
     for (const std::string& e : view.errors()) std::fprintf(stderr, "Miune error: %s\n", e.c_str());
     return view.ok() ? view.picture() : Bitmap{};
+}
+
+bool saveScreenshot(Composer::RootFn root, int width, int height, const std::string& path,
+                    float scale) {
+    std::string error;
+    const Bitmap shot = renderToBitmap(std::move(root), width, height, scale);
+    if (shot.empty()) error = "Direct2D is not available";
+    else if (savePng(shot, path, &error)) return true;
+    std::fprintf(stderr, "%s: %s\n", path.c_str(), error.c_str());
+    return false;
 }
 
 } // namespace v1
