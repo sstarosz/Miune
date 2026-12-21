@@ -30,7 +30,7 @@
 // The Element tree is *materialized* into the engine's slot tables by
 // materialize(), which reuses the exact same emit / scopedContent /
 // composable machinery as the classic API — so targeted recomposition,
-// remember(), and dependency tracking behave identically. State reads happen
+// watch(), and dependency tracking behave identically. State reads happen
 // while the tree is built (inside the owning group's run), so dependencies
 // are recorded exactly like before.
 //
@@ -51,6 +51,7 @@
 #include <vector>
 
 #include "miune/core/composer.hpp"
+#include "miune/core/store.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
 
@@ -166,7 +167,7 @@ inline Element Spacer(Modifier m = {}) {
 // on every repaint, after the composable has returned: capture by value.
 // States and currentTheme() read in it belong to the composable that built the
 // element, so a write recomposes that section and draws again. Do not write
-// state or call remember() in onDraw.
+// state or call watch() or store() in onDraw.
 inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
     return Element(std::make_unique<DrawAreaNode>(std::move(m), std::move(onDraw)));
 }
@@ -392,7 +393,7 @@ inline Element ScrollRow(First&& first, Rest&&... rest) {
 // A LAZY scrollable list of fixed-height items: only the visible window
 // (plus a small buffer) is composed, and item nodes are recycled as the list
 // scrolls (each item carries a stable key). The scroll offset is observable
-// state remembered by this call site, so scrolling recomposes just the list
+// state kept by this call site, so scrolling recomposes just the list
 // window. The factory takes the item index and returns an Element sized to
 // itemHeight (e.g. a Box with .height(itemHeight) or content that fits).
 // Build inside a composable (like WithTheme).
@@ -405,7 +406,7 @@ inline void materialize(ComposeScope& s, Element& e);
 }
 template <typename F>
 inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
-    auto& scroll = remember<State<int>>([] { return mutableStateOf(0); });
+    const auto scroll = watch(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -426,7 +427,7 @@ inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory
 template <typename F>
 inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
                        int itemHeight, F&& factory) {
-    auto& scroll = s.remember<State<int>>([] { return mutableStateOf(0); });
+    const auto scroll = watch(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -536,24 +537,6 @@ inline Element Composable(F&& fn, Args&&... args) {
                 args, fn,
                 typename detail::make_index_seq<sizeof...(Args)>::type{});
         }));
-}
-
-// ---------------------------------------------------------------------------
-// remember / rememberState — usable anywhere inside a composable. The current
-// group is looked up from the TLS composition context, so no scope parameter
-// is needed.
-// ---------------------------------------------------------------------------
-template <typename T, typename F>
-inline T& remember(F&& factory) {
-    Composer* c = detail::tlsCurrentComposer;
-    return c->remember<T>(std::forward<F>(factory));
-}
-
-template <typename T>
-inline State<T> rememberState(T v) {
-    return remember<State<T>>([v = std::move(v)]() mutable {
-        return State<T>(std::make_shared<MutableState<T>>(std::move(v)));
-    });
 }
 
 // ---------------------------------------------------------------------------
@@ -695,15 +678,13 @@ inline Element WithTheme(const Theme& t, Children&&... children) {
     detail::appendChildren(kids,
                            detail::asElement(std::forward<Children>(children))...);
 
-    // Stable, observable theme storage for this call site, remembered in the
+    // Stable, observable theme storage for this call site, kept in the
     // enclosing group. Update it when the requested theme changes — the write
     // notifies every group that read themed defaults.
-    auto& slot = remember<State<Theme>>([t] {
-        return State<Theme>(std::make_shared<MutableState<Theme>>(t));
-    });
-    if (slot.get() != t) slot = t;
+    const auto kept = watch(t);
+    if (kept.get() != t) kept = t;
 
-    Element e(std::make_unique<ThemeNode>(State<Theme>(slot)));  // shares storage
+    Element e(std::make_unique<ThemeNode>(kept));  // shares storage
     e.children = std::move(kids);
     return e;
 }

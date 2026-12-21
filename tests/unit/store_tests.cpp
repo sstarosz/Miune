@@ -1,0 +1,202 @@
+// Miune - tests for what a part keeps: watch, watchAcrossThreads, store, storeResultOf.
+
+#include <cstddef>
+#include <cstdio>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <vector>
+
+#include "miune/core/element.hpp"
+#include "miune/core/shared_state.hpp"
+#include "miune/core/store.hpp"
+#include "miune/testing/recording_canvas.hpp"
+
+using namespace miune;
+
+namespace {
+
+struct TestRunner {
+    int passed = 0, failed = 0;
+    void check(bool ok, const char* expression, const char* file, int line) {
+        if (ok) {
+            ++passed;
+        } else {
+            ++failed;
+            std::printf("FAILED: %s (%s:%d)\n", expression, file, line);
+        }
+    }
+};
+
+TestRunner g_runner;
+
+#define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
+
+// Neither copied nor moved, as an object with a thread or a mutex is.
+struct Engine {
+    explicit Engine(int start) : speed(start) { ++made; }
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+    ~Engine() { ++destroyed; }
+
+    std::mutex mutex;
+    int speed;
+    static inline int made = 0;
+    static inline int destroyed = 0;
+};
+
+// Writes down when it is destroyed.
+struct Witness {
+    Witness(std::string& destroyedNames, char ownName) : log(destroyedNames), name(ownName) {}
+    Witness(const Witness&) = delete;
+    Witness& operator=(const Witness&) = delete;
+    ~Witness() { log += name; }
+
+    std::string& log;
+    char name;
+};
+
+static_assert(std::is_same_v<decltype(watch(1)), State<int>>);
+static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), SharedState<int>>);
+static_assert(std::is_same_v<decltype(store<Engine>(1)), Engine&>);
+static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; })), StoredResult<int>>);
+static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; }).value()), const int&>);
+
+void test_watch_redraws() {
+    int runs = 0;
+    test::Scene scene(elementRoot([&] {
+        ++runs;
+        const auto count = watch(0);
+        return Button("+1 to " + std::to_string(count),
+                      Modifier{}.clickable([count] { count = count + 1; }));
+    }));
+    scene.clickText("+1 to 0");
+    scene.frame();
+    CHECK(scene.canvas.findText("+1 to 1") != nullptr);
+    CHECK(runs == 2);
+}
+
+void test_store_keeps_one_object() {
+    Engine::made = 0;
+    Engine::destroyed = 0;
+    int runs = 0;
+    const Engine* first = nullptr;
+    const auto redraw = mutableStateOf(0);
+    const auto shown = mutableStateOf(true);
+    test::Scene scene(elementRoot([&] {
+        return If(shown, [&] {
+            ++runs;
+            auto& engine = store<Engine>(5);
+            if (first == nullptr) {
+                first = &engine;
+            }
+            CHECK(first == &engine);
+            ++engine.speed;   // redraws nothing
+            return Text(std::to_string(engine.speed) + "/" + std::to_string(redraw));
+        });
+    }));
+    scene.frame();
+    scene.frame();
+    CHECK(runs == 1);
+    redraw = 1;
+    scene.frame();
+    CHECK(runs == 2);
+    CHECK(scene.canvas.findText("7/1") != nullptr);
+    CHECK(Engine::made == 1 && Engine::destroyed == 0);
+
+    shown = false;
+    scene.frame();
+    CHECK(Engine::destroyed == 1);
+}
+
+// A type that can be copied may be stored too.
+void test_store_a_vector() {
+    const auto redraw = mutableStateOf(0);
+    std::size_t size = 0;
+    test::Scene scene(elementRoot([&] {
+        auto& seen = store<std::vector<int>>();
+        seen.push_back(redraw);
+        size = seen.size();
+        return Text("seen");
+    }));
+    scene.frame();
+    redraw = 1;
+    scene.frame();
+    CHECK(size == 2);
+}
+
+void test_result_is_made_once() {
+    int calls = 0;
+    const int* first = nullptr;
+    const auto redraw = mutableStateOf(0);
+    test::Scene scene(elementRoot([&] {
+        const auto items = storeResultOf([&] {
+            ++calls;
+            return std::vector<int>{1, 2, 3};
+        });
+        if (first == nullptr) {
+            first = items.value().data();
+        }
+        CHECK(first == items.value().data());
+        return Text(std::to_string(items.value().size()) + "/" + std::to_string(redraw));
+    }));
+    scene.frame();
+    redraw = 1;
+    scene.frame();
+    CHECK(calls == 1);
+    CHECK(scene.canvas.findText("3/1") != nullptr);
+}
+
+// The last one made goes first, so a thread may use an object stored above it.
+void test_destroyed_in_reverse_order() {
+    std::string log;
+    const auto shown = mutableStateOf(true);
+    {
+        test::Scene scene(elementRoot([&] {
+            return If(shown, [&] {
+                store<Witness>(log, 'a');
+                store<Witness>(log, 'b');
+                store<Witness>(log, 'c');
+                return Text("kept");
+            });
+        }));
+        scene.frame();
+        CHECK(log.empty());
+        shown = false;
+        scene.frame();
+        CHECK(log == "cba");
+
+        log.clear();
+        shown = true;
+        scene.frame();
+    }
+    CHECK(log == "cba");   // the window closed
+}
+
+void test_across_threads() {
+    std::optional<SharedState<int>> shared;
+    test::Scene scene(elementRoot([&shared] {
+        const auto percent = watchAcrossThreads(0);
+        shared = percent;
+        return Text(std::to_string(percent) + "%");
+    }));
+    CHECK(scene.canvas.findText("0%") != nullptr);
+    std::thread([percent = *shared] { percent = 100; }).join();
+    scene.frame();
+    CHECK(scene.canvas.findText("100%") != nullptr);
+}
+
+} // namespace
+
+int main() {
+    test_watch_redraws();
+    test_store_keeps_one_object();
+    test_store_a_vector();
+    test_result_is_made_once();
+    test_destroyed_in_reverse_order();
+    test_across_threads();
+    std::printf("Store tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
+    return g_runner.failed == 0 ? 0 : 1;
+}

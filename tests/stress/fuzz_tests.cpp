@@ -13,7 +13,7 @@
 //   - the group registry stays within a bounded envelope (groups are only
 //     created for real structural churn — toggled conditional content — never
 //     per pass)
-//   - remember() slots of always-present sections keep their identity
+//   - kept objects of always-present sections keep their identity
 //     (recomposition reuses groups; it never recreates them)
 //
 // Deterministic by default (seed 12345). Run longer locally:
@@ -95,7 +95,7 @@ void forEachNode(Node& root, F&& f) {
 }
 
 // All "sentinel=" texts in the tree (sorted): identity markers rendered from
-// remember() slots of the always-present card groups.
+// kept objects of the always-present card groups.
 std::vector<std::string> collectSentinels(Node& root) {
     std::vector<std::string> out;
     const std::string prefix = "sentinel=";
@@ -135,7 +135,7 @@ struct Section {
 };
 using SectionPtr = std::shared_ptr<Section>;
 
-// Incremented by every fresh remember() slot; the fuzzer asserts the values
+// Incremented by every fresh kept object; the fuzzer asserts the values
 // rendered by always-present cards never change (no group recreation).
 int g_sentinelCounter = 0;
 
@@ -147,7 +147,7 @@ Element SectionCard(SectionPtr s, int idx) {
             s->progress = (p > 1.f) ? 0.f : p;
         }
     });
-    const int sentinel = remember<int>([] { return ++g_sentinelCounter; });
+    const int sentinel = storeResultOf([] { return ++g_sentinelCounter; }).value();
     return Column(
         Modifier{}.fillMaxWidth().key("card-" + std::to_string(idx))
                   .background(Colors::surface).cornerRadius(8).padding(10)
@@ -444,7 +444,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         if ((iter & 63) == 0 && comp.rootNode()) {
             const std::vector<std::string> now = collectSentinels(*comp.rootNode());
             if (now != sentinelBase) {
-                std::printf("FUZZ FAIL (iter %d): remember() slot identity "
+                std::printf("FUZZ FAIL (iter %d): kept object identity "
                             "changed — groups recreated instead of reused\n",
                             iter);
                 return 1;

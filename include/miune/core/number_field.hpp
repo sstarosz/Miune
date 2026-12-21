@@ -207,8 +207,8 @@ inline Element numberField(std::function<double()> current,
                                              onChange = std::move(onChange),
                                              options = std::move(options),
                                              m = std::move(m)]() -> Element {
-        auto draft = rememberState(std::string());
-        auto error = rememberState(std::string());
+        auto draft = watch(std::string());
+        auto error = watch(std::string());
         const Theme& t = currentTheme();
         Element field(
             std::make_unique<NumberFieldNode>(m, draft, error, current, onChange, options));

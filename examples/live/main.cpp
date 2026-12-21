@@ -86,8 +86,8 @@ static Element View(State<int> lines, State<int> window) {
 }
 
 static Element Controls(SharedState<bool> paused) {
-    auto job = rememberSharedState(std::string("No job yet"));
-    auto running = rememberSharedState(false);
+    auto job = watchAcrossThreads(std::string("No job yet"));
+    auto running = watchAcrossThreads(false);
     return Row(
         Modifier{}.fillMaxWidth(),
         Button(paused ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused = !paused; })),
@@ -112,8 +112,8 @@ static Element Controls(SharedState<bool> paused) {
 }
 
 static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {
-    auto lines = rememberState(0);
-    auto window = rememberState(2);
+    auto lines = watch(0);
+    auto window = watch(2);
     // Keys for the whole window: Space pauses, 1, 2 and 5 pick the window.
     return Column(Modifier{}
                       .fillMaxWidth().fillMaxHeight().padding(24)

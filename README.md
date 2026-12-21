@@ -21,14 +21,14 @@ so an idle window costs **zero** GPU work.
 - **Declarative composition** — UI is a function of state:
   ```cpp
   Element Counter() {
-      auto count = rememberState(0);
+      auto count = watch(0);
       return Column(
           Modifier{}.padding(16),
           Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
           Button("+1", [count] { count = count + 1; }));
   }
   ```
-- **Observable state** — `mutableStateOf(v)` / `rememberState(v)` return a
+- **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
   `State<T>` handle: reads are implicit (`g_passes`), writes are assignment
   (`count = count + 1`), and classic `->get()` / `->set()` still work. Reads
   inside a composable register dependencies; writes invalidate exactly those
@@ -36,7 +36,7 @@ so an idle window costs **zero** GPU work.
 - **Targeted recomposition** — a state write re-runs only the groups that
   read it; parents and siblings are untouched (verified by tests).
 - **Grouped composition** — every section function is its own recomposition
-  boundary; `remember` gives stable per-slot storage.
+  boundary; `store` keeps an object in it.
 - **Reconciliation** — nodes are matched positionally (+ optional
   `Modifier.key(...)`) and reused across recomposition, preserving
   interaction state (hover/pressed).
@@ -137,7 +137,7 @@ so an idle window costs **zero** GPU work.
   sections, keyed lists, effects, mouse input) with a deterministic RNG,
   interleaving state writes, input events, and effect ticks, and asserts
   engine invariants after every pass (no error reports, bounded node/group
-  counts, stable `remember` slots). Runs in `ctest` and under ASan/UBSan in
+  counts, stable `store` objects). Runs in `ctest` and under ASan/UBSan in
   CI; stress it locally with
   `build\tests\Release\miune_fuzz_tests.exe --iterations 200000 --seed 7 --sections 32`.
 - **Visual/golden tests** — `visual_tests` renders scenes with a software
@@ -199,7 +199,7 @@ Everything is built from plain expressions: widgets are functions that return an
 using namespace miune;
 
 static Element ClickCounter() {   // a section = its own recomposition boundary
-    auto count = rememberState(0);
+    auto count = watch(0);
     return Column(
         Text("Clicked " + std::to_string(count) + " times"),
         Spacer(Modifier{}.size(0, 8)),
@@ -244,8 +244,8 @@ Rules of the road:
   section functions (`If(show, ClickCounter)`).
 - Lists are built inline with `For(count, fn)` / `ForEach(range, fn)`; their
   results flatten into the container.
-- `remember`/`rememberState` work without a scope (the current group comes
-  from the TLS composition context).
+- `watch`, `store` and `storeResultOf` keep something for as long as the section
+  is on the screen: see [What a section keeps](#what-a-section-keeps).
 - **Effects** — `LaunchedEffect(key, fn)` (in `include/miune/core/effect.hpp`)
   runs a real C++20 coroutine while the section is composed: `co_await delay(ms)`
   is the timer, `co_await withFrameMillis()` / `withFrameNanos()` the per-frame
@@ -258,7 +258,7 @@ Rules of the road:
   });
   ```
 - **State scoping** — per-section UI state lives in the composable via
-  `rememberState(...)` (e.g. a counter's value). With effects inside the
+  `watch(...)` (e.g. a counter's value). With effects inside the
   composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
   nothing left to share — `main()` is just config + root. If code outside
   the composition must write UI state, declare that state in `main()` and pass
@@ -272,12 +272,35 @@ Rules of the road:
   value (State handles are cheap copies that share the same storage). No
   `mutable` needed: a captured `State` can be written.
 - `elementRoot` reuses the exact `emit`/`scopedContent`/`composable` machinery,
-  so targeted recomposition, `remember`, reconciliation, and dependency
+  so targeted recomposition, `store`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
   an argument form — `cfg.root = elementRoot(MainScreen, passes, groups, ...)`
   — so `main()` needs no lambda wrapper for the root.
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
+
+## What a section keeps
+
+A section function runs again on each change. Four functions keep something from one
+run to the next, and each name says what happens to it:
+
+```cpp
+const auto page = watch(Page::map);              // a change redraws
+const auto view = watchAcrossThreads(View{});    // the same, and any thread may write it
+const auto items = storeResultOf(loadItems);     // called once, only read
+auto& engine = store<Engine>(items.value());     // changes freely, never redraws
+```
+
+- **`store<T>(args...)`** makes one `T` from `args` and returns a reference to it. `T` may
+  be a type that cannot be copied or moved. Write `auto&`: without the `&`, a type
+  that can be copied is copied, and changes to the copy are lost.
+- **`storeResultOf(load)`** takes the function itself. `storeResultOf(load())` does not
+  compile, because it would do the work again on every run.
+- **`watch(value)`** computes `value` on every run and uses it only the first time, so
+  keep it cheap.
+- **Lifetime:** they are destroyed when the section leaves the screen, the last one made
+  first. A stored thread may use an object stored above it.
+- Call them on every run of the section, not inside an `if`: they are found by their order.
 
 ## Theming
 
@@ -288,7 +311,7 @@ the theme wraps the app root; everything below reads it:
 ```cpp
 // App root — establishes the theme for the whole screen (like MaterialTheme).
 static Element MiuneApp() {
-    auto dark = rememberState(false);
+    auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
                      Composable(MainScreen, dark));   // the whole screen
 }
@@ -321,7 +344,7 @@ lays out and draws it on a `RecordingCanvas`, which keeps the drawing calls:
 #include <miune/testing/recording_canvas.hpp>
 
 static Element Counter() {
-    auto count = rememberState(0);
+    auto count = watch(0);
     return Column(Text(std::to_string(count)),
                   Button("+1", Modifier{}.key("add").clickable([count] { count = count + 1; })));
 }
@@ -377,7 +400,7 @@ source of truth — typing writes it, external writes are reflected):
 
 ```cpp
 static Element NameCard() {
-    auto name = rememberState(std::string(""));
+    auto name = watch(std::string(""));
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
@@ -523,8 +546,8 @@ enum class Speed { real, ten, hundred };
 enum class Weather { calm, windy, stormy };
 
 static Element Simulation() {
-    auto speed = rememberState(Speed::real);
-    auto weather = rememberState(Weather::calm);
+    auto speed = watch(Speed::real);
+    auto weather = watch(Weather::calm);
     return Column(
         SegmentedButtons(speed,
                          Option(Speed::real, "1x"),
@@ -541,10 +564,10 @@ To pick from a list, say how each item reads, and what its value is when that
 is not the item itself, such as an id. The names are not written twice:
 
 ```cpp
-auto shipId = rememberState(ships.front().id);
+auto shipId = watch(ships.front().id);
 Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(200));
 
-auto unit = rememberState(std::string("kn"));
+auto unit = watch(std::string("kn"));
 SegmentedButtons(unit, units, [](const std::string& u) { return u; });
 ```
 
@@ -581,7 +604,7 @@ title and the view it shows, so the code reads like the screen:
 
 ```cpp
 enum class Page { map, dynamics };
-auto page = rememberState(Page::map);
+auto page = watch(Page::map);
 
 return Tabs(page,
             Tab(Page::map, "Map", MapView),
@@ -658,7 +681,7 @@ static Element LevelMeter(State<float> level) {
   fractions; `{x * w, 0, 1, d.height()}` takes ints and floats mixed.
 - **State** read in `onDraw` counts as read by the section that built the
   element, so a write repaints it. `currentTheme()` works too. Capture by
-  value, and do not write state or call `remember` in `onDraw`.
+  value, and do not write state or call `watch` or `store` in `onDraw`.
 - **Size:** a `DrawArea` has none of its own; set it with `size`, `height`,
   `fillMaxWidth`, `weight` and so on.
 - A throwing `onDraw` is reported through `onError` and skipped.
@@ -674,7 +697,7 @@ and zooms:
 
 ```cpp
 static Element PanAndZoom() {
-    auto view = rememberState(Affine2D{});
+    auto view = watch(Affine2D{});
     return DrawArea(
         Modifier{}.fillMaxWidth().height(300).pointerInput([view](const PointerEvent& e) {
             if (e.type == PointerEventType::Drag)
@@ -742,12 +765,12 @@ every frame: the GPU keeps its copy.
 
 ```cpp
 static Element Map(State<Affine2D> view) {
-    auto land = remember<Mesh>([] { return Mesh::polygons({coast(), lake(), island()}); });
+    const auto land = storeResultOf([] { return Mesh::polygons({coast(), lake(), island()}); });
     return DrawArea(
         Modifier{}.fillMaxWidth().weight(1),
         [view, land](DrawScope& d) {
             d.pushTransform(view);
-            d.drawMesh(land, currentTheme().success);
+            d.drawMesh(land.value(), currentTheme().success);
             d.popTransform();
         });
 }
@@ -803,7 +826,7 @@ angle.update([&](PlotSeries& s) {
   the visibility it asks for; the app keeps it:
 
   ```cpp
-  auto shown = rememberState(std::vector<bool>{true, true});
+  auto shown = watch(std::vector<bool>{true, true});
   series[1].visible = shown.get()[1];
   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
       auto v = shown.get();
@@ -906,7 +929,7 @@ static Element Marker(State<Point> at, State<float> radius) {
 with a `State`, for example to show a closed hand during a drag:
 
 ```cpp
-auto holding = rememberState(false);
+auto holding = watch(false);
 DrawArea(Modifier{}.fillMaxWidth().height(300)
              .cursor(holding ? Cursor::Grabbing : Cursor::Grab)
              .pointerInput([holding](const PointerEvent& e) {
@@ -968,7 +991,7 @@ int main() {
   handlers, effects and other threads get the newest.
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
   write in between, which `total = total + 1` would.
-- **Background jobs:** `rememberSharedState(v)` makes one inside a composable. A
+- **Background jobs:** `watchAcrossThreads(v)` makes one inside a composable. A
   thread started by a button reports back through its copy, which may outlive
   the window.
 - **Large values** are copied when read and written; share them with a
@@ -1092,8 +1115,8 @@ enclosing frame has returned.
 | Jetpack Compose            | Miune                                         |
 |----------------------------|-------------------------------------------------|
 | `@Composable fun`          | function returning `Element`                    |
-| `mutableStateOf`           | `mutableStateOf`, `rememberState`               |
-| `remember`                 | `remember<T>(factory)`                          |
+| `mutableStateOf`           | `mutableStateOf`, `watch`                       |
+| `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
 | slot table / groups        | `Group` per composable call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |

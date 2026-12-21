@@ -38,7 +38,7 @@ using Texts = std::vector<std::string>;
 
 // The example of the README.
 Element Counter() {
-    auto count = rememberState(0);
+    auto count = watch(0);
     return Column(Text(std::to_string(count)),
                   Button("+1", Modifier{}.key("add").clickable([count] { count = count + 1; })));
 }

@@ -13,7 +13,7 @@ equivalent, with real code from both sides. It assumes Jetpack Compose
 | UI is built from | `@Composable` functions | functions returning an `Element` |
 | Recompose trigger | a `MutableState` read inside a composable | same model: `MutableState` reads register dependencies |
 | Recomposition scope | every `@Composable` function (compiler-managed) | every section function placed by name, or `Composable(fn, args...)` |
-| State storage | `remember` / `rememberSaveable` slots | `remember<T>(factory)` / `rememberState(v)` slots |
+| State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `store<T>(args...)` / `storeResultOf(function)` |
 | Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
 | Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
 | Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `WithTheme(theme, ...)` + `currentTheme()` |
@@ -64,8 +64,8 @@ fun CounterApp() {
 
 ```cpp
 static Element CounterApp() {
-    auto count   = rememberState(0);      // like remember { mutableStateOf(0) }
-    auto enabled = rememberState(true);
+    auto count   = watch(0);      // like remember { mutableStateOf(0) }
+    auto enabled = watch(true);
 
     return Column(
         Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
@@ -96,9 +96,9 @@ static Element CounterApp() {
 | Jetpack Compose | Miune | Notes |
 |-----------------|------------|-------|
 | `mutableStateOf(0)` | `mutableStateOf(0)` | same name; C++ returns a `State<T>` handle (implicit read, assignment write) |
-| `var x by remember { mutableStateOf(0) }` | `auto x = rememberState(0)` | slot survives recomposition |
+| `var x by remember { mutableStateOf(0) }` | `auto x = watch(0)` | slot survives recomposition |
 | `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
-| `remember { HeavyObject() }` | `remember<HeavyObject>(factory)` | stable per-slot storage |
+| `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
 | automatic composable boundary | `Foo` in a child list, or `Composable(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
 | `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |

@@ -2,7 +2,7 @@
 //
 // Verifies that the DSL front-end (no content lambdas, no ComposeScope
 // parameter) produces exactly the same engine behavior as the classic API:
-// targeted recomposition, remember() persistence, reconciliation/node reuse,
+// targeted recomposition, store() persistence, reconciliation/node reuse,
 // conditional content, layout, input, and draw order.
 
 #include <cstdio>
@@ -267,17 +267,17 @@ static void test_dsl_parent_recomposes_first() {
     std::printf("ok: DSL parent recomposes before its sections\n");
 }
 
-// remember() / rememberState() persist across recomposition of a section.
-static void test_dsl_remember() {
+// store() and watch() persist across recomposition of a section.
+static void test_dsl_store() {
     int factoryCalls = 0;
     auto tick = mutableStateOf(0);
     State<int> captured;
 
     auto section = [&]() -> Element {
         tick->get();
-        auto& v = remember<int>([&] { ++factoryCalls; return 5; });
+        auto& v = store<int>(storeResultOf([&] { ++factoryCalls; return 5; }).value());
         v = v + 1;
-        captured = rememberState<int>(100);
+        captured = watch(100);
         return Text(std::to_string(v));
     };
 
@@ -297,7 +297,7 @@ static void test_dsl_remember() {
     tick->set(2);
     comp.update();
     CHECK(factoryCalls == 1);
-    std::printf("ok: DSL remember persists across recomposition\n");
+    std::printf("ok: DSL store persists across recomposition\n");
 }
 
 // Click callbacks work and the emitted node is reused across recomposition
@@ -544,7 +544,7 @@ static void test_dsl_state_sink_export() {
     int runs = 0;
     State<int> sink;
     auto section = [&](State<int>& out) -> Element {
-        auto local = rememberState(0);
+        auto local = watch(0);
         out = local;                    // export: share storage with the sink
         ++runs;
         local->get();                   // read records a dep on this group
@@ -1033,7 +1033,7 @@ int main() {
     test_dsl_targeted_recomposition();
     test_dsl_conditional();
     test_dsl_parent_recomposes_first();
-    test_dsl_remember();
+    test_dsl_store();
     test_dsl_click_and_reuse();
     test_click_survives_mid_press_recomposition();
     test_dsl_row_weight();

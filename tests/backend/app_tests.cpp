@@ -34,7 +34,7 @@ Element EffectSection() {
 }
 
 Element Screen() {
-    auto count = rememberState(0);
+    auto count = watch(0);
     g_shown = count.get();
     return Column(
         Modifier{}.padding(16),
@@ -130,8 +130,8 @@ std::atomic<int> g_clicks{0};   // PointerEvent::clicks of the last Click
 std::atomic<int> g_drawn{-1};   // the drag distance last painted
 
 Element PointerScreen() {
-    auto drag = rememberState(0);
-    auto from = rememberState(0);
+    auto drag = watch(0);
+    auto from = watch(0);
     return DrawArea(
         Modifier{}.fillMaxWidth().fillMaxHeight().pointerInput(
             [drag, from](const PointerEvent& e) mutable {

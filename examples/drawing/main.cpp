@@ -107,12 +107,12 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
 }
 
 static Element Plot(State<float> amplitude) {
-    const Mesh island = remember<Mesh>(Island);
-    auto position = rememberState(0.f);
-    auto view = rememberState(Affine2D{});
-    auto grabbed = rememberState(false);   // the drag moves the arrow, not the view
-    auto holding = rememberState(false);   // the left button is held on the plot
-    auto playing = rememberState(true);
+    const auto island = storeResultOf(Island);
+    auto position = watch(0.f);
+    auto view = watch(Affine2D{});
+    auto grabbed = watch(false);   // the drag moves the arrow, not the view
+    auto holding = watch(false);   // the left button is held on the plot
+    auto playing = watch(true);
     LaunchedEffect(playing, [position, playing]() -> Effect {
         if (!playing) co_return;
         long long last = co_await withFrameMillis();
@@ -171,12 +171,12 @@ static Element Plot(State<float> amplitude) {
                   .cursor(holding ? Cursor::Grabbing : Cursor::Grab)
                   .pointerInput(onPointer),
         [view, island, amplitude, position](DrawScope& d) {
-            DrawPlot(d, view, island, amplitude, position);
+            DrawPlot(d, view, island.value(), amplitude, position);
         });
 }
 
 static Element Screen(State<bool> dark) {
-    auto amplitude = rememberState(0.8f);
+    auto amplitude = watch(0.8f);
     return Column(
         Modifier{}.fillMaxWidth().fillMaxHeight()
                   .background(currentTheme().background).padding(24),
@@ -197,7 +197,7 @@ static Element Screen(State<bool> dark) {
 }
 
 static Element DrawingApp() {
-    auto dark = rememberState(false);
+    auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(), Composable(Screen, dark));
 }
 

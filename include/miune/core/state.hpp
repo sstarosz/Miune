@@ -81,7 +81,7 @@ private:
 
 // ---------------------------------------------------------------------------
 // State<T> — the ergonomic handle to observable state returned by
-// mutableStateOf() / rememberState(). Cheap to copy (copies share the same
+// mutableStateOf() / watch(). Cheap to copy (copies share the same
 // underlying storage), so it is safe to capture in composables and callbacks
 // by value. Reads are implicit, writes are assignment:
 //

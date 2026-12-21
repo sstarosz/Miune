@@ -60,15 +60,15 @@ PlotSeries Wave(std::string label, double amplitude, double period) {
 
 // A plot with a settings panel at its side, for the side panel scenes.
 Element PlotWithSettings(SidePanelMode mode, bool open) {
-    auto settingsOpen = rememberState(open);
+    auto settingsOpen = watch(open);
     return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
                         Modifier{}.weight(1).fillMaxHeight().padding(0, 0, 12, 0)),
                SidePanel(settingsOpen, {.title = "Settings", .width = 240, .mode = mode}, [] {
                    const Theme& t = currentTheme();
-                   auto grid = rememberState(true);
-                   auto smooth = rememberState(false);
-                   auto window = rememberState(60.0);
+                   auto grid = watch(true);
+                   auto smooth = watch(false);
+                   auto window = watch(60.0);
                    auto row = [&t](const char* label, Element value) {
                        return Row(Modifier{}.fillMaxWidth().padding(0, 4),
                                   Text(label, t.body, t.textSecondary,
@@ -107,7 +107,7 @@ std::vector<Scene> Scenes() {
          480,
          200,
          [] {
-             auto page = rememberState(Page::dynamics);
+             auto page = watch(Page::dynamics);
              return Tabs(page,
                          Tab(Page::map, "Map", [] { return Text("The map"); }),
                          Tab(Page::dynamics,
@@ -122,9 +122,9 @@ std::vector<Scene> Scenes() {
              enum class Speed { real, ten, hundred };
              enum class Mode { route, heading };
              const std::vector<std::string> units = {"m/s", "km/h", "kn"};
-             auto speed = rememberState(Speed::ten);
-             auto mode = rememberState(Mode::route);
-             auto unit = rememberState(std::string("kn"));
+             auto speed = watch(Speed::ten);
+             auto mode = watch(Mode::route);
+             auto unit = watch(std::string("kn"));
              return Column(Modifier{}.fillMaxWidth(),
                            SegmentedButtons(speed,
                                             Option(Speed::real, "1x"),
@@ -289,8 +289,8 @@ std::vector<Scene> Scenes() {
         {"number-field", 420, 170,
          [] {
              const Theme& t = currentTheme();
-             auto rate = rememberState(4.0);
-             auto length = rememberState(110.0);
+             auto rate = watch(4.0);
+             auto length = watch(110.0);
              auto row = [&t](const char* label, Element field) {
                  return Row(Modifier{}.fillMaxWidth().padding(0, 4),
                             Text(label, t.body, t.textSecondary, Modifier{}.width(130).padding(0, 5, 0, 0)),
@@ -341,10 +341,10 @@ std::vector<Scene> Scenes() {
         {"checkbox", 360, 190,
          [] {
              const Theme& t = currentTheme();
-             auto trial1 = rememberState(true);
-             auto trial2 = rememberState(true);
-             auto model = rememberState(false);
-             auto smooth = rememberState(false);
+             auto trial1 = watch(true);
+             auto trial2 = watch(true);
+             auto model = watch(false);
+             auto smooth = watch(false);
              return Column(Modifier{}.fillMaxWidth(),
                            Text("Runs to show", t.label, t.text, Modifier{}.padding(0, 0, 0, 6)),
                            Checkbox(trial1, "Trial 1, zig-zag 10/10"),

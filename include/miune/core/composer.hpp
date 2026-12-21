@@ -14,11 +14,10 @@
 #pragma once
 
 #include <algorithm>
-#include <any>
+#include <cstddef>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
-#include <deque>
 #include <exception>
 #include <functional>
 #include <memory>
@@ -59,6 +58,62 @@ inline std::string describeException(std::exception_ptr ep) {
     }
 }
 
+namespace detail {
+
+// The objects one group keeps, each on the heap so that a reference to one stays
+// valid as more are added. They are destroyed in reverse order, because an
+// object may use the ones made before it.
+class KeptObjects {
+public:
+    KeptObjects() = default;
+    KeptObjects(const KeptObjects&) = delete;
+    KeptObjects& operator=(const KeptObjects&) = delete;
+    ~KeptObjects() { shrinkTo(0); }
+
+    // The object at index, made by make() if it is not there yet or has another type.
+    template <typename T, typename F>
+    T& at(std::size_t index, F& make) {
+        if (index < m_objects.size()) {
+            if (auto* kept = dynamic_cast<Kept<T>*>(m_objects[index].get())) {
+                return kept->object;
+            }
+        }
+        auto made = std::make_unique<Kept<T>>(make);
+        T& object = made->object;
+        if (index < m_objects.size()) {
+            m_objects[index] = std::move(made);
+        } else {
+            m_objects.push_back(std::move(made));
+        }
+        return object;
+    }
+
+    void shrinkTo(std::size_t count) {
+        while (m_objects.size() > count) {
+            m_objects.pop_back();
+        }
+    }
+
+private:
+    struct AnyKept {
+        AnyKept() = default;
+        AnyKept(const AnyKept&) = delete;
+        AnyKept& operator=(const AnyKept&) = delete;
+        virtual ~AnyKept() = default;
+    };
+    // Made in place, so T needs neither a copy nor a move.
+    template <typename T>
+    struct Kept final : AnyKept {
+        template <typename F>
+        explicit Kept(F& make) : object(make()) {}
+        T object;
+    };
+
+    std::vector<std::unique_ptr<AnyKept>> m_objects;
+};
+
+} // namespace detail
+
 // The unit of recomposition: one composable call site.
 struct Group {
     int id = -1;
@@ -70,17 +125,12 @@ struct Group {
 
     std::vector<SlotEntry> children;   // committed entries
     std::vector<SlotEntry> fresh;      // entries produced by the current run
-    // remember() slots, indexed by call position. A deque, NOT a vector:
-    // remember<T> returns T& into this storage, and a later remember call can
-    // push_back — a vector reallocates and invalidates every outstanding
-    // reference (use-after-free). Deque push_back never invalidates references
-    // to existing elements, so the returned T& stays valid until the group is
-    // deactivated.
-    std::deque<std::any> remembered;
+    // What the part keeps, in the order of its calls (watch(), store(), ...).
+    detail::KeptObjects kept;
     // States this group read during its last run. Mirrors
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
-    int rememberCursor = 0;
+    int keepCursor = 0;
     std::function<void()> onDeactivate;  // called when the group leaves composition
     // The theme in effect when this group last composed (a State copy, set
     // while inside a ThemeNode's subtree). State copies share storage with the
@@ -104,9 +154,9 @@ struct Group {
         fn = nullptr;
         children.clear();
         fresh.clear();
-        remembered.clear();
+        kept.shrinkTo(0);
         deps.clear();
-        rememberCursor = 0;
+        keepCursor = 0;
         onDeactivate = nullptr;
         hasTheme = false;
         themeState = State<Theme>();
@@ -376,8 +426,10 @@ public:
 
     void runGroupBody(Group& g);
 
+    // The object of this call in the current group, made by make() the first
+    // time. App code calls watch(), store() and storeResultOf() instead.
     template <typename T, typename F>
-    T& remember(F&& factory);
+    T& keep(F&& make);
 
 private:
     friend class ComposeScope;
@@ -629,20 +681,6 @@ public:
         comp_.runGroupBody(*g);
     }
 
-    // Stable per-slot storage that survives recomposition.
-    template <typename T, typename F>
-    T& remember(F&& factory) {
-        return comp_.remember<T>(std::forward<F>(factory));
-    }
-
-    // Convenience: remember a State initialized to v.
-    template <typename T>
-    State<T> rememberState(T v) {
-        return remember<State<T>>([v = std::move(v)]() mutable {
-            return State<T>(std::make_shared<MutableState<T>>(std::move(v)));
-        });
-    }
-
 private:
     friend class Composer;
     explicit ComposeScope(Composer& c) : comp_(c) {}
@@ -776,18 +814,9 @@ inline T& Composer::emitKeyed(std::string key, Modifier m, Args&&... args) {
 }
 
 template <typename T, typename F>
-inline T& Composer::remember(F&& factory) {
-    Group& g = *groupStack_.back();
-    const size_t idx = static_cast<size_t>(g.rememberCursor++);
-    if (idx < g.remembered.size()) {
-        if (g.remembered[idx].type() == typeid(T)) {
-            return std::any_cast<T&>(g.remembered[idx]);
-        }
-        g.remembered[idx] = std::any(factory());
-    } else {
-        g.remembered.push_back(std::any(factory()));
-    }
-    return std::any_cast<T&>(g.remembered[idx]);
+inline T& Composer::keep(F&& make) {
+    Group& group = *groupStack_.back();
+    return group.kept.at<T>(static_cast<std::size_t>(group.keepCursor++), make);
 }
 
 template <typename F>
@@ -821,7 +850,7 @@ inline void Composer::runGroupBody(Group& g) {
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
     g.fresh.clear();
-    g.rememberCursor = 0;
+    g.keepCursor = 0;
 
     // Theme context: a group inside a ThemeNode's subtree records the theme
     // that was active when it composed. If the group later recomposes on its
@@ -857,9 +886,7 @@ inline void Composer::runGroupBody(Group& g) {
     detail::tlsCurrentComposer = prevTls;
     detail::tlsThemeState = prevTheme;
 
-    if (static_cast<size_t>(g.rememberCursor) < g.remembered.size()) {
-        g.remembered.resize(static_cast<size_t>(g.rememberCursor));
-    }
+    g.kept.shrinkTo(static_cast<std::size_t>(g.keepCursor));
     reconcileGroup(g);
     g.dirty = false;
 }
@@ -994,7 +1021,7 @@ inline void Composer::deactivateGroup(Group& g) {
     // active tree, so its nodes would otherwise be retained until the Composer
     // dies — a slow leak for conditional content toggled on/off repeatedly.
     // Drop interaction references first (the nodes below are about to be
-    // destroyed), then free remember() slots and stale dependency records.
+    // destroyed), then what the group keeps and stale dependency records.
     // Leave-composition semantics: re-entering the group rebuilds fresh state,
     // exactly like Compose.
     for (auto& e : g.children) {
@@ -1005,7 +1032,7 @@ inline void Composer::deactivateGroup(Group& g) {
     g.children.clear();
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
-    g.remembered.clear();
+    g.kept.shrinkTo(0);
     // The slot is reusable: lazy-list item groups leave composition as the
     // window shifts; without recycling them the registry grows unboundedly.
     freeGroupSlots_.push_back(static_cast<size_t>(g.id));

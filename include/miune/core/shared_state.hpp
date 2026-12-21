@@ -10,6 +10,7 @@
 #include "miune/core/composer.hpp"
 #include "miune/core/post_queue.hpp"
 #include "miune/core/state.hpp"
+#include "miune/core/store.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -143,11 +144,13 @@ SharedState<T> sharedStateOf(T v) {
     return SharedState<T>(std::move(v));
 }
 
-// One per call site, kept across recompositions like rememberState.
+// watch() for a value that any thread may write: a part keeps it, and what reads
+// it is redrawn when it changes.
 template <typename T>
-SharedState<T> rememberSharedState(T v) {
-    return detail::tlsCurrentComposer->template remember<SharedState<T>>(
-        [&v] { return SharedState<T>(std::move(v)); });
+[[nodiscard]] SharedState<T> watchAcrossThreads(T value) {
+    detail::checkWatched<T>();
+    return detail::tlsCurrentComposer->template keep<SharedState<T>>(
+        [&] { return SharedState<T>(std::move(value)); });
 }
 
 } // namespace v1

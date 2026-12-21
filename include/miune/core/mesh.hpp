@@ -435,7 +435,7 @@ inline int sideOfRing(Point p, const std::vector<Point>& ring) {
 // Triangles to fill, in the app's own coordinates: a coastline, a depth area, a
 // heat map. Making one takes a while for a large shape; drawing it again does
 // not, because the GPU keeps its copy for as long as the app keeps the Mesh.
-// So build it once (with remember, or on another thread), and draw it each
+// So build it once (with storeResultOf, or on another thread), and draw it each
 // frame through a transform. Copies are cheap and share the same triangles.
 class Mesh {
 public:

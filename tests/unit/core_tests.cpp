@@ -14,6 +14,7 @@
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
+#include "miune/core/store.hpp"
 #include "miune/core/widgets.hpp"
 
 using namespace miune;
@@ -198,16 +199,16 @@ static void test_targeted_recomposition() {
                 aRuns, bRuns, rootRuns);
 }
 
-static void test_remember_persistence() {
+static void test_store_persistence() {
     int factoryCalls = 0;
     auto tick = mutableStateOf(0);
     State<int> captured;
 
-    Composer comp([&](ComposeScope& s) {
+    Composer comp([&](ComposeScope&) {
         tick->get();
-        auto& v = s.remember<int>([&] { ++factoryCalls; return 5; });
+        auto& v = store<int>(storeResultOf([&] { ++factoryCalls; return 5; }).value());
         v = v + 1;
-        captured = s.rememberState<int>(100);
+        captured = watch(100);
     });
     comp.setViewport(100, 100);
 
@@ -222,7 +223,7 @@ static void test_remember_persistence() {
     tick->set(2);
     comp.update();
     CHECK(factoryCalls == 1);
-    std::printf("ok: remember persists across recomposition\n");
+    std::printf("ok: store persists across recomposition\n");
 }
 
 static void test_conditional_composition() {
@@ -602,7 +603,7 @@ int main() {
     test_write_through_const_state();
     test_state_not_read_outside_composition();
     test_targeted_recomposition();
-    test_remember_persistence();
+    test_store_persistence();
     test_conditional_composition();
     test_column_layout();
     test_row_weight();

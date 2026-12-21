@@ -261,7 +261,7 @@ inline Element sidePanel(bool open,
                                              o = std::move(o),
                                              content = std::move(content),
                                              m = std::move(m)] {
-        auto shown = rememberState(open ? 1.f : 0.f);
+        auto shown = watch(open ? 1.f : 0.f);
         LaunchedEffect(open, [shown, open]() -> Effect {
             const float target = open ? 1.f : 0.f;
             const float start = shown.get();
