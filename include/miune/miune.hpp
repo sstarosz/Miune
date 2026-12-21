@@ -27,6 +27,7 @@
 #include "miune/core/pointer.hpp"
 #include "miune/core/shared_state.hpp"
 #include "miune/core/state.hpp"
+#include "miune/core/store.hpp"
 #include "miune/core/stroke.hpp"
 #include "miune/core/grid.hpp"
 #include "miune/core/number_field.hpp"

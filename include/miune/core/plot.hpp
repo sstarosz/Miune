@@ -809,7 +809,7 @@ inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> s
 inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOptions options) {
     auto data = std::make_shared<const std::vector<PlotSeries>>(std::move(series));
     return Composable([data, m, options]() -> Element {
-        State<int> hovered = rememberState(-1);
+        State<int> hovered = watch(-1);
         auto legend = std::make_shared<PlotLegend>();
         const auto at = [legend](const PointerEvent& e) -> int {
             for (const PlotLegendEntry& entry : *legend)
@@ -857,7 +857,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 // To let the user switch series on and off, keep their visibility and pass
 // onToggle; a click on a legend entry calls it:
 //
-//   auto shown = rememberState(std::vector<bool>{true, true});
+//   auto shown = watch(std::vector<bool>{true, true});
 //   series[1].visible = shown.get()[1];
 //   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
 //       auto v = shown.get();

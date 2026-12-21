@@ -5,7 +5,7 @@
 // a subtree with the WithTheme(...) composable (element.hpp):
 //
 //   static Element Screen() {
-//       auto dark = rememberState(false);
+//       auto dark = watch(false);
 //       return Column(
 //           Modifier{}.fillMaxWidth().fillMaxHeight(),
 //           Switch(dark, Modifier{}.clickable([dark] { dark = !dark; })),
@@ -94,7 +94,7 @@ inline Theme currentTheme() {
 namespace detail {
 // RAII: make a State<Theme> the active theme for the current scope. The
 // State is captured by value (copies share the same storage), so it stays
-// valid regardless of where the remembered slot lives.
+// valid regardless of where the part keeps it.
 struct ThemeGuard {
     State<Theme>* prev = nullptr;
     explicit ThemeGuard(State<Theme>& s) : prev(tlsThemeState) {

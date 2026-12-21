@@ -234,7 +234,7 @@ inline void LaunchedEffect(K key, F&& block) {
     using V = typename detail::EffectKeyValue<typename std::decay<K>::type>::type;
 
     auto body = [c, key, block = std::forward<F>(block)](ComposeScope&) mutable {
-        auto st = c->remember<std::shared_ptr<detail::EffectState<V>>>(
+        auto st = c->keep<std::shared_ptr<detail::EffectState<V>>>(
             [] { return std::make_shared<detail::EffectState<V>>(); });
 
         const V k = detail::effectKeyValue(key);

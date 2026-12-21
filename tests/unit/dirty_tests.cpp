@@ -96,7 +96,7 @@ bool contains(const Rect& outer, const Rect& inner) {
 // ---- test UI: two independent cards in a Row ----
 
 inline Element CardA() {
-    auto count = rememberState(0);
+    auto count = watch(0);
     return Column(
         Modifier{}.width(160).background(Colors::surface).padding(8),
         Text("A: " + std::to_string(count)),

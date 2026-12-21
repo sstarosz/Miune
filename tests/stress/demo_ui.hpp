@@ -18,9 +18,9 @@ namespace miune { inline namespace v1 {
 // zero-argument function in a child list auto-wraps it into a group.
 // ---------------------------------------------------------------------------
 
-// Counter with per-section local state (rememberState, no scope needed).
+// Counter with per-section local state (watch, no scope needed).
 inline Element CounterCard() {
-    auto count = rememberState(0);
+    auto count = watch(0);
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
@@ -43,7 +43,7 @@ inline Element CounterCard() {
 
 // Bonus toggle with conditional content: `If(cond, then, else)`.
 inline Element BonusCard() {
-    auto enabled = rememberState(true);
+    auto enabled = watch(true);
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
@@ -71,7 +71,7 @@ inline Element BonusCard() {
 // Animated progress bar — driven from inside the composition by a
 // LaunchedEffect coroutine (≈ Compose's LaunchedEffect + delay).
 inline Element ProgressCard() {
-    auto progress = rememberState(0.0f);
+    auto progress = watch(0.0f);
     LaunchedEffect(0, [progress]() -> Effect {
         while (true) {
             co_await delay(50);
@@ -100,8 +100,8 @@ inline Element ProgressCard() {
 
 // Selectable list (built inline with For).
 inline Element ItemList() {
-    auto selected = rememberState(-1);
-    auto flash = rememberState(-1);
+    auto selected = watch(-1);
+    auto flash = watch(-1);
     // Restart when the selection changes: a keyed LaunchedEffect (≈ Compose).
     LaunchedEffect(selected, [selected, flash]() -> Effect {
         flash = (int)selected;
@@ -158,7 +158,7 @@ inline Element ItemList() {
 // Text input — the field is controlled by a State<std::string>; the greeting
 // below reads the same state, so typing recomposes only this card.
 inline Element NameCard() {
-    auto name = rememberState(std::string(""));
+    auto name = watch(std::string(""));
     const std::string n = name;
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
@@ -177,7 +177,7 @@ inline Element NameCard() {
 // Multi-line text — word-wraps, Enter adds lines, arrows move the caret.
 // The char counter below reads the same state, so typing recomposes this card.
 inline Element NotesCard() {
-    auto notes = rememberState(std::string(""));
+    auto notes = watch(std::string(""));
     const std::string n = notes;
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
@@ -195,7 +195,7 @@ inline Element NotesCard() {
 // Slider — click/drag the track, arrows nudge; the % label reads the same
 // state, so dragging recomposes this card.
 inline Element VolumeCard() {
-    auto volume = rememberState(0.5f);
+    auto volume = watch(0.5f);
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
@@ -232,7 +232,7 @@ inline Element VolumeCard() {
 
 // A tiny dot that pulses with the frame clock (≈ Compose withFrameMillis).
 inline Element FramePulse() {
-    auto t = rememberState(0.0f);
+    auto t = watch(0.0f);
     LaunchedEffect(0, [t]() -> Effect {
         while (true) {
             long long ms = co_await withFrameMillis();
@@ -291,7 +291,7 @@ inline Element MainScreen(State<bool> dark) {
 // Compose's MaterialTheme { } wrapping the app content.
 // ---------------------------------------------------------------------------
 inline Element MiuneApp() {
-    auto dark = rememberState(false);
+    auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
                      Composable(MainScreen, dark));
 }

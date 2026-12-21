@@ -519,7 +519,7 @@ struct DropdownNode : ChoiceNode {
 // State<int> holds it, which is read and written like the value of a Slider:
 //
 //   static Element Speed() {
-//       auto speed = rememberState(0);
+//       auto speed = watch(0);
 //       return SegmentedButtons(speed, {"1x", "10x", "100x"});
 //   }
 //
@@ -576,7 +576,7 @@ inline Element RadioGroup(int selected, std::vector<std::string> options,
 // The value can be an enum class, a number, a string, anything comparable.
 //
 //   enum class Page { map, dynamics };
-//   auto page = rememberState(Page::map);
+//   auto page = watch(Page::map);
 //
 //   return Tabs(page,
 //               Tab(Page::map, "Map", MapView),
@@ -737,7 +737,7 @@ Element TabRow(T selected, std::type_identity_t<std::function<void(T)>> onSelect
 // than indexes, like Tabs. Each Option names its value and its label:
 //
 //   enum class Scale { real, ten, fastest };
-//   auto scale = rememberState(Scale::real);
+//   auto scale = watch(Scale::real);
 //
 //   return SegmentedButtons(scale,
 //                           Option(Scale::real, "×1"),
