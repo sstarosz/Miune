@@ -9,6 +9,11 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Self-contained examples:** each example is one `main.cpp`, with its UI and its window
+  host together; `examples/demo/demo_ui.hpp` is gone. `examples/README.md` shows a
+  picture of each, which `--screenshot FILE` draws with no window.
+- **`saveScreenshot`:** `saveScreenshot(root, width, height, path)` draws a composition into a
+  PNG file, with no window.
 - **SidePanel slide:** the panel slides out of its bar and back in, and the scrim fades with
   it. `Node::childClip()` lets a container cut where its children are drawn and clicked.
 - **Band sides:** `PlotBand::above` and `below` tint where `from` is above `to` and where

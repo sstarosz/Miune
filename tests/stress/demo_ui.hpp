@@ -1,8 +1,7 @@
-// Miune demo UI — the app's sections and screen, extracted from main.cpp so
-// the SAME code that runs in the real windowed app can also be driven
-// headlessly by tests (tests/dark_crash_tests.cpp). This header is UI-only:
-// it builds the Element tree (with WithTheme + LaunchedEffect + buttons +
-// switches), with no dependency on the Win32 backend.
+// The UI of the demo, for the stress tests: sections and a screen that build
+// the Element tree (WithTheme + LaunchedEffect + buttons + switches) with no
+// dependency on the Win32 backend, so they run on Linux too. It follows
+// examples/demo/main.cpp.
 #pragma once
 
 #include <functional>

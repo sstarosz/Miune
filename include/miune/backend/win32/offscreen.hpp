@@ -71,5 +71,10 @@ private:
 // drawn. Errors the composition reports go to stderr.
 Bitmap renderToBitmap(Composer::RootFn root, int width, int height, float scale = 1.f);
 
+// renderToBitmap, saved as a PNG file. False when it cannot be drawn or saved;
+// the reason goes to stderr.
+bool saveScreenshot(Composer::RootFn root, int width, int height, const std::string& path,
+                    float scale = 1.f);
+
 } // namespace v1
 } // namespace miune
