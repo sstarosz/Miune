@@ -14,6 +14,8 @@ While the version is 0.x, a minor release may break the API.
   and `storeResultOf(load)` calls a function once and keeps its result, only to read.
   They replace `remember`, `rememberState` and `rememberSharedState`, which are gone. A
   stored object needs neither a copy nor a move, and the last one made is destroyed first.
+- **Words for a state:** `value()` looks at a `State` or `SharedState` without a copy,
+  `update(fn)` changes it in place, and `copy()` makes a copy; `set(v)` writes, as before.
 - **Self-contained examples:** each example is one `main.cpp`, with its UI and its window
   host together; `examples/demo/demo_ui.hpp` is gone. `examples/README.md` shows a
   picture of each, which `--screenshot FILE` draws with no window.
