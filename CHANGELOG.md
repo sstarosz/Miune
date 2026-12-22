@@ -7,6 +7,12 @@ While the version is 0.x, a minor release may break the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
+  before what it stores itself. When the window closes, everything is destroyed before
+  `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+
 ### Added
 
 - **What a section keeps:** `watch(value)` redraws on a change, `watchAcrossThreads(value)`
