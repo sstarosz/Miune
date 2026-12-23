@@ -91,9 +91,6 @@ int main() {
     VulkanCanvas canvas;
     CHECK(!canvas.initOffscreen(0, kHeight));
     CHECK(!canvas.init(nullptr));
-#ifndef _WIN32
-    CHECK(!canvas.init(&canvas)); // no window support; the next start is a new one
-#endif
     CHECK(!canvas.ok());
     if (!canvas.initOffscreen(kWidth, kHeight)) {
         std::printf("vulkan offscreen tests: SKIPPED (no Vulkan device/driver)\n");

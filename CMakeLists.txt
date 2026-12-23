@@ -23,7 +23,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 # library targets.
 option(MIUNE_BUILD_TESTS    "Build Miune's tests"    ${PROJECT_IS_TOP_LEVEL})
 option(MIUNE_BUILD_EXAMPLES "Build Miune's examples" ${PROJECT_IS_TOP_LEVEL})
-option(MIUNE_VULKAN         "Build the Vulkan canvas backend (needs the Vulkan SDK; offscreen only on Linux, where text needs fontconfig, FreeType and HarfBuzz)" ON)
+option(MIUNE_VULKAN         "Build the Vulkan canvas backend (needs the Vulkan SDK; on Linux text also needs fontconfig, FreeType and HarfBuzz, and a window the Wayland libraries, libdecor and xkbcommon)" ON)
 option(MIUNE_INSTALL        "Generate install/export rules" ${PROJECT_IS_TOP_LEVEL})
 
 include(MiuneWarnings)   # miune_warnings: build-only, never exported
@@ -44,7 +44,7 @@ target_compile_features(miune_core INTERFACE cxx_std_23)
 
 set(MIUNE_EXPORTED_TARGETS miune_core)
 
-# ---- Miune::vulkan (optional; on Linux it draws offscreen only) ----
+# ---- Miune::vulkan (optional) ----------------------------------------------------
 set(MIUNE_HAS_VULKAN OFF)
 if(MIUNE_VULKAN)
   find_package(Vulkan)
@@ -68,8 +68,10 @@ if(MIUNE_VULKAN)
       find_package(PkgConfig REQUIRED)
       pkg_check_modules(MIUNE_TEXT REQUIRED IMPORTED_TARGET fontconfig freetype2 harfbuzz)
       target_sources(miune_vulkan PRIVATE
-        src/backend/vulkan/no_surface.cpp
+        src/backend/vulkan/wayland_surface.cpp
         src/backend/vulkan/freetype_text.cpp)
+      set_source_files_properties(src/backend/vulkan/wayland_surface.cpp PROPERTIES
+        COMPILE_DEFINITIONS VK_USE_PLATFORM_WAYLAND_KHR)
       target_link_libraries(miune_vulkan PRIVATE PkgConfig::MIUNE_TEXT)
     endif()
     if(MSVC)
@@ -109,15 +111,20 @@ if(WIN32)
 endif()
 
 # ---- Miune::app (what an app links, under one name on every platform) --------------
-# Windows: Miune::win32. Linux: drawing into pictures (OffscreenView), no window yet.
+# Windows: Miune::win32. Linux: a Wayland window, drawn with Vulkan.
 if(WIN32)
   add_library(miune_app INTERFACE)
   target_link_libraries(miune_app INTERFACE Miune::win32)
 elseif(MIUNE_HAS_VULKAN)
-  add_library(miune_app STATIC src/backend/offscreen.cpp)
+  pkg_check_modules(MIUNE_WINDOW REQUIRED IMPORTED_TARGET
+    wayland-client wayland-cursor libdecor-0 xkbcommon)
+  add_library(miune_app STATIC
+    src/backend/offscreen.cpp
+    src/backend/wayland/app.cpp
+    src/backend/wayland/keyboard.cpp)
   target_link_libraries(miune_app
     PUBLIC Miune::core
-    PRIVATE Miune::vulkan $<BUILD_INTERFACE:miune_warnings>)
+    PRIVATE Miune::vulkan PkgConfig::MIUNE_WINDOW $<BUILD_INTERFACE:miune_warnings>)
 endif()
 if(TARGET miune_app)
   add_library(Miune::app ALIAS miune_app)

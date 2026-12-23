@@ -372,6 +372,7 @@ struct VulkanCanvas::Impl {
     bool init();   // `window` or `extent`, and `dpiScale`, are set
     bool createInstance();
     bool pickDevice();
+    VkPresentModeKHR presentMode() const;
     bool createSurfaceSwapchain();
     bool createComposeTarget();
     bool createRenderPasses();
@@ -626,13 +627,8 @@ bool VulkanCanvas::Impl::createInstance() {
 
     std::vector<const char*> extensions{VK_EXT_DEBUG_UTILS_EXTENSION_NAME};
     if (window) {
-        const char* surfaceExtension = detail::windowSurfaceExtension();
-        if (!surfaceExtension) {
-            std::fprintf(stderr, "[vulkan] no window support on this platform\n");
-            return false;
-        }
         extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-        extensions.push_back(surfaceExtension);
+        extensions.push_back(detail::windowSurfaceExtension());
     }
 
     // Enable the validation layer when it is installed (the layer names are not
@@ -681,7 +677,8 @@ bool VulkanCanvas::Impl::pickDevice() {
     std::vector<VkPhysicalDevice> devices(count);
     vkEnumeratePhysicalDevices(instance, &count, devices.data());
 
-    // Prefer a discrete GPU, fall back to the first device.
+    // Prefer a discrete GPU, fall back to the first device. On Linux the first
+    // is the one the desktop itself is drawn with.
     gpu = devices[0];
     for (VkPhysicalDevice d : devices) {
         VkPhysicalDeviceProperties props{};
@@ -693,7 +690,8 @@ bool VulkanCanvas::Impl::pickDevice() {
                          VK_VERSION_MINOR(props.apiVersion),
                          VK_VERSION_PATCH(props.apiVersion));
         }
-        if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+        if (!detail::kFirstDeviceIsDesktops &&
+            props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
             gpu = d;
             break;
         }
@@ -750,6 +748,18 @@ bool VulkanCanvas::Impl::pickDevice() {
 // Swapchain + composition target
 // ---------------------------------------------------------------------------
 
+// FIFO, which every device has, may wait for the screen. On Wayland it would
+// wait for as long as the window is hidden, so the window does the pacing there.
+VkPresentModeKHR VulkanCanvas::Impl::presentMode() const {
+    std::uint32_t count = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &count, nullptr);
+    std::vector<VkPresentModeKHR> modes(count);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &count, modes.data());
+    const bool mailbox = std::ranges::find(modes, VK_PRESENT_MODE_MAILBOX_KHR) != modes.end();
+    return detail::kWindowPacesFrames && mailbox ? VK_PRESENT_MODE_MAILBOX_KHR
+                                                 : VK_PRESENT_MODE_FIFO_KHR;
+}
+
 bool VulkanCanvas::Impl::createSurfaceSwapchain() {
     VK_CHECK(detail::createWindowSurface(instance, window, surface), "window surface");
 
@@ -777,7 +787,9 @@ bool VulkanCanvas::Impl::createSurfaceSwapchain() {
     VkSurfaceCapabilitiesKHR caps{};
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps);
     extent = caps.currentExtent;
-    if (extent.width == 0 || extent.height == 0) extent = detail::windowPixelSize(window);
+    // (All ones: the swapchain decides the window's size, as on Wayland.)
+    if (extent.width == 0 || extent.height == 0 || extent.width == UINT32_MAX)
+        extent = detail::windowPixelSize(window);
 
     VkSwapchainCreateInfoKHR si{};
     si.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -794,7 +806,7 @@ bool VulkanCanvas::Impl::createSurfaceSwapchain() {
     si.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     si.preTransform = caps.currentTransform;
     si.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-    si.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+    si.presentMode = presentMode();
     si.clipped = VK_TRUE;
     si.oldSwapchain = VK_NULL_HANDLE;
     VK_CHECK(vkCreateSwapchainKHR(device, &si, nullptr, &swapchain),

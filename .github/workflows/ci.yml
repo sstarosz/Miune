@@ -33,7 +33,7 @@ jobs:
       - name: Install package
         run: cmake --install build --config Release --prefix install
 
-      - name: Consumer smoke test (find_package + Miune::win32)
+      - name: Consumer smoke test (find_package + Miune::app)
         run: |
           cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH=${{ github.workspace }}/install
           cmake --build build-consumer --config Release
@@ -105,10 +105,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Vulkan headers, a software driver, and the text libraries
+      - name: Vulkan, a software driver, and the text and window libraries
         run: >
           sudo apt-get update && sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers
           libfontconfig-dev libfreetype-dev libharfbuzz-dev fonts-noto-core
+          libwayland-dev wayland-protocols libdecor-0-dev libxkbcommon-dev xkb-data
 
       - name: Configure
         run: cmake --preset linux
@@ -125,7 +126,7 @@ jobs:
       - name: Install package
         run: cmake --install build-linux --prefix install
 
-      - name: Consumer smoke test (find_package + Miune::core)
+      - name: Consumer smoke test (find_package + Miune::app)
         run: |
           cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH=$PWD/install
           cmake --build build-consumer --parallel

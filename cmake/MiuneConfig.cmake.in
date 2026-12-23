@@ -6,10 +6,10 @@
 #   Miune::core    header-only, backend-agnostic core (all platforms).
 #                  #include <miune/miune.hpp>  (or individual <miune/core/...>)
 #   Miune::app     what an app links, on every platform: Miune::win32 on Windows,
-#                  OffscreenView without a window on Linux.
-#                  #include <miune/backend/offscreen.hpp>
+#                  a Wayland window on Linux.
+#                  #include <miune/app.hpp> or <miune/backend/offscreen.hpp>
 #   Miune::win32   Win32 host (App, D2DCanvas; Direct2D + DirectWrite).
-#                  Windows only: #include <miune/app.hpp> for App
+#                  Windows only.
 #   Miune::vulkan  Vulkan canvas backend, when the package was built with it.
 #
 # Usage:
@@ -26,9 +26,11 @@ if(MIUNE_HAS_VULKAN)
   # Miune::vulkan (and Miune::win32, which links it) need Vulkan::Vulkan.
   find_dependency(Vulkan)
   if(NOT WIN32)
-    # Its text libraries; the same check as in Miune's own CMakeLists.txt.
+    # Its text and window libraries; the same checks as in Miune's own CMakeLists.txt.
     find_dependency(PkgConfig)
     pkg_check_modules(MIUNE_TEXT REQUIRED IMPORTED_TARGET fontconfig freetype2 harfbuzz)
+    pkg_check_modules(MIUNE_WINDOW REQUIRED IMPORTED_TARGET
+      wayland-client wayland-cursor libdecor-0 xkbcommon)
   endif()
 endif()
 

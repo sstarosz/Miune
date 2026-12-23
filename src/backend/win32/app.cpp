@@ -26,6 +26,7 @@
 #endif
 #include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/core/utf8.hpp"
+#include "../paint_frame.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -505,36 +506,12 @@ void App::Window::onPaint() {
     composer_.runEffects(static_cast<long long>(GetTickCount64()));
     const bool canvasOk = canvas_->ok();
     if (composer_.update() || canvasRecreated) {
-        canvas_->beginFrame();
-        Rect dirty;
         // MIUNE_FULL_PAINT=1 forces a full redraw every frame (debugging the
         // dirty-region path).
         const bool fullPaint =
-            GetEnvironmentVariableA("MIUNE_FULL_PAINT", nullptr, 0) > 0;
-        if (!fullPaint && !canvasRecreated && composer_.takeDirtyRegion(dirty)) {
-            // Dirty-region invalidation: clip the redraw to the damaged area
-            // and keep the rest of the render target's previous content
-            // (only the changed widgets are re-rendered).
-            // Grown to whole pixels: a widget that ends within one has drawn on
-            // all of it.
-            const float scale = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.f;
-            const float x = std::floor(static_cast<float>(dirty.x) * scale);
-            const float y = std::floor(static_cast<float>(dirty.y) * scale);
-            const RectF damage{
-                x / scale, y / scale,
-                (std::ceil(static_cast<float>(dirty.right()) * scale) - x) / scale,
-                (std::ceil(static_cast<float>(dirty.bottom()) * scale) - y) / scale};
-            canvas_->pushClip(damage);
-            canvas_->fillRect(damage, Colors::background);
-            composer_.draw(*canvas_);
-            canvas_->popClip();
-        } else {
-            // Full repaint (unknown damage, resize, or a fresh canvas).
-            canvas_->fillRect(Rect{0, 0, viewportW_, viewportH_},
-                             Colors::background);
-            composer_.draw(*canvas_);
-        }
-        canvas_->endFrame();
+            canvasRecreated || GetEnvironmentVariableA("MIUNE_FULL_PAINT", nullptr, 0) > 0;
+        detail::paintFrame(composer_, *canvas_, {viewportW_, viewportH_},
+                           static_cast<float>(GetDpiForWindow(hwnd_)) / 96.f, fullPaint);
         // The device was lost during this frame: paint again on a new one.
         if (canvasOk && !canvas_->ok()) InvalidateRect(hwnd_, nullptr, FALSE);
     }
