@@ -1,4 +1,4 @@
-// Miune â€” reading the command line into a plain struct. Each field is an
+// Miune — reading the command line into a plain struct. Each field is an
 // option, named after the field (listScenarios is --list-scenarios), with its
 // initial value as the default. The standard library only.
 //
