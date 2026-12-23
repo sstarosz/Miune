@@ -49,6 +49,12 @@ miune_add_test(visual_tests visual/visual_tests.cpp
   WORKDIR ${PROJECT_SOURCE_DIR})
 
 # ---- backend: Vulkan render + readback vs the software reference ---------------
+if(TARGET miune_vulkan)
+  # Draws into a picture in memory: no window.
+  miune_add_test(vulkan_offscreen_tests backend/vulkan_offscreen_tests.cpp
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/visual
+    LIBS Miune::vulkan)
+endif()
 if(WIN32 AND TARGET miune_vulkan)
   miune_add_test(vulkan_tests backend/vulkan_tests.cpp
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/visual

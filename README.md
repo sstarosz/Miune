@@ -153,7 +153,7 @@ so an idle window costs **zero** GPU work.
 
 Requirements: Visual Studio 2022 or newer (MSVC toolchain), Ninja, CMake 3.25+,
 vcpkg with the `VCPKG_ROOT` environment variable set, and the Vulkan SDK for
-the Vulkan backend (optional, Windows only; it is skipped with a warning when
+the Vulkan backend (optional; it is skipped with a warning when
 the SDK is missing).
 
 The presets use the *Ninja Multi-Config* generator, which needs the MSVC
@@ -168,7 +168,8 @@ build\examples\Release\miune_demo.exe          rem the demo (add --vulkan for th
 ```
 
 Other presets: `debug` (build/test), `asan` (MSVC AddressSanitizer), and
-`linux` (core + tests only, no window backend yet).
+`linux` (core, tests and the Vulkan canvas, which draws only offscreen there and without
+text; no window backend yet).
 
 Repository layout:
 

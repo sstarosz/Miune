@@ -1,10 +1,13 @@
 // Miune — Vulkan canvas backend.
 //
 // A GPU canvas behind the same Canvas interface the Direct2D backend
-// implements. Windows only for now: the surface is Win32 and text needs
-// DirectWrite. Draws are batched into a single vertex stream and rasterized by two small shaders (rounded-rect SDF + textured
-// quads); text is shaped and rasterized by DirectWrite (the same engine as
-// the Direct2D backend) into a glyph-atlas texture array.
+// implements. Draws are batched into a single vertex stream and rasterized by
+// two small shaders (rounded-rect SDF + textured quads); text goes through a
+// glyph-atlas texture array.
+//
+// On Windows it draws into a window or offscreen, and DirectWrite (the same
+// engine as the Direct2D backend) shapes and rasterizes the text. On Linux it
+// draws offscreen only, and draws no text.
 //
 // The renderer keeps its OWN persistent composition image: frames render
 // into it with LOAD (so dirty-region repaints preserve the previous frame)
@@ -16,14 +19,7 @@
 // only see the Canvas surface.
 #pragma once
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-
+#include <cstdint>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -42,17 +38,21 @@ public:
     VulkanCanvas(const VulkanCanvas&) = delete;
     VulkanCanvas& operator=(const VulkanCanvas&) = delete;
 
-    // Create instance/device/swapchain for the given window.
-    bool init(HWND hwnd);
-    void resize(HWND hwnd);
-    bool ok() const;
-    // Canvas-interface forms (the opaque native handle).
-    bool init(void* hwnd) override { return init(static_cast<HWND>(hwnd)); }
-    void resize(void* hwnd) override { resize(static_cast<HWND>(hwnd)); }
+    // Creates instance/device/swapchain for the given window (an HWND). False
+    // when that fails, such as on a platform without window support.
+    bool init(void* window) override;
+    void resize(void* window) override;
+    // Draws into a picture in memory instead of a window: `width` x `height`
+    // DIPs, at `scale` pixels a DIP.
+    bool initOffscreen(int width, int height, float scale = 1.f);
+    // The picture drawn offscreen, as of the last endFrame(); empty for a
+    // window canvas.
+    Bitmap pixels() const;
+    bool ok() const override;
 
-    // Read back the composition target (RGBA, physical pixels) — used by the
-    // backend's pixel-verification tests, not by applications.
-    bool readPixels(std::vector<std::uint8_t>& out, int& w, int& h);
+    // Read back the composition target (B8G8R8A8, physical pixels) — used by
+    // the backend's pixel-verification tests, not by applications.
+    bool readPixels(std::vector<std::uint8_t>& out, int& w, int& h) const;
 
     // ---- Canvas ----
     void beginFrame() override;
