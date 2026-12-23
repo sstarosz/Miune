@@ -76,22 +76,13 @@ endif()
 if(TARGET miune_app AND NOT WIN32)
   # The Wayland window, on a compositor inside of the test: nothing shows on
   # the desktop.
-  enable_language(C)   # the protocol's generated code
   pkg_check_modules(MIUNE_TEST_COMPOSITOR REQUIRED IMPORTED_TARGET wayland-server xkbcommon)
-  pkg_get_variable(MIUNE_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
-  pkg_get_variable(MIUNE_WAYLAND_SCANNER wayland-scanner wayland_scanner)
-  set(shell ${MIUNE_WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml)
-  add_custom_command(
-    OUTPUT xdg-shell-server-protocol.h xdg-shell-protocol.c
-    COMMAND ${MIUNE_WAYLAND_SCANNER} server-header ${shell} xdg-shell-server-protocol.h
-    COMMAND ${MIUNE_WAYLAND_SCANNER} private-code ${shell} xdg-shell-protocol.c
-    DEPENDS ${shell} VERBATIM)
   miune_add_test(wayland_app_tests backend/wayland_app_tests.cpp
-    INCLUDES ${CMAKE_CURRENT_BINARY_DIR}
     LIBS Miune::app PkgConfig::MIUNE_TEST_COMPOSITOR Threads::Threads)
-  target_sources(miune_wayland_app_tests PRIVATE
-    ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
-    ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-server-protocol.h)
+  miune_wayland_protocol(miune_wayland_app_tests server-header
+    stable/xdg-shell/xdg-shell.xml
+    stable/viewporter/viewporter.xml
+    staging/fractional-scale/fractional-scale-v1.xml)
 endif()
 if(TARGET miune_app)
   # Draws into a picture in memory: no window.

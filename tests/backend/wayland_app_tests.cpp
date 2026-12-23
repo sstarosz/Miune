@@ -109,6 +109,43 @@ void windowTests(Compositor& compositor) {
     }
 }
 
+void scaleTests(Compositor& compositor) {
+    std::atomic<int> pressedAt{-1};
+    // A green band from 100 to 200 DIPs: its edges are sharp only when it is drawn
+    // in the screen's own pixels.
+    App app(Modifier{}.size(320, 260), [&pressedAt]() -> Element {
+        return DrawArea(Modifier{}.fillMaxWidth().fillMaxHeight().background(kRed).pointerInput(
+                            [&pressedAt](const PointerEvent& event) {
+                                if (event.type == PointerEventType::Press)
+                                    pressedAt = static_cast<int>(event.x);
+                            }),
+                        [](DrawScope& scope) { scope.fillRect(RectF{100, 0, 100, 260}, kGreen); });
+    });
+    runApp(compositor, app, [&] {
+        compositor.setScale(1.5);
+        report(waitFor([&] {
+                   const auto picture = compositor.picture();
+                   return picture.width == 480 && picture.height == 390;
+               }),
+               "at 150% the window has one and a half times the pixels");
+        report(compositor.shownSize() == std::pair{320, 260}, "and keeps its size on the screen");
+        const auto picture = compositor.picture();
+        report(nearColor(picture.at(149, 200), kRed) && nearColor(picture.at(150, 200), kGreen) &&
+                   nearColor(picture.at(299, 200), kGreen) && nearColor(picture.at(300, 200), kRed),
+               "its edges are sharp");
+        compositor.enter(150, 50);
+        compositor.click();
+        report(waitFor([&] { return pressedAt == 150; }), "the mouse stays in DIPs");
+        compositor.resize(401, 301);
+        report(waitFor([&] {
+                   const auto resized = compositor.picture();
+                   return resized.width == 602 && resized.height == 452;
+               }) &&
+                   compositor.shownSize() == std::pair{401, 301},
+               "a resized window keeps the scale");
+    });
+}
+
 // ---- mouse --------------------------------------------------------------------
 
 std::atomic<int> g_presses{0}, g_releases{0}, g_cancels{0}, g_clicks{0}, g_dragged{-1};
@@ -359,6 +396,7 @@ int main() {
     {
         Compositor compositor("pl");
         windowTests(compositor);
+        scaleTests(compositor);
         mouseTests(compositor);
         keyTests(compositor);
         loopTests(compositor);
