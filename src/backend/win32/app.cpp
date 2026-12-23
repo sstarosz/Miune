@@ -199,7 +199,7 @@ HCURSOR cursorHandle(Cursor c, UINT dpi) {
 
 App::App(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
     if (cfg_.onError) composer_.setErrorHandler(std::move(cfg_.onError));
-    // The selected GPU backend provides both rendering and text measurement.
+    // The canvas provides both rendering and text measurement.
     // Text measurement must use the real metrics for BOTH layout and
     // interaction (caret placement, auto-scroll); without it the composer
     // would fall back to a 7px/char estimate and the caret would drift.
@@ -230,7 +230,7 @@ int App::run() {
     wc.lpfnWndProc = &App::wndProc;
     wc.hInstance = hInst;
     wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
-    wc.hbrBackground = nullptr;   // D2D paints; avoid flicker
+    wc.hbrBackground = nullptr;   // the canvas paints; avoid flicker
     wc.lpszClassName = kClassName;
     // An earlier App in this process has already registered the class.
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
@@ -289,11 +289,12 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_CREATE:
             hwnd_ = hwnd;
-            canvas_->init(hwnd);
+            startCanvas();
             updateViewport();
             composer_.setPostWake([hwnd] { PostMessageW(hwnd, kPostedMessage, 0, 0); });
             return 0;
         case WM_SIZE:
+            if (wp == SIZE_MINIMIZED) return 0;   // nothing to draw on
             canvas_->resize(hwnd_);
             updateViewport();
             invalidateIfNeeded();
@@ -314,7 +315,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             onPaint();
             return 0;
         case WM_ERASEBKGND:
-            return 1;   // D2D owns the pixels; skip GDI erasing (no flicker)
+            return 1;   // the canvas owns the pixels; skip GDI erasing (no flicker)
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
@@ -427,6 +428,26 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 }
 
+// Starts the canvas on the window, again after a lost device. Where Vulkan
+// cannot start or was not built in, Direct2D draws instead.
+void App::startCanvas() {
+    if (cfg_.backend != Backend::Vulkan) {
+        canvas_->init(hwnd_);
+        return;
+    }
+#ifdef MIUNE_HAS_VULKAN
+    if (canvas_->init(hwnd_)) return;
+    canvas_ = std::make_unique<D2DCanvas>();
+    composer_.setMeasureCanvas(canvas_.get());
+    const char* message = "Vulkan could not start, drawing with Direct2D";
+#else
+    const char* message = "Miune was built without Vulkan, drawing with Direct2D";
+#endif
+    cfg_.backend = Backend::D2D;
+    canvas_->init(hwnd_);
+    composer_.reportError(message);
+}
+
 void App::onPaint() {
     composer_.runPosted();
     if (!hwnd_) return;   // a posted function closed it
@@ -435,7 +456,7 @@ void App::onPaint() {
     // A recreated render target starts blank: the next frame MUST repaint
     // everything, ignoring any partial dirty region.
     const bool canvasRecreated = !canvas_->ok();
-    if (!canvas_->ok()) canvas_->init(hwnd_);
+    if (canvasRecreated) startCanvas();
     composer_.runEffects(static_cast<long long>(GetTickCount64()));
     const bool canvasOk = canvas_->ok();
     if (composer_.update() || canvasRecreated) {

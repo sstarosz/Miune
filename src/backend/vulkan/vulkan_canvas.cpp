@@ -419,16 +419,18 @@ VulkanCanvas::~VulkanCanvas() {
 bool VulkanCanvas::ok() const { return impl_ && impl_->initialized && !impl_->failed; }
 
 bool VulkanCanvas::init(void* window) {
-    if (impl_->initialized) return true;
+    if (ok()) return true;
     if (!window) return false;
+    startOver();
     impl_->window = window;
     impl_->dpiScale = detail::windowScale(window);
     return impl_->init();
 }
 
 bool VulkanCanvas::initOffscreen(int width, int height, float scale) {
-    if (impl_->initialized) return true;
+    if (ok()) return true;
     if (width <= 0 || height <= 0 || !(scale > 0.f)) return false;
+    startOver();
     const auto pixels = [scale](int dips) {
         return static_cast<std::uint32_t>(
             std::max(1L, std::lround(static_cast<float>(dips) * scale)));
@@ -438,7 +440,17 @@ bool VulkanCanvas::initOffscreen(int width, int height, float scale) {
     return impl_->init();
 }
 
+// Drops what a lost device or a failed start left.
+void VulkanCanvas::startOver() {
+    impl_->destroyAll();
+    impl_ = std::make_unique<Impl>();
+}
+
 bool VulkanCanvas::Impl::init() {
+    if (!detail::vulkanInstalled()) {
+        std::fprintf(stderr, "[vulkan] not installed\n");
+        return false;
+    }
     if (!textEngine.init()) std::fprintf(stderr, "[vulkan] no text engine: text disabled\n");
     textEngine.setDpiScale(dpiScale);
     if (!createInstance()) return false;
@@ -455,7 +467,7 @@ bool VulkanCanvas::Impl::init() {
 }
 
 void VulkanCanvas::resize(void* window) {
-    if (!impl_->initialized || !impl_->window) return;
+    if (!ok() || !impl_->window) return;
     impl_->window = window;
     impl_->dpiScale = detail::windowScale(window);
     impl_->textEngine.setDpiScale(impl_->dpiScale);
@@ -674,11 +686,13 @@ bool VulkanCanvas::Impl::pickDevice() {
     for (VkPhysicalDevice d : devices) {
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(d, &props);
-        std::fprintf(stderr, "[vulkan] device: %s (type %d, api %u.%u.%u)\n",
-                     props.deviceName, (int)props.deviceType,
-                     VK_VERSION_MAJOR(props.apiVersion),
-                     VK_VERSION_MINOR(props.apiVersion),
-                     VK_VERSION_PATCH(props.apiVersion));
+        if (g_validationAvailable) {   // while debugging only
+            std::fprintf(stderr, "[vulkan] device: %s (type %d, api %u.%u.%u)\n",
+                         props.deviceName, (int)props.deviceType,
+                         VK_VERSION_MAJOR(props.apiVersion),
+                         VK_VERSION_MINOR(props.apiVersion),
+                         VK_VERSION_PATCH(props.apiVersion));
+        }
         if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
             gpu = d;
             break;
@@ -1289,8 +1303,10 @@ void VulkanCanvas::beginFrame() {
     // Recycle this frame's resources (its previous submit is done). The
     // fence is NOT reset here: frames that end up submitting nothing leave
     // it signaled so the next frame's wait returns immediately.
-    if (vkWaitForFences(impl_->device, 1, &fr.fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+    if (vkWaitForFences(impl_->device, 1, &fr.fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS) {
+        impl_->failed = true;
         return;
+    }
     impl_->vertices.clear();
     impl_->batches.clear();
     impl_->clipStack.clear();
@@ -1641,7 +1657,10 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         si.pSignalSemaphores = &presentSems[imgIndex];
     }
     vkResetFences(device, 1, &fr.fence);   // reset only when we actually submit
-    if (vkQueueSubmit(queue, 1, &si, fr.fence) != VK_SUCCESS) return frameIndex;
+    if (vkQueueSubmit(queue, 1, &si, fr.fence) != VK_SUCCESS) {
+        failed = true;
+        return frameIndex;
+    }
     for (Upload& u : uploads) {
         u.submit = submits;
         oldUploads.push_back(u);
@@ -1665,6 +1684,10 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         pi.pImageIndices = &imgIndex;
         const VkResult pr = vkQueuePresentKHR(queue, &pi);
         if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) return frameIndex;
+        if (pr != VK_SUCCESS) {
+            failed = true;
+            return frameIndex;
+        }
     }
 
     composeFresh = false;

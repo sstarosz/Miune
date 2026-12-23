@@ -37,7 +37,7 @@ struct AppConfig {
     //        display-like rate for frame waiters), and not at all without one
     //   >0 = fixed tick: effects only advance every timerIntervalMs
     int timerIntervalMs = 0;
-    Backend backend = Backend::D2D;
+    Backend backend = Backend::Vulkan;
     // Runtime error reporting (effect/composable/click-handler exceptions,
     // backend failures). Default: printed to stderr.
     Composer::ErrorHandler onError;
@@ -99,6 +99,7 @@ private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
+    void startCanvas();
     void onPaint();
     void onMouse(UINT msg, int px, int py);
     void onChar(WPARAM wp);
@@ -112,7 +113,7 @@ private:
 
     AppConfig cfg_;
     HWND hwnd_ = nullptr;
-    std::unique_ptr<Canvas> canvas_;   // the selected backend
+    std::unique_ptr<Canvas> canvas_;
     Composer composer_;
     bool trackingMouse_ = false;
     int heldButtons_ = 0;   // PointerButton bits; the mouse is captured while any is

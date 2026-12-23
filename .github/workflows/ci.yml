@@ -87,6 +87,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ($results -match "Skipped") { throw "A test was skipped: Vulkan did not start" }
 
+      # As on a PC with no Vulkan driver: programs start, and draw with Direct2D.
+      - name: Test the window without vulkan-1.dll
+        run: |
+          foreach ($file in where.exe vulkan-1.dll) {   # every one a program could find
+            takeown /f $file
+            icacls $file /grant "Administrators:F"
+            Rename-Item $file vulkan-1.off
+          }
+          ./build-asan/tests/Debug/miune_app_tests.exe | Tee-Object -Variable results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($results -match "draws with Direct2D")) { throw "Direct2D did not take over" }
+
   linux-gcc:
     name: Linux (GCC)
     runs-on: ubuntu-latest

@@ -58,6 +58,12 @@ if(MIUNE_VULKAN)
       set_source_files_properties(src/backend/vulkan/win32_surface.cpp PROPERTIES
         COMPILE_DEFINITIONS VK_USE_PLATFORM_WIN32_KHR)
       target_link_libraries(miune_vulkan PRIVATE dwrite)
+      if(MSVC)
+        # A PC without a Vulkan driver has no vulkan-1.dll; a program must still
+        # start there, to draw with Direct2D.
+        target_link_libraries(miune_vulkan PRIVATE delayimp)
+        target_link_options(miune_vulkan INTERFACE /DELAYLOAD:vulkan-1.dll)
+      endif()
     else()
       find_package(PkgConfig REQUIRED)
       pkg_check_modules(MIUNE_TEXT REQUIRED IMPORTED_TARGET fontconfig freetype2 harfbuzz)
@@ -95,7 +101,7 @@ if(WIN32)
     PUBLIC Miune::core d2d1 dwrite windowscodecs ole32 user32
     PRIVATE $<BUILD_INTERFACE:miune_warnings>)
   if(MIUNE_HAS_VULKAN)
-    # The Vulkan canvas plugs into the same app host (--vulkan on the demo).
+    # What App draws with unless Vulkan cannot start.
     target_link_libraries(miune_win32 PRIVATE Miune::vulkan)
     target_compile_definitions(miune_win32 PRIVATE MIUNE_HAS_VULKAN=1)
   endif()

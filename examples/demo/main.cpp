@@ -308,10 +308,10 @@ static Element MiuneApp() {
 }
 
 int main(int argc, char** argv) {
-    // --vulkan runs the Vulkan backend instead of Direct2D.
-    Backend backend = Backend::D2D;
+    // --direct2d draws with Direct2D instead of Vulkan.
+    Backend backend = Backend::Vulkan;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--vulkan") == 0) backend = Backend::Vulkan;
+        if (std::strcmp(argv[i], "--direct2d") == 0) backend = Backend::D2D;
         // --screenshot FILE draws the first frame into a PNG file, with no window.
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc)
             return saveScreenshot(elementRoot(MiuneApp), 860, 1140, argv[i + 1]) ? 0 : 1;

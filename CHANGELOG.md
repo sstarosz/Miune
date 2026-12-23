@@ -9,9 +9,17 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+
+### Changed
+
+- **Vulkan by default:** `App` draws with Vulkan. Where Vulkan cannot start, or Miune was built
+  without it, Direct2D draws instead and the error handler is told. An app no longer needs
+  `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in
+  the examples, in place of `--vulkan`.
 
 ### Added
 

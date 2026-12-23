@@ -15,6 +15,13 @@ namespace miune {
 inline namespace v1 {
 namespace detail {
 
+// vulkan-1.dll comes with a graphics driver, so a PC may not have it. The
+// linker loads it at the first call (/DELAYLOAD), which must not fail.
+bool vulkanInstalled() {
+    static const bool installed = LoadLibraryW(L"vulkan-1.dll") != nullptr;
+    return installed;
+}
+
 const char* windowSurfaceExtension() {
     return VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 }

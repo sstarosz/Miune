@@ -40,7 +40,8 @@ public:
     VulkanCanvas& operator=(const VulkanCanvas&) = delete;
 
     // Creates instance/device/swapchain for the given window (an HWND). False
-    // when that fails, such as on a platform without window support.
+    // when that fails, such as on a platform without window support. Once the
+    // device is lost, ok() is false and this starts again on a new one.
     bool init(void* window) override;
     void resize(void* window) override;
     // Draws into a picture in memory instead of a window: `width` x `height`
@@ -96,6 +97,7 @@ public:
     void drawMesh(const Mesh& mesh, Color c) override;
 
 private:
+    void startOver();
     void stroke(const std::vector<Point>& pts, bool ring, Color c, const StrokeStyle& style);
 
     struct Impl;
