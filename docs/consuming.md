@@ -7,7 +7,7 @@ give you the same targets:
 |-----------------|----------------------------------------------------------------|
 | `Miune::core`   | Header-only core and DSL, any platform. `#include <miune/miune.hpp>` |
 | `Miune::win32`  | Win32 window host (`App`, Direct2D canvas). Windows only.       |
-| `Miune::vulkan` | Vulkan canvas. Windows only; present when Miune was built with the Vulkan SDK. |
+| `Miune::vulkan` | Vulkan canvas. On Linux it draws offscreen only, without text. Present when Miune was built with the Vulkan SDK. |
 
 Versioning: Miune follows SemVer. While it is 0.x, a minor bump (0.1 → 0.2) may
 break the API, so `find_package(Miune 0.1)` only accepts 0.1.x. Pin the

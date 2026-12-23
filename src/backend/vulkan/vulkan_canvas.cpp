@@ -1,16 +1,18 @@
-// Miune — Vulkan canvas backend implementation (Win32 WSI).
+// Miune — Vulkan canvas backend implementation.
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <vulkan/vulkan.h>
@@ -20,7 +22,8 @@
 #include "shaders/miune2d.frag.spv.h"
 #include "shaders/miune2d.frag.dual.spv.h"
 
-#include "dwrite_text.hpp"
+#include "text_engine.hpp"
+#include "window_surface.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -213,14 +216,14 @@ VkBool32 VKAPI_PTR debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT,
     return VK_FALSE;
 }
 
-VkDebugUtilsMessengerEXT g_debugMessenger = VK_NULL_HANDLE;
 bool g_validationAvailable = false;
 
-void installDebugMessenger(VkInstance instance) {
+// Null when the instance cannot report.
+VkDebugUtilsMessengerEXT createDebugMessenger(VkInstance instance) {
     auto createMessenger =
         reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
             vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
-    if (!createMessenger) return;
+    if (!createMessenger) return VK_NULL_HANDLE;
     VkDebugUtilsMessengerCreateInfoEXT mi{};
     mi.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
     mi.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
@@ -229,27 +232,29 @@ void installDebugMessenger(VkInstance instance) {
                      VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
                      VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
     mi.pfnUserCallback = debugCallback;
-    if (createMessenger(instance, &mi, nullptr, &g_debugMessenger) != VK_SUCCESS)
-        g_debugMessenger = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
+    if (createMessenger(instance, &mi, nullptr, &messenger) != VK_SUCCESS) return VK_NULL_HANDLE;
+    return messenger;
 }
 
 } // namespace
 
 struct VulkanCanvas::Impl {
-    HWND hwnd = nullptr;
+    void* window = nullptr;   // the native handle; null when offscreen
     bool initialized = false;
     bool failed = false;
     float dpiScale = 1.f;
 
     // instance / device
     VkInstance instance = VK_NULL_HANDLE;
+    VkDebugUtilsMessengerEXT debugMessenger = VK_NULL_HANDLE;
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
     std::uint32_t queueFamily = 0;
     bool dualSource = false;   // dualSrcBlend enabled: ClearType text possible
 
-    // surface / swapchain
+    // surface / swapchain; none when offscreen
     VkSurfaceKHR surface = VK_NULL_HANDLE;
     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
     VkFormat swapFormat = VK_FORMAT_B8G8R8A8_UNORM;
@@ -336,17 +341,16 @@ struct VulkanCanvas::Impl {
     RectF currentClip;     // intersection of the clip stack
     bool frameActive = false;
 
-    // text: DirectWrite shapes and rasterizes (the same engine as the
-    // Direct2D backend); glyph coverage is packed 1:1 into the RGBA atlas pages
+    // text: the platform's engine shapes and rasterizes; glyph coverage is packed 1:1 into the RGBA atlas pages
     // and drawn pixel-aligned.
-    detail::DWriteText dwrite;
+    detail::TextEngine textEngine;
     struct Glyph {
         int page = 0;
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;   // atlas UV
         int left = 0, top = 0, w = 0, h = 0;    // physical px, baseline-relative
         bool clearType = false;
     };
-    std::unordered_map<std::uint64_t, Glyph> glyphs;   // DWriteText glyph key
+    std::unordered_map<std::uint64_t, Glyph> glyphs;   // TextEngine glyph key
     std::array<std::vector<std::uint8_t>, kMaxGlyphPages> atlasPagesData;
     // Shelf packer state per page.
     std::array<int, kMaxGlyphPages> shelfX{};
@@ -365,6 +369,7 @@ struct VulkanCanvas::Impl {
     std::vector<Upload> oldUploads;    // copied; freed once the GPU is done
 
     // ---- lifecycle ----
+    bool init();   // `window` or `extent`, and `dpiScale`, are set
     bool createInstance();
     bool pickDevice();
     bool createSurfaceSwapchain();
@@ -377,6 +382,7 @@ struct VulkanCanvas::Impl {
 
     // ---- helpers ----
     int recordAndSubmit();
+    void recordPresentBlit(VkCommandBuffer cmd, VkImage target) const;
     VkRect2D scissorFor(const RectF& r) const;
     void addQuad(const Quad& q, Color c);
     void newBatch();
@@ -412,32 +418,47 @@ VulkanCanvas::~VulkanCanvas() {
 
 bool VulkanCanvas::ok() const { return impl_ && impl_->initialized && !impl_->failed; }
 
-bool VulkanCanvas::init(HWND hwnd) {
-    if (!impl_ || impl_->initialized) return impl_ && impl_->initialized;
-    impl_->hwnd = hwnd;
-    impl_->dpiScale = static_cast<float>(GetDpiForWindow(hwnd)) / 96.f;
-    if (!impl_->dwrite.init()) {
-        std::fprintf(stderr, "[vulkan] DirectWrite unavailable: text disabled\n");
-    }
-    impl_->dwrite.setDpiScale(impl_->dpiScale);
-    if (!impl_->createInstance()) return false;
-    if (!impl_->pickDevice()) return false;
-    impl_->dwrite.setClearTypeAllowed(impl_->dualSource);
-    if (!impl_->createSurfaceSwapchain()) return false;
-    if (!impl_->createComposeTarget()) return false;
-    if (!impl_->createRenderPasses()) return false;
-    if (!impl_->createPipeline()) return false;
-    if (!impl_->createAtlas()) return false;
-    if (!impl_->createFrames()) return false;
-    impl_->initialized = true;
+bool VulkanCanvas::init(void* window) {
+    if (impl_->initialized) return true;
+    if (!window) return false;
+    impl_->window = window;
+    impl_->dpiScale = detail::windowScale(window);
+    return impl_->init();
+}
+
+bool VulkanCanvas::initOffscreen(int width, int height, float scale) {
+    if (impl_->initialized) return true;
+    if (width <= 0 || height <= 0 || !(scale > 0.f)) return false;
+    const auto pixels = [scale](int dips) {
+        return static_cast<std::uint32_t>(
+            std::max(1L, std::lround(static_cast<float>(dips) * scale)));
+    };
+    impl_->extent = {pixels(width), pixels(height)};
+    impl_->dpiScale = scale;
+    return impl_->init();
+}
+
+bool VulkanCanvas::Impl::init() {
+    if (!textEngine.init()) std::fprintf(stderr, "[vulkan] no text engine: text disabled\n");
+    textEngine.setDpiScale(dpiScale);
+    if (!createInstance()) return false;
+    if (!pickDevice()) return false;
+    textEngine.setClearTypeAllowed(dualSource);
+    if (window && !createSurfaceSwapchain()) return false;
+    if (!createComposeTarget()) return false;
+    if (!createRenderPasses()) return false;
+    if (!createPipeline()) return false;
+    if (!createAtlas()) return false;
+    if (!createFrames()) return false;
+    initialized = true;
     return true;
 }
 
-void VulkanCanvas::resize(HWND hwnd) {
-    if (!impl_ || !impl_->initialized) return;
-    impl_->hwnd = hwnd;
-    impl_->dpiScale = static_cast<float>(GetDpiForWindow(hwnd)) / 96.f;
-    impl_->dwrite.setDpiScale(impl_->dpiScale);
+void VulkanCanvas::resize(void* window) {
+    if (!impl_->initialized || !impl_->window) return;
+    impl_->window = window;
+    impl_->dpiScale = detail::windowScale(window);
+    impl_->textEngine.setDpiScale(impl_->dpiScale);
     // Recreate everything size-dependent.
     vkDeviceWaitIdle(impl_->device);
     for (auto& fr : impl_->frames) {
@@ -506,11 +527,11 @@ void VulkanCanvas::resize(HWND hwnd) {
 void VulkanCanvas::Impl::destroyAll() {
     if (!device) {
         // No device — the instance may still exist.
-        if (g_debugMessenger) {
+        if (debugMessenger) {
             auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
                 vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
-            if (destroyMessenger) destroyMessenger(instance, g_debugMessenger, nullptr);
-            g_debugMessenger = VK_NULL_HANDLE;
+            if (destroyMessenger) destroyMessenger(instance, debugMessenger, nullptr);
+            debugMessenger = VK_NULL_HANDLE;
         }
         if (instance) vkDestroyInstance(instance, nullptr);
         instance = VK_NULL_HANDLE;
@@ -568,11 +589,11 @@ void VulkanCanvas::Impl::destroyAll() {
     if (stagingBuf) vkDestroyBuffer(device, stagingBuf, nullptr);
     if (stagingMem) vkFreeMemory(device, stagingMem, nullptr);
     vkDestroyDevice(device, nullptr);
-    if (g_debugMessenger) {
+    if (debugMessenger) {
         auto destroyMessenger = reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(
             vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT"));
-        if (destroyMessenger) destroyMessenger(instance, g_debugMessenger, nullptr);
-        g_debugMessenger = VK_NULL_HANDLE;
+        if (destroyMessenger) destroyMessenger(instance, debugMessenger, nullptr);
+        debugMessenger = VK_NULL_HANDLE;
     }
     vkDestroyInstance(instance, nullptr);
     device = VK_NULL_HANDLE;
@@ -591,16 +612,22 @@ bool VulkanCanvas::Impl::createInstance() {
     app.applicationVersion = VK_MAKE_VERSION(0, 2, 0);
     app.apiVersion = VK_API_VERSION_1_2;
 
-    const char* extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME,
-                                VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
-                                VK_EXT_DEBUG_UTILS_EXTENSION_NAME};
+    std::vector<const char*> extensions{VK_EXT_DEBUG_UTILS_EXTENSION_NAME};
+    if (window) {
+        const char* surfaceExtension = detail::windowSurfaceExtension();
+        if (!surfaceExtension) {
+            std::fprintf(stderr, "[vulkan] no window support on this platform\n");
+            return false;
+        }
+        extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+        extensions.push_back(surfaceExtension);
+    }
 
     // Enable the validation layer when it is installed (the layer names are not
     // #defined by the headers). It is slow, so only in debug builds or when
     // MIUNE_VULKAN_VALIDATION is set.
 #ifdef NDEBUG
-    const bool wantValidation =
-        GetEnvironmentVariableA("MIUNE_VULKAN_VALIDATION", nullptr, 0) > 0;
+    const bool wantValidation = std::getenv("MIUNE_VULKAN_VALIDATION") != nullptr;
 #else
     const bool wantValidation = true;
 #endif
@@ -623,12 +650,12 @@ bool VulkanCanvas::Impl::createInstance() {
     VkInstanceCreateInfo ci{};
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ci.pApplicationInfo = &app;
-    ci.enabledExtensionCount = 3;
-    ci.ppEnabledExtensionNames = extensions;
+    ci.enabledExtensionCount = static_cast<std::uint32_t>(extensions.size());
+    ci.ppEnabledExtensionNames = extensions.data();
     ci.enabledLayerCount = enabledLayers;
     ci.ppEnabledLayerNames = hasValidation ? layers : nullptr;
     VK_CHECK(vkCreateInstance(&ci, nullptr, &instance), "vkCreateInstance");
-    installDebugMessenger(instance);
+    debugMessenger = createDebugMessenger(instance);
     return true;
 }
 
@@ -697,7 +724,7 @@ bool VulkanCanvas::Impl::pickDevice() {
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.queueCreateInfoCount = 1;
     dci.pQueueCreateInfos = &qci;
-    dci.enabledExtensionCount = 1;
+    dci.enabledExtensionCount = window ? 1u : 0u;
     dci.ppEnabledExtensionNames = devExts;
     dci.pEnabledFeatures = &enabled;
     VK_CHECK(vkCreateDevice(gpu, &dci, nullptr, &device), "vkCreateDevice");
@@ -710,12 +737,7 @@ bool VulkanCanvas::Impl::pickDevice() {
 // ---------------------------------------------------------------------------
 
 bool VulkanCanvas::Impl::createSurfaceSwapchain() {
-    VkWin32SurfaceCreateInfoKHR sci{};
-    sci.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-    sci.hwnd = hwnd;
-    sci.hinstance = GetModuleHandleW(nullptr);
-    VK_CHECK(vkCreateWin32SurfaceKHR(instance, &sci, nullptr, &surface),
-             "vkCreateWin32SurfaceKHR");
+    VK_CHECK(detail::createWindowSurface(instance, window, surface), "window surface");
 
     VkBool32 supported = VK_FALSE;
     if (vkGetPhysicalDeviceSurfaceSupportKHR(gpu, queueFamily, surface,
@@ -741,12 +763,7 @@ bool VulkanCanvas::Impl::createSurfaceSwapchain() {
     VkSurfaceCapabilitiesKHR caps{};
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, surface, &caps);
     extent = caps.currentExtent;
-    if (extent.width == 0 || extent.height == 0) {
-        RECT rc{};
-        GetClientRect(hwnd, &rc);
-        extent.width = std::max<LONG>(1, rc.right - rc.left);
-        extent.height = std::max<LONG>(1, rc.bottom - rc.top);
-    }
+    if (extent.width == 0 || extent.height == 0) extent = detail::windowPixelSize(window);
 
     VkSwapchainCreateInfoKHR si{};
     si.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -1300,8 +1317,53 @@ void VulkanCanvas::endFrame() {
     impl_->frameIndex = next;
 }
 
-// Records the accumulated batches, renders the composition target, blits it
-// to the swapchain image, and presents. Returns the next frame index.
+// Copies the composition target to a swapchain image and readies that for
+// presenting.
+void VulkanCanvas::Impl::recordPresentBlit(VkCommandBuffer cmd, VkImage target) const {
+    {
+        VkImageMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b.srcAccessMask = 0;
+        b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.image = target;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    }
+
+    VkImageBlit blit{};
+    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.srcOffsets[0] = {0, 0, 0};
+    blit.srcOffsets[1] = {static_cast<int32_t>(extent.width),
+                          static_cast<int32_t>(extent.height), 1};
+    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    blit.dstOffsets[0] = {0, 0, 0};
+    blit.dstOffsets[1] = {static_cast<int32_t>(extent.width),
+                          static_cast<int32_t>(extent.height), 1};
+    vkCmdBlitImage(cmd, composeImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                   target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                   &blit, VK_FILTER_NEAREST);
+
+    {
+        VkImageMemoryBarrier b{};
+        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        b.dstAccessMask = 0;
+        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        b.image = target;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr,
+                             0, nullptr, 1, &b);
+    }
+}
+
+// Records the accumulated batches and renders the composition target. For a
+// window it also blits it to the swapchain image and presents. Returns the
+// next frame index.
 int VulkanCanvas::Impl::recordAndSubmit() {
     FrameResources& fr = frames[static_cast<std::size_t>(frameIndex)];
     if (batches.empty()) {
@@ -1311,12 +1373,14 @@ int VulkanCanvas::Impl::recordAndSubmit() {
     if (!sendVertices(fr)) return frameIndex;
 
     std::uint32_t imgIndex = 0;
-    VkResult acq = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX,
-                                         fr.acquireSem, VK_NULL_HANDLE, &imgIndex);
-    if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) {
-        if (acq == VK_ERROR_OUT_OF_DATE_KHR) return frameIndex;
-        failed = true;
-        return frameIndex;
+    if (swapchain) {
+        const VkResult acq = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX,
+                                                   fr.acquireSem, VK_NULL_HANDLE, &imgIndex);
+        if (acq != VK_SUCCESS && acq != VK_SUBOPTIMAL_KHR) {
+            if (acq == VK_ERROR_OUT_OF_DATE_KHR) return frameIndex;
+            failed = true;
+            return frameIndex;
+        }
     }
 
     VkCommandBufferBeginInfo bi{};
@@ -1507,7 +1571,7 @@ int VulkanCanvas::Impl::recordAndSubmit() {
     pc.scale[0] = pc.scale[1] = dpiScale;
     pc.fbSize[0] = static_cast<float>(extent.width);
     pc.fbSize[1] = static_cast<float>(extent.height);
-    const detail::TextRenderParams& tp = dwrite.params();
+    const detail::TextRenderParams& tp = textEngine.params();
     gammaRatios(tp.gamma, pc.gammaRatios);
     pc.contrast[0] = tp.grayscaleContrast;
     pc.contrast[1] = tp.clearTypeContrast;
@@ -1546,7 +1610,7 @@ int VulkanCanvas::Impl::recordAndSubmit() {
     }
     vkCmdEndRenderPass(fr.cmd);
 
-    // Compose -> TRANSFER_SRC; swapchain image -> TRANSFER_DST.
+    // Compose -> TRANSFER_SRC, for the blit and for readPixels.
     {
         VkImageMemoryBarrier b1{};
         b1.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1556,59 +1620,26 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         b1.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         b1.image = composeImage;
         b1.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        VkImageMemoryBarrier b2{};
-        b2.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b2.srcAccessMask = 0;
-        b2.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        b2.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        b2.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b2.image = swapImages[imgIndex];
-        b2.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        VkImageMemoryBarrier bars[2] = {b1, b2};
         vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                              VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
-                             nullptr, 2, bars);
+                             nullptr, 1, &b1);
     }
-
-    VkImageBlit blit{};
-    blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.srcOffsets[0] = {0, 0, 0};
-    blit.srcOffsets[1] = {static_cast<int32_t>(extent.width),
-                          static_cast<int32_t>(extent.height), 1};
-    blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.dstOffsets[0] = {0, 0, 0};
-    blit.dstOffsets[1] = {static_cast<int32_t>(extent.width),
-                          static_cast<int32_t>(extent.height), 1};
-    vkCmdBlitImage(fr.cmd, composeImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                   swapImages[imgIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                   &blit, VK_FILTER_NEAREST);
-
-    {
-        VkImageMemoryBarrier b{};
-        b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        b.dstAccessMask = 0;
-        b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        b.image = swapImages[imgIndex];
-        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdPipelineBarrier(fr.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr,
-                             0, nullptr, 1, &b);
-    }
+    if (swapchain) recordPresentBlit(fr.cmd, swapImages[imgIndex]);
 
     if (vkEndCommandBuffer(fr.cmd) != VK_SUCCESS) return frameIndex;
 
     const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo si{};
     si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.waitSemaphoreCount = 1;
+    si.waitSemaphoreCount = swapchain ? 1u : 0u;
     si.pWaitSemaphores = &fr.acquireSem;
     si.pWaitDstStageMask = &waitStage;
     si.commandBufferCount = 1;
     si.pCommandBuffers = &fr.cmd;
-    si.signalSemaphoreCount = 1;
-    si.pSignalSemaphores = &presentSems[imgIndex];
+    if (swapchain) {
+        si.signalSemaphoreCount = 1;
+        si.pSignalSemaphores = &presentSems[imgIndex];
+    }
     vkResetFences(device, 1, &fr.fence);   // reset only when we actually submit
     if (vkQueueSubmit(queue, 1, &si, fr.fence) != VK_SUCCESS) return frameIndex;
     for (Upload& u : uploads) {
@@ -1624,15 +1655,17 @@ int VulkanCanvas::Impl::recordAndSubmit() {
         b.uploaded = true;
     }
 
-    VkPresentInfoKHR pi{};
-    pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-    pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &presentSems[imgIndex];
-    pi.swapchainCount = 1;
-    pi.pSwapchains = &swapchain;
-    pi.pImageIndices = &imgIndex;
-    const VkResult pr = vkQueuePresentKHR(queue, &pi);
-    if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) return frameIndex;
+    if (swapchain) {
+        VkPresentInfoKHR pi{};
+        pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        pi.waitSemaphoreCount = 1;
+        pi.pWaitSemaphores = &presentSems[imgIndex];
+        pi.swapchainCount = 1;
+        pi.pSwapchains = &swapchain;
+        pi.pImageIndices = &imgIndex;
+        const VkResult pr = vkQueuePresentKHR(queue, &pi);
+        if (pr == VK_ERROR_OUT_OF_DATE_KHR || pr == VK_SUBOPTIMAL_KHR) return frameIndex;
+    }
 
     composeFresh = false;
     return (frameIndex + 1) % kFramesInFlight;
@@ -2192,16 +2225,16 @@ void VulkanCanvas::popClip() {
 // ---------------------------------------------------------------------------
 
 Size VulkanCanvas::measureText(std::string_view text, const Font& font) {
-    // Same DirectWrite layout as D2DCanvas::measureText, so layouts match
-    // exactly between the two backends.
-    if (impl_ && impl_->dwrite.ok()) return impl_->dwrite.measure(text, font);
+    // On Windows the same DirectWrite layout as D2DCanvas::measureText, so
+    // layouts match exactly between the two backends.
+    if (impl_ && impl_->textEngine.ok()) return impl_->textEngine.measure(text, font);
     return Size{static_cast<int>(text.size()) * 7,
                 static_cast<int>(font.size * 1.4f)};
 }
 
 void VulkanCanvas::drawText(std::string_view text, const Font& font, Color c,
                             Point at) {
-    if (!impl_ || !impl_->frameActive || !impl_->dwrite.ok()) return;
+    if (!impl_ || !impl_->frameActive || !impl_->textEngine.ok()) return;
     const Affine2D& m = transform();
     const float dpi = impl_->dpiScale;
     const float em = font.size * dpi;   // physical px, before the transform
@@ -2215,15 +2248,15 @@ void VulkanCanvas::drawText(std::string_view text, const Font& font, Color c,
     if (upright) {
         // Only moved and scaled: glyphs are rasterized at their final size and
         // placed on whole physical pixels, texels 1:1. LINEAR sampling then
-        // hits texel centers exactly, so the coverage DirectWrite produced is
+        // hits texel centers exactly, so the coverage the text engine produced is
         // drawn unchanged.
-        if (!impl_->dwrite.layout(text, font, at, m.a, {m.tx, m.ty}, placed)) return;
+        if (!impl_->textEngine.layout(text, font, at, m.a, {m.tx, m.ty}, placed)) return;
         q.toCanvas = Affine2D::scale(1.f / dpi);
     } else {
         // Laid out upright at about the final size, then the glyph images are
         // transformed (and filtered), as grayscale coverage.
         scale = std::min(scale, kMaxGlyphEm / em);
-        if (!impl_->dwrite.layout(text, font, at, scale, {}, placed)) return;
+        if (!impl_->textEngine.layout(text, font, at, scale, {}, placed)) return;
         q.toCanvas = m * Affine2D::scale(1.f / (dpi * scale));
     }
     for (const auto& pg : placed) {
@@ -2256,7 +2289,7 @@ const VulkanCanvas::Impl::Glyph* VulkanCanvas::Impl::glyphFor(std::uint64_t key)
         return &it->second;
     }
     detail::GlyphBitmap bmp;
-    if (!dwrite.rasterize(key, bmp)) return nullptr;
+    if (!textEngine.rasterize(key, bmp)) return nullptr;
     Glyph g{};
     if (bmp.width + 2 > kGlyphPageSize || bmp.height + 2 > kGlyphPageSize) return nullptr;
     if (bmp.width > 0 && !packGlyph(bmp, g) && !(freeGlyphPage() && packGlyph(bmp, g))) {
@@ -2549,9 +2582,23 @@ void VulkanCanvas::Impl::freeUnusedBigImages() {
     });
 }
 
-// Read back the composition target for tests/verification (RGBA, physical px).
-bool VulkanCanvas::readPixels(std::vector<std::uint8_t>& out, int& w, int& h) {
-    if (!impl_ || !impl_->initialized || !impl_->device) return false;
+Bitmap VulkanCanvas::pixels() const {
+    if (impl_->window || impl_->composeFresh) return {};
+    std::vector<std::uint8_t> rgba;
+    int width = 0;
+    int height = 0;
+    if (!readPixels(rgba, width, height)) return {};
+    // The composition target is B8G8R8A8.
+    for (std::size_t i = 0; i < rgba.size(); i += 4) {
+        std::swap(rgba[i], rgba[i + 2]);
+        rgba[i + 3] = 255;   // a window is opaque too
+    }
+    return Bitmap(width, height, std::move(rgba));
+}
+
+// Read back the composition target (B8G8R8A8, physical px).
+bool VulkanCanvas::readPixels(std::vector<std::uint8_t>& out, int& w, int& h) const {
+    if (!impl_->initialized) return false;
     Impl& im = *impl_;
     vkDeviceWaitIdle(im.device);
 

@@ -28,11 +28,11 @@
     },
     {
       "name": "linux",
-      "displayName": "Linux (core + tests only)",
+      "displayName": "Linux (core, offscreen Vulkan, tests)",
       "generator": "Unix Makefiles",
       "binaryDir": "${sourceDir}/build-linux",
       "installDir": "${sourceDir}/build-linux/install",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MIUNE_VULKAN": "OFF" },
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" },
       "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     }
   ],

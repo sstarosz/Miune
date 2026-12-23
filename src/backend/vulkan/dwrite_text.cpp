@@ -1,6 +1,6 @@
 // Miune — DirectWrite text shaping + glyph rasterization for the Vulkan
-// backend. See dwrite_text.hpp.
-#include "dwrite_text.hpp"
+// backend. See text_engine.hpp.
+#include "text_engine.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -64,7 +64,7 @@ std::uint64_t formatKey(const Font& f) {
 
 } // namespace
 
-struct DWriteText::Impl {
+struct TextEngine::Impl {
     ComPtr<IDWriteFactory2> factory;
     float dpiScale = 1.f;
     TextRenderParams params;
@@ -124,7 +124,7 @@ namespace {
 // hands us pixel-aligned baselines.
 class GlyphCollector final : public IDWriteTextRenderer {
 public:
-    GlyphCollector(DWriteText::Impl& impl, float scale, Point offset,
+    GlyphCollector(TextEngine::Impl& impl, float scale, Point offset,
                    std::vector<PlacedGlyph>& out)
         : impl_(impl), scale_(scale), offset_(offset), out_(out) {}
 
@@ -207,7 +207,7 @@ public:
     }
 
 private:
-    DWriteText::Impl& impl_;
+    TextEngine::Impl& impl_;
     float scale_;
     Point offset_;
     std::vector<PlacedGlyph>& out_;
@@ -215,10 +215,10 @@ private:
 
 } // namespace
 
-DWriteText::DWriteText() : impl_(new Impl()) {}
-DWriteText::~DWriteText() = default;
+TextEngine::TextEngine() : impl_(new Impl()) {}
+TextEngine::~TextEngine() = default;
 
-bool DWriteText::init() {
+bool TextEngine::init() {
     if (impl_->factory) return true;
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory2),
                                    reinterpret_cast<IUnknown**>(
@@ -246,17 +246,17 @@ bool DWriteText::init() {
     return true;
 }
 
-bool DWriteText::ok() const { return impl_->factory != nullptr; }
+bool TextEngine::ok() const { return impl_->factory != nullptr; }
 
-void DWriteText::setDpiScale(float scale) { impl_->dpiScale = std::max(0.25f, scale); }
+void TextEngine::setDpiScale(float scale) { impl_->dpiScale = std::max(0.25f, scale); }
 
-void DWriteText::setClearTypeAllowed(bool allowed) {
+void TextEngine::setClearTypeAllowed(bool allowed) {
     impl_->params.clearType = allowed && impl_->systemClearType;
 }
 
-const TextRenderParams& DWriteText::params() const { return impl_->params; }
+const TextRenderParams& TextEngine::params() const { return impl_->params; }
 
-Size DWriteText::measure(std::string_view text, const Font& font) {
+Size TextEngine::measure(std::string_view text, const Font& font) {
     if (!ok() || text.empty()) return Size{0, 0};
     auto layout = impl_->makeLayout(text, font);
     if (!layout) return Size{0, 0};
@@ -266,7 +266,7 @@ Size DWriteText::measure(std::string_view text, const Font& font) {
                 static_cast<int>(std::ceil(m.height))};
 }
 
-bool DWriteText::layout(std::string_view text, const Font& font, Point at, float scale,
+bool TextEngine::layout(std::string_view text, const Font& font, Point at, float scale,
                         Point offset, std::vector<PlacedGlyph>& out) {
     if (!ok() || text.empty()) return false;
     auto layout = impl_->makeLayout(text, font);
@@ -275,7 +275,7 @@ bool DWriteText::layout(std::string_view text, const Font& font, Point at, float
     return SUCCEEDED(layout->Draw(nullptr, &collector, at.x, at.y));
 }
 
-bool DWriteText::rasterize(std::uint64_t key, GlyphBitmap& out) {
+bool TextEngine::rasterize(std::uint64_t key, GlyphBitmap& out) {
     out = GlyphBitmap{};
     if (!ok()) return false;
     const auto faceId = static_cast<std::uint32_t>((key >> 44) & 0x3FFFu);
