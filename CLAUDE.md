@@ -1,8 +1,8 @@
 # Miune
 
 Miune is a generic C++23 UI library: a header-only core (`include/miune/core`,
-namespace `miune`, inline namespace `v1`) with a Direct2D host for Windows
-(`src/backend/win32`) and a Vulkan backend (`src/backend/vulkan`). The core
+namespace `miune`, inline namespace `v1`) with a window host and a Direct2D canvas for Windows
+(`src/backend/win32`) and a Vulkan canvas (`src/backend/vulkan`), the default. The core
 builds on Linux too, without a host.
 
 ## What belongs here

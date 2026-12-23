@@ -3,7 +3,7 @@
 Each example is one `main.cpp`: the UI and the window host together, so you can
 read it top to bottom and copy it into an app. They need the Win32 host. Build
 them with `cmake --build --preset default` and run them from
-`build\examples\Release\`. Add `--vulkan` to draw with Vulkan instead of Direct2D.
+`build\examples\Release\`. Add `--direct2d` to draw with Direct2D instead of Vulkan.
 
 ## Demo
 

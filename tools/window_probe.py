@@ -321,7 +321,7 @@ def main():
     # Never pick up a stale demo window from an earlier run.
     os.system("taskkill /F /IM miune_demo.exe >nul 2>&1")
     time.sleep(0.5)
-    proc = subprocess.Popen([exe])
+    proc = subprocess.Popen([exe, "--direct2d"])
     fails = 0
 
     def check(cond, msg):

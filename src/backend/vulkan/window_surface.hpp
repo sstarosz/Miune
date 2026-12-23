@@ -10,6 +10,10 @@ namespace miune {
 inline namespace v1 {
 namespace detail {
 
+// Whether the system has the Vulkan loader. No Vulkan function may be called
+// without it.
+bool vulkanInstalled();
+
 // The instance extension a surface for a window needs; nullptr when this
 // platform has no window support.
 const char* windowSurfaceExtension();

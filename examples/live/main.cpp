@@ -134,7 +134,7 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
 }
 
 int main(int argc, char** argv) {
-    const bool vulkan = argc > 1 && std::strcmp(argv[1], "--vulkan") == 0;
+    const bool direct2d = argc > 1 && std::strcmp(argv[1], "--direct2d") == 0;
     const SharedState<Signal> signal;
     const SharedState<bool> paused(false);
     std::atomic<bool> stop{false};
@@ -148,7 +148,7 @@ int main(int argc, char** argv) {
         code = saveScreenshot(elementRoot(MainScreen, signal, paused), 760, 520, argv[2]) ? 0 : 1;
     } else {
         code = App(Modifier{}.title("Miune live data").size(760, 520)
-                             .backend(vulkan ? Backend::Vulkan : Backend::D2D),
+                             .backend(direct2d ? Backend::D2D : Backend::Vulkan),
                          elementRoot(MainScreen, signal, paused)).run();
     }
     stop = true;

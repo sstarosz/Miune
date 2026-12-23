@@ -6,6 +6,10 @@ namespace miune {
 inline namespace v1 {
 namespace detail {
 
+bool vulkanInstalled() {
+    return true; // the program would not have started
+}
+
 const char* windowSurfaceExtension() {
     return nullptr;
 }

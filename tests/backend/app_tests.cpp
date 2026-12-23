@@ -338,6 +338,44 @@ void keyTests() {
     driver.join();
 }
 
+// Vulkan draws by default. Where it cannot, the window opens all the same,
+// drawn with Direct2D, and the App says so once.
+void backendTests() {
+    for (const Backend backend : {AppConfig{}.backend, Backend::D2D}) {
+        g_shown = -1;
+        int reports = 0;
+        App app({.title = "Miune backend test",
+                 .width = 320,
+                 .height = 260,
+                 .root = elementRoot(Screen),
+                 .backend = backend,
+                 .onError = [&reports](const std::string&) { ++reports; }});
+        bool direct2d = false;
+        bool started = false;
+        std::thread driver([&] {
+            if (waitFor([] { return g_shown == 0; })) {
+                app.post([&] {
+                    direct2d = dynamic_cast<D2DCanvas*>(&app.canvas()) != nullptr;
+                    started = app.canvas().ok();
+                    DestroyWindow(app.hwnd());
+                });
+            } else {
+                report(false, "the backend window paints its first frame");
+                PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+            }
+        });
+        app.run();
+        driver.join();
+        report(started, "the window has a working canvas");
+        if (backend == Backend::D2D) {
+            report(direct2d && reports == 0, "Direct2D draws when it is asked for");
+        } else {
+            std::printf("(this machine draws with %s)\n", direct2d ? "Direct2D" : "Vulkan");
+            report(reports == (direct2d ? 1 : 0), "drawing without Vulkan is reported once");
+        }
+    }
+}
+
 // Transforms that flatten everything or are not numbers draw nothing; they
 // must not cost Direct2D its render target, which would repaint forever.
 void degenerateTransforms() {
@@ -394,6 +432,7 @@ int main() {
     pointerTests();
     threadTests();
     keyTests();
+    backendTests();
     degenerateTransforms();
     return g_failed == 0 ? 0 : 1;
 }
