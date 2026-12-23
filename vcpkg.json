@@ -3,5 +3,11 @@
   "version-semver": "0.2.0-dev",
   "description": "Compose-style declarative UI library for C++23 (Direct2D and Vulkan backends).",
   "license": "MIT",
-  "dependencies": []
+  "dependencies": [],
+  "features": {
+    "vulkan": {
+      "description": "The Vulkan headers and loader, in place of the Vulkan SDK.",
+      "dependencies": [ "vulkan-headers", "vulkan-loader" ]
+    }
+  }
 }
