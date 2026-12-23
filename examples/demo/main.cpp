@@ -1,9 +1,9 @@
-// Miune â€” interactive demo (expression-tree DSL).
+// Miune — interactive demo (expression-tree DSL).
 //
 // The whole example is this one file: the sections, the screen, and the
 // window host at the bottom. Everything is composition-driven, like Compose:
 // animations and periodic work live inside the sections as LaunchedEffect
-// coroutines â€” `delay()` is the timer equivalent, `withFrameMillis()` the
+// coroutines — `delay()` is the timer equivalent, `withFrameMillis()` the
 // per-frame one (see ProgressCard / FramePulse). The window wakes up by itself
 // when one of them is due; no state is shared with the window loop.
 //
@@ -25,7 +25,7 @@
 using namespace miune;
 
 // ---------------------------------------------------------------------------
-// Sections â€” each one is its own recomposition boundary. Placing a bare
+// Sections — each one is its own recomposition boundary. Placing a bare
 // zero-argument function in a child list auto-wraps it into a group.
 // ---------------------------------------------------------------------------
 
@@ -73,14 +73,14 @@ static Element BonusCard() {
            Box(
                Modifier{}.fillMaxWidth().background(currentTheme().success.withAlpha(26))
                          .cornerRadius(10).padding(12),
-               Text("Bonus row is visible â€” conditional composition works.",
+               Text("Bonus row is visible — conditional composition works.",
                     currentTheme().caption, currentTheme().success)
            ))
     );
 }
 
-// Animated progress bar â€” driven from inside the composition by a
-// LaunchedEffect coroutine (â‰ Compose's LaunchedEffect + delay).
+// Animated progress bar — driven from inside the composition by a
+// LaunchedEffect coroutine (≈ Compose's LaunchedEffect + delay).
 static Element ProgressCard() {
     auto progress = watch(0.0f);
     LaunchedEffect(0, [progress]() -> Effect {
@@ -113,7 +113,7 @@ static Element ProgressCard() {
 static Element ItemList() {
     auto selected = watch(-1);
     auto flash = watch(-1);
-    // Restart when the selection changes: a keyed LaunchedEffect (â‰ Compose).
+    // Restart when the selection changes: a keyed LaunchedEffect (≈ Compose).
     LaunchedEffect(selected, [selected, flash]() -> Effect {
         flash = (int)selected;
         co_await delay(1200);
@@ -157,16 +157,16 @@ static Element ItemList() {
                          .background(currentTheme().primary.withAlpha(30))
                          .cornerRadius(6),
                Text("Picked item " + std::to_string(flash + 1) +
-                        " â€” effect restarted by the key change",
+                        " — effect restarted by the key change",
                     currentTheme().caption, currentTheme().primary)
            )),
         Spacer(Modifier{}.size(0, 4)),
-        Text("Each section is its own composable â€” clicking one recomposes only that section.",
+        Text("Each section is its own composable — clicking one recomposes only that section.",
              currentTheme().caption, currentTheme().textSecondary)
     );
 }
 
-// Text input â€” the field is controlled by a State<std::string>; the greeting
+// Text input — the field is controlled by a State<std::string>; the greeting
 // below reads the same state, so typing recomposes only this card.
 static Element NameCard() {
     auto name = watch(std::string(""));
@@ -178,14 +178,14 @@ static Element NameCard() {
         Spacer(Modifier{}.size(0, 8)),
         TextField(name, Modifier{}.fillMaxWidth()),
         Spacer(Modifier{}.size(0, 8)),
-        Text(n.empty() ? "Hello, stranger â€” click the field and type."
+        Text(n.empty() ? "Hello, stranger — click the field and type."
                        : "Hello, " + n + "!",
              currentTheme().body,
              n.empty() ? currentTheme().textSecondary : currentTheme().primary)
     );
 }
 
-// Multi-line text â€” word-wraps, Enter adds lines, arrows move the caret.
+// Multi-line text — word-wraps, Enter adds lines, arrows move the caret.
 // The char counter below reads the same state, so typing recomposes this card.
 static Element NotesCard() {
     auto notes = watch(std::string(""));
@@ -197,13 +197,13 @@ static Element NotesCard() {
         Spacer(Modifier{}.size(0, 8)),
         TextArea(notes, Modifier{}.fillMaxWidth().height(90)),
         Spacer(Modifier{}.size(0, 8)),
-        Text("Type, press Enter, use the arrows â€” " +
+        Text("Type, press Enter, use the arrows — " +
                  std::to_string(static_cast<int>(n.size())) + " chars",
              currentTheme().caption, currentTheme().textSecondary)
     );
 }
 
-// Slider â€” click/drag the track, arrows nudge; the % label reads the same
+// Slider — click/drag the track, arrows nudge; the % label reads the same
 // state, so dragging recomposes this card.
 static Element VolumeCard() {
     auto volume = watch(0.5f);
@@ -227,7 +227,7 @@ static Element VolumeCard() {
                       .background(currentTheme().surface).cornerRadius(8)
                       .border(currentTheme().border),
             For(24, [](int i) -> Element {
-                // Distinct, well-spread colors (golden-ratio hash) â€” visible
+                // Distinct, well-spread colors (golden-ratio hash) — visible
                 // on BOTH themes (regression: i*41 produced near-black
                 // swatches that vanished on the dark surface, looking like
                 // holes in the strip). i+1 keeps the first swatch off black.
@@ -241,7 +241,7 @@ static Element VolumeCard() {
     );
 }
 
-// A tiny dot that pulses with the frame clock (â‰ Compose withFrameMillis).
+// A tiny dot that pulses with the frame clock (≈ Compose withFrameMillis).
 static Element FramePulse() {
     auto t = watch(0.0f);
     LaunchedEffect(0, [t]() -> Effect {
@@ -257,7 +257,7 @@ static Element FramePulse() {
 }
 
 // ---------------------------------------------------------------------------
-// Screen â€” the UI itself. Reads the active theme via currentTheme(); `dark`
+// Screen — the UI itself. Reads the active theme via currentTheme(); `dark`
 // is passed in by value (State copies share storage), so the toggle in the
 // header flips it and the whole screen re-themes.
 // ---------------------------------------------------------------------------
@@ -270,7 +270,7 @@ static Element MainScreen(State<bool> dark) {
             Column(
                 Text("Miune", currentTheme().title),
                 Spacer(Modifier{}.size(0, 4)),
-                Text("A Jetpack-Compose-style declarative UI library for C++ â€” no lambdas, no scopes",
+                Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
                      currentTheme().body, currentTheme().textSecondary)
             ),
             Spacer(Modifier{}.weight(1)),
@@ -291,14 +291,14 @@ static Element MainScreen(State<bool> dark) {
         Spacer(Modifier{}.size(12, 0)),
         ItemList,
         Spacer(Modifier{}.size(12, 0)),
-        Text("Esc to close Â· Tab to navigate Â· try the buttons, switch, "
+        Text("Esc to close · Tab to navigate · try the buttons, switch, "
              "the name field, notes, and the animated bar",
              currentTheme().caption, currentTheme().textSecondary)
     );
 }
 
 // ---------------------------------------------------------------------------
-// App root â€” establishes the theme for everything below, exactly like
+// App root — establishes the theme for everything below, exactly like
 // Compose's MaterialTheme { } wrapping the app content.
 // ---------------------------------------------------------------------------
 static Element MiuneApp() {
@@ -317,7 +317,7 @@ int main(int argc, char** argv) {
             return saveScreenshot(elementRoot(MiuneApp), 860, 1140, argv[i + 1]) ? 0 : 1;
     }
     return App(
-        Modifier{}.title("Miune â€” Declarative UI for C++")
+        Modifier{}.title("Miune — Declarative UI for C++")
                   .size(860, 1140)
                   .backend(backend),
         MiuneApp
