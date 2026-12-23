@@ -16,6 +16,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
+  longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
+  cast to `HWND`.
 - **Vulkan by default:** `App` draws with Vulkan. Where Vulkan cannot start, or Miune was built
   without it, Direct2D draws instead and the error handler is told. An app no longer needs
   `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in

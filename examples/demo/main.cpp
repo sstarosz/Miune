@@ -17,7 +17,7 @@
 #include <memory>
 #include <string>
 
-#include "miune/backend/win32/app.hpp"
+#include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
 #include "miune/core/effect.hpp"
 #include "miune/core/element.hpp"

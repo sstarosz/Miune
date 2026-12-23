@@ -195,7 +195,7 @@ Everything is built from plain expressions: widgets are functions that return an
 `Element`, and containers take their children as arguments.
 
 ```cpp
-#include <miune/backend/win32/app.hpp>
+#include <miune/app.hpp>
 #include <miune/miune.hpp>
 using namespace miune;
 
@@ -1085,7 +1085,7 @@ The same engine can also be driven through an explicit `ComposeScope&`. This
 form still works and is tested, but new code should use the API above.
 
 ```cpp
-#include <miune/backend/win32/app.hpp>
+#include <miune/app.hpp>
 #include <miune/core/widgets.hpp>
 using namespace miune;
 
@@ -1148,7 +1148,7 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 - `Miune::core`: the backend-agnostic, header-only core. `#include <miune/miune.hpp>`.
 - `Miune::app`: what an app links on every platform. It is `Miune::win32` on Windows; on
   Linux it draws pictures without a window (`OffscreenView`).
-- `Miune::win32`: the Win32 host (`App`, `D2DCanvas`), Windows only. Brings
+- `Miune::win32`: the window (`App`, in `<miune/app.hpp>`) and `D2DCanvas`, Windows only. Brings
   `Miune::core` and the system libraries with it.
 - `Miune::vulkan`: the Vulkan canvas, present when the package was built with the Vulkan SDK.
   The config file finds Vulkan for you. `App` draws with it; where Vulkan cannot start,

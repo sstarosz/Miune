@@ -7,7 +7,7 @@
 // and the program exits immediately.
 
 #ifdef _WIN32
-#include <miune/backend/win32/app.hpp>
+#include <miune/app.hpp>
 #else
 #include <miune/core/composer.hpp>
 #endif
