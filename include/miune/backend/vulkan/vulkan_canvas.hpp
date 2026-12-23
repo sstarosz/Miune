@@ -7,7 +7,8 @@
 //
 // On Windows it draws into a window or offscreen, and DirectWrite (the same
 // engine as the Direct2D backend) shapes and rasterizes the text. On Linux it
-// draws offscreen only, and draws no text.
+// draws offscreen only; text goes through fontconfig, HarfBuzz and FreeType,
+// and the default "Segoe UI" stands for the desktop's sans-serif font.
 //
 // The renderer keeps its OWN persistent composition image: frames render
 // into it with LOAD (so dirty-region repaints preserve the previous frame)

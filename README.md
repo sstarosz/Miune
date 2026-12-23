@@ -168,8 +168,9 @@ build\examples\Release\miune_demo.exe          rem the demo (add --vulkan for th
 ```
 
 Other presets: `debug` (build/test), `asan` (MSVC AddressSanitizer), and
-`linux` (core, tests and the Vulkan canvas, which draws only offscreen there and without
-text; no window backend yet).
+`linux` (core, tests and the Vulkan canvas, which draws only offscreen there; no window
+backend yet). On Linux the Vulkan canvas also needs the development packages of fontconfig,
+FreeType and HarfBuzz: `fontconfig-devel freetype-devel harfbuzz-devel` on Fedora.
 
 Repository layout:
 
@@ -373,13 +374,13 @@ assert(scene.errors.empty());
 
 ### Pictures without a window
 
-On Windows, `miune/backend/win32/offscreen.hpp` (in `Miune::win32`) draws a UI
-into a picture in memory, with the same Direct2D drawing and DirectWrite fonts
-as a window, but with no window on screen. For screenshots in scripts and docs,
+`miune/backend/offscreen.hpp` (in `Miune::app`) draws a UI
+into a picture in memory, with the same drawing and fonts as a window (Direct2D
+and DirectWrite on Windows, Vulkan on Linux), but with no window on screen. For screenshots in scripts and docs,
 and for tests that look at the pixels:
 
 ```cpp
-#include <miune/backend/win32/offscreen.hpp>
+#include <miune/backend/offscreen.hpp>
 
 Bitmap shot = miune::renderToBitmap(elementRoot(MainScreen), 1280, 800);
 miune::savePng(shot, "screen.png");
@@ -392,8 +393,8 @@ miune::savePng(view.picture(), "open.png");
 ```
 
 `savePng` and `encodePng` (`<miune/core/png.hpp>`) write any `Bitmap` as a PNG
-file, on any platform. `D2DCanvas::initOffscreen(width, height, scale)` and
-`pixels()` are the canvas underneath, for a host of your own.
+file, on any platform. `initOffscreen(width, height, scale)` and `pixels()` of
+`D2DCanvas` and `VulkanCanvas` are the canvas underneath, for a host of your own.
 
 ## Text input
 
@@ -1146,6 +1147,8 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 ```
 
 - `Miune::core`: the backend-agnostic, header-only core. `#include <miune/miune.hpp>`.
+- `Miune::app`: what an app links on every platform. It is `Miune::win32` on Windows; on
+  Linux it draws pictures without a window (`OffscreenView`).
 - `Miune::win32`: the Win32 host (`App`, `D2DCanvas`), Windows only. Brings
   `Miune::core` and the system libraries with it.
 - `Miune::vulkan`: the Vulkan canvas, present when the package was built with

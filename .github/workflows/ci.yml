@@ -76,8 +76,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Vulkan headers and a software driver
-        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers
+      - name: Vulkan headers, a software driver, and the text libraries
+        run: >
+          sudo apt-get update && sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers
+          libfontconfig-dev libfreetype-dev libharfbuzz-dev fonts-noto-core
 
       - name: Configure
         run: cmake --preset linux
