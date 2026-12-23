@@ -54,6 +54,7 @@ if(TARGET miune_vulkan)
   miune_add_test(vulkan_offscreen_tests backend/vulkan_offscreen_tests.cpp
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/visual
     LIBS Miune::vulkan)
+  miune_add_test(vulkan_text_tests backend/vulkan_text_tests.cpp LIBS Miune::vulkan)
 endif()
 if(WIN32 AND TARGET miune_vulkan)
   miune_add_test(vulkan_tests backend/vulkan_tests.cpp
@@ -65,8 +66,10 @@ endif()
 # ---- backend: the Win32 host loop (opens a real window for a moment) -----------
 if(TARGET miune_win32)
   miune_add_test(app_tests backend/app_tests.cpp LIBS Miune::win32)
+endif()
+if(TARGET miune_app)
   # Draws into a picture in memory: no window.
-  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::win32)
+  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::app)
 endif()
 
 # tests/consumer is NOT part of this build: it is a separate project that

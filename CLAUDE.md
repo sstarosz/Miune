@@ -78,8 +78,8 @@ ctest --preset default -E app_tests
 - Drive compositions with `test::Scene` (`miune/testing/recording_canvas.hpp`):
   it records draw calls, and you can click, move and advance time.
 - For real pixels, use `OffscreenView` / `renderToBitmap`
-  (`miune/backend/win32/offscreen.hpp`). It draws with Direct2D into memory,
-  with no window.
+  (`miune/backend/offscreen.hpp`). It draws into memory, with Direct2D on Windows
+  and Vulkan on Linux, with no window.
 - Never take screenshots of the desktop and never control the user's computer.
   When you need to see how something looks, render it offscreen.
 

@@ -1,6 +1,7 @@
 // Miune — drawing a composition into a picture in memory, with no window: for
 // screenshots in scripts and docs, and for tests that look at what is drawn.
-// Text, shapes and images look as they do in a window, with the same fonts.
+// Text, shapes and images look as they do in a window, with the same fonts. It
+// draws with Direct2D on Windows and with Vulkan elsewhere.
 //
 //   Bitmap shot = miune::renderToBitmap(miune::elementRoot(MainScreen), 1280, 800);
 //   miune::savePng(shot, "screen.png");
@@ -13,10 +14,10 @@
 //   miune::savePng(view.picture(), "open.png");
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
-#include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/core/canvas.hpp"
 #include "miune/core/composer.hpp"
 
@@ -32,10 +33,12 @@ inline namespace v1 {
 class OffscreenView {
 public:
     OffscreenView(Composer::RootFn root, int width, int height, float scale = 1.f);
+    ~OffscreenView();
     OffscreenView(const OffscreenView&) = delete;
     OffscreenView& operator=(const OffscreenView&) = delete;
 
-    // False when Direct2D, DirectWrite or WIC is not there; nothing is drawn then.
+    // False when what it draws with is not there, such as a Vulkan driver;
+    // nothing is drawn then.
     bool ok() const { return m_ok; }
 
     // Runs posted work and due effects, recomposes, and draws the whole
@@ -49,7 +52,7 @@ public:
     void click(int x, int y);
 
     // The picture of the last frame: width * scale x height * scale pixels.
-    Bitmap picture() const { return m_canvas.pixels(); }
+    Bitmap picture() const;
 
     // What the Composer reported, such as a section that threw.
     const std::vector<std::string>& errors() const { return m_errors; }
@@ -58,7 +61,8 @@ public:
     Composer& composer() { return m_composer; }
 
 private:
-    D2DCanvas m_canvas; // before m_composer, which measures with it
+    struct Target; // the platform's canvas
+    std::unique_ptr<Target> m_target; // before m_composer, which measures with it
     std::vector<std::string> m_errors;
     Composer m_composer;
     int m_width;

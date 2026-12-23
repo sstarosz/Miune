@@ -1,11 +1,11 @@
 // Miune — tests for drawing into a picture with no window (OffscreenView,
-// renderToBitmap): real Direct2D drawing and DirectWrite text, no window.
+// renderToBitmap): real drawing and text, no window.
 
 #include <cstdint>
 #include <cstdio>
 #include <string>
 
-#include "miune/backend/win32/offscreen.hpp"
+#include "miune/backend/offscreen.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;

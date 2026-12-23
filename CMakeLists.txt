@@ -23,7 +23,7 @@ list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 # library targets.
 option(MIUNE_BUILD_TESTS    "Build Miune's tests"    ${PROJECT_IS_TOP_LEVEL})
 option(MIUNE_BUILD_EXAMPLES "Build Miune's examples" ${PROJECT_IS_TOP_LEVEL})
-option(MIUNE_VULKAN         "Build the Vulkan canvas backend (needs the Vulkan SDK; offscreen only on Linux)" ON)
+option(MIUNE_VULKAN         "Build the Vulkan canvas backend (needs the Vulkan SDK; offscreen only on Linux, where text needs fontconfig, FreeType and HarfBuzz)" ON)
 option(MIUNE_INSTALL        "Generate install/export rules" ${PROJECT_IS_TOP_LEVEL})
 
 include(MiuneWarnings)   # miune_warnings: build-only, never exported
@@ -44,7 +44,7 @@ target_compile_features(miune_core INTERFACE cxx_std_23)
 
 set(MIUNE_EXPORTED_TARGETS miune_core)
 
-# ---- Miune::vulkan (optional; on Linux it draws offscreen only, without text) ----
+# ---- Miune::vulkan (optional; on Linux it draws offscreen only) ----
 set(MIUNE_HAS_VULKAN OFF)
 if(MIUNE_VULKAN)
   find_package(Vulkan)
@@ -59,9 +59,12 @@ if(MIUNE_VULKAN)
         COMPILE_DEFINITIONS VK_USE_PLATFORM_WIN32_KHR)
       target_link_libraries(miune_vulkan PRIVATE dwrite)
     else()
+      find_package(PkgConfig REQUIRED)
+      pkg_check_modules(MIUNE_TEXT REQUIRED IMPORTED_TARGET fontconfig freetype2 harfbuzz)
       target_sources(miune_vulkan PRIVATE
         src/backend/vulkan/no_surface.cpp
-        src/backend/vulkan/no_text.cpp)
+        src/backend/vulkan/freetype_text.cpp)
+      target_link_libraries(miune_vulkan PRIVATE PkgConfig::MIUNE_TEXT)
     endif()
     if(MSVC)
       target_compile_definitions(miune_vulkan PRIVATE _CRT_SECURE_NO_WARNINGS)   # getenv
@@ -84,7 +87,7 @@ if(WIN32)
   add_library(miune_win32 STATIC
     src/backend/win32/app.cpp
     src/backend/win32/d2d_canvas.cpp
-    src/backend/win32/offscreen.cpp)
+    src/backend/offscreen.cpp)
   add_library(Miune::win32 ALIAS miune_win32)
   set_target_properties(miune_win32 PROPERTIES EXPORT_NAME win32)
   # System libs are PUBLIC so consumers link them transitively.
@@ -97,6 +100,23 @@ if(WIN32)
     target_compile_definitions(miune_win32 PRIVATE MIUNE_HAS_VULKAN=1)
   endif()
   list(APPEND MIUNE_EXPORTED_TARGETS miune_win32)
+endif()
+
+# ---- Miune::app (what an app links, under one name on every platform) --------------
+# Windows: Miune::win32. Linux: drawing into pictures (OffscreenView), no window yet.
+if(WIN32)
+  add_library(miune_app INTERFACE)
+  target_link_libraries(miune_app INTERFACE Miune::win32)
+elseif(MIUNE_HAS_VULKAN)
+  add_library(miune_app STATIC src/backend/offscreen.cpp)
+  target_link_libraries(miune_app
+    PUBLIC Miune::core
+    PRIVATE Miune::vulkan $<BUILD_INTERFACE:miune_warnings>)
+endif()
+if(TARGET miune_app)
+  add_library(Miune::app ALIAS miune_app)
+  set_target_properties(miune_app PROPERTIES EXPORT_NAME app)
+  list(APPEND MIUNE_EXPORTED_TARGETS miune_app)
 endif()
 
 # ---- tests / examples -----------------------------------------------------------
