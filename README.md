@@ -168,8 +168,9 @@ build\examples\Release\miune_demo.exe          rem the demo (add --vulkan for th
 ```
 
 Other presets: `debug` (build/test), `asan` (MSVC AddressSanitizer), and
-`linux` (core, tests and the Vulkan canvas, which draws only offscreen there and without
-text; no window backend yet).
+`linux` (core, tests and the Vulkan canvas, which draws only offscreen there; no window
+backend yet). On Linux the Vulkan canvas also needs the development packages of fontconfig,
+FreeType and HarfBuzz: `fontconfig-devel freetype-devel harfbuzz-devel` on Fedora.
 
 Repository layout:
 
