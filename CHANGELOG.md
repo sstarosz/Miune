@@ -13,6 +13,10 @@ While the version is 0.x, a minor release may break the API.
   picture in memory and `pixels()` reads it back, as with `D2DCanvas`. The Vulkan canvas now
   builds on Linux too, where it draws offscreen only. Its header no longer
   includes `<windows.h>`.
+- **`OffscreenView` on Linux:** `OffscreenView`, `renderToBitmap` and `saveScreenshot` draw
+  there with Vulkan, and `miune_screenshots` runs. Their header moved to
+  `<miune/backend/offscreen.hpp>`, and they are in the new target `Miune::app`, which an app
+  links on every platform.
 - **Text on Linux:** the Vulkan canvas draws text with fontconfig, HarfBuzz and FreeType, with
   the user's smoothing settings. "Segoe UI", the default font, stands for the desktop's
   sans-serif font there.

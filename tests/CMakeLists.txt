@@ -66,8 +66,10 @@ endif()
 # ---- backend: the Win32 host loop (opens a real window for a moment) -----------
 if(TARGET miune_win32)
   miune_add_test(app_tests backend/app_tests.cpp LIBS Miune::win32)
+endif()
+if(TARGET miune_app)
   # Draws into a picture in memory: no window.
-  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::win32)
+  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::app)
 endif()
 
 # tests/consumer is NOT part of this build: it is a separate project that

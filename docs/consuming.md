@@ -6,6 +6,7 @@ give you the same targets:
 | Target          | What it is                                                     |
 |-----------------|----------------------------------------------------------------|
 | `Miune::core`   | Header-only core and DSL, any platform. `#include <miune/miune.hpp>` |
+| `Miune::app`    | What an app links, on every platform: `Miune::win32` on Windows, pictures without a window (`OffscreenView`) on Linux. |
 | `Miune::win32`  | Win32 window host (`App`, Direct2D canvas). Windows only.       |
 | `Miune::vulkan` | Vulkan canvas. On Linux it draws offscreen only. Present when Miune was built with the Vulkan SDK. |
 

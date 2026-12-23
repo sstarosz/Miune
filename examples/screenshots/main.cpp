@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-#include "miune/backend/win32/offscreen.hpp"
+#include "miune/backend/offscreen.hpp"
 #include "miune/core/arguments.hpp"
 #include "miune/core/png.hpp"
 #include "miune/miune.hpp"
@@ -408,7 +408,7 @@ int Save(const Scene& scene, const std::filesystem::path& dir, float scale) {
                        scene.height,
                        scale);
     if (!view.ok()) {
-        std::fprintf(stderr, "Direct2D is not available\n");
+        std::fprintf(stderr, "No canvas is available to draw with\n");
         return 1;
     }
     if (scene.act) scene.act(view);

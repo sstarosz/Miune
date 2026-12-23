@@ -1,20 +1,40 @@
-#include "miune/backend/win32/offscreen.hpp"
+#include "miune/backend/offscreen.hpp"
 
 #include <cstdio>
 #include <utility>
 
+#ifdef _WIN32
+#include "miune/backend/win32/d2d_canvas.hpp"
+#else
+#include "miune/backend/vulkan/vulkan_canvas.hpp"
+#endif
 #include "miune/core/png.hpp"
 
 namespace miune {
 inline namespace v1 {
 
+struct OffscreenView::Target {
+#ifdef _WIN32
+    D2DCanvas canvas;
+#else
+    VulkanCanvas canvas;
+#endif
+};
+
 OffscreenView::OffscreenView(Composer::RootFn root, int width, int height, float scale)
-    : m_composer(std::move(root)), m_width(width), m_height(height) {
-    m_ok = m_canvas.initOffscreen(width, height, scale);
+    : m_target(std::make_unique<Target>()), m_composer(std::move(root)), m_width(width),
+      m_height(height) {
+    m_ok = m_target->canvas.initOffscreen(width, height, scale);
     m_composer.setErrorHandler([this](const std::string& e) { m_errors.push_back(e); });
-    if (m_ok) m_composer.setMeasureCanvas(&m_canvas);
+    if (m_ok) m_composer.setMeasureCanvas(&m_target->canvas);
     m_composer.setViewport(width, height);
     frame();
+}
+
+OffscreenView::~OffscreenView() = default;
+
+Bitmap OffscreenView::picture() const {
+    return m_target->canvas.pixels();
 }
 
 bool OffscreenView::frame() {
@@ -23,11 +43,12 @@ bool OffscreenView::frame() {
     if (!m_composer.update() || !m_ok) return false;
     Rect dirty;
     (void)m_composer.takeDirtyRegion(dirty); // the whole picture is drawn anew
-    m_canvas.beginFrame();
-    m_canvas.fillRect(Rect{0, 0, m_width, m_height}, Colors::background);
-    m_composer.draw(m_canvas);
-    m_canvas.endFrame();
-    m_ok = m_canvas.ok();
+    auto& canvas = m_target->canvas;
+    canvas.beginFrame();
+    canvas.fillRect(Rect{0, 0, m_width, m_height}, Colors::background);
+    m_composer.draw(canvas);
+    canvas.endFrame();
+    m_ok = canvas.ok();
     return true;
 }
 
@@ -52,7 +73,7 @@ bool saveScreenshot(Composer::RootFn root, int width, int height, const std::str
                     float scale) {
     std::string error;
     const Bitmap shot = renderToBitmap(std::move(root), width, height, scale);
-    if (shot.empty()) error = "Direct2D is not available";
+    if (shot.empty()) error = "no canvas is available to draw with";
     else if (savePng(shot, path, &error)) return true;
     std::fprintf(stderr, "%s: %s\n", path.c_str(), error.c_str());
     return false;

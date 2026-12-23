@@ -87,7 +87,7 @@ if(WIN32)
   add_library(miune_win32 STATIC
     src/backend/win32/app.cpp
     src/backend/win32/d2d_canvas.cpp
-    src/backend/win32/offscreen.cpp)
+    src/backend/offscreen.cpp)
   add_library(Miune::win32 ALIAS miune_win32)
   set_target_properties(miune_win32 PROPERTIES EXPORT_NAME win32)
   # System libs are PUBLIC so consumers link them transitively.
@@ -100,6 +100,23 @@ if(WIN32)
     target_compile_definitions(miune_win32 PRIVATE MIUNE_HAS_VULKAN=1)
   endif()
   list(APPEND MIUNE_EXPORTED_TARGETS miune_win32)
+endif()
+
+# ---- Miune::app (what an app links, under one name on every platform) --------------
+# Windows: Miune::win32. Linux: drawing into pictures (OffscreenView), no window yet.
+if(WIN32)
+  add_library(miune_app INTERFACE)
+  target_link_libraries(miune_app INTERFACE Miune::win32)
+elseif(MIUNE_HAS_VULKAN)
+  add_library(miune_app STATIC src/backend/offscreen.cpp)
+  target_link_libraries(miune_app
+    PUBLIC Miune::core
+    PRIVATE Miune::vulkan $<BUILD_INTERFACE:miune_warnings>)
+endif()
+if(TARGET miune_app)
+  add_library(Miune::app ALIAS miune_app)
+  set_target_properties(miune_app PROPERTIES EXPORT_NAME app)
+  list(APPEND MIUNE_EXPORTED_TARGETS miune_app)
 endif()
 
 # ---- tests / examples -----------------------------------------------------------
