@@ -54,6 +54,7 @@ if(TARGET miune_vulkan)
   miune_add_test(vulkan_offscreen_tests backend/vulkan_offscreen_tests.cpp
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/visual
     LIBS Miune::vulkan)
+  miune_add_test(vulkan_text_tests backend/vulkan_text_tests.cpp LIBS Miune::vulkan)
 endif()
 if(WIN32 AND TARGET miune_vulkan)
   miune_add_test(vulkan_tests backend/vulkan_tests.cpp
