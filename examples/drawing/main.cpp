@@ -1,4 +1,4 @@
-// Miune â€” custom drawing with DrawArea.
+// Miune — custom drawing with DrawArea.
 //
 // DrawPlot draws an endless grid and curve through a view, an Affine2D that
 // maps the plot to the element: dragging moves it, the wheel zooms at the
@@ -211,7 +211,7 @@ int main(int argc, char** argv) {
             return saveScreenshot(elementRoot(DrawingApp), 720, 600, argv[i + 1]) ? 0 : 1;
     }
     return App(
-        Modifier{}.title("Miune â€” Custom drawing").size(720, 600).backend(backend),
+        Modifier{}.title("Miune — Custom drawing").size(720, 600).backend(backend),
         DrawingApp
     ).run();
 }
