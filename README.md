@@ -300,8 +300,10 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   compile, because it would do the work again on every run.
 - **`watch(value)`** computes `value` on every run and uses it only the first time, so
   keep it cheap.
-- **Lifetime:** they are destroyed when the section leaves the screen, the last one made
-  first. A stored thread may use an object stored above it.
+- **Lifetime:** they are destroyed when the section leaves the screen, or when the window
+  closes, before `App::run()` returns. Sections inside go before the section around them,
+  and within one section the last one made goes first. So a stored thread may use an object
+  stored above it, and an inner section may use what an outer one stores.
 - Call them on every run of the section, not inside an `if`: they are found by their order.
 
 ## Theming

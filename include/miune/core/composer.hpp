@@ -244,6 +244,9 @@ public:
     // ---- frame -----------------------------------------------------------
     // Recomposition + layout if needed. Returns true when a repaint is due.
     bool update() {
+        if (closed_) {
+            return false;
+        }
         bool changed = false;
         if (needsRecompose()) {
             recomposeAll();
@@ -392,6 +395,11 @@ public:
     void scheduleEffectFrame(int id);
     void runEffects(long long nowMs);
     void cancelAllEffects();
+
+    // Takes everything off the screen, as when the window closes: effects stop,
+    // and what each part keeps is destroyed, inner parts before the part around
+    // them. After it, update() builds nothing. The destructor calls it too.
+    void close();
     // When the host must call runEffects() next: the earliest pending delay()
     // deadline, or nowMs() when an effect waits for the next frame. -1 when no
     // effect is waiting, so an idle host needs no timer.
@@ -464,6 +472,7 @@ private:
 
     Canvas* measureCanvas_ = nullptr;
     Node* rootNode_ = nullptr;
+    bool closed_ = false;
 
     // interaction state
     Node* hoverNode_ = nullptr;
@@ -1044,7 +1053,7 @@ inline Composer::Composer(RootFn root) : rootFn_(std::move(root)) {}
 
 inline Composer::~Composer() {
     if (detail::tlsCurrentComposer == this) detail::tlsCurrentComposer = nullptr;
-    cancelAllEffects();
+    close();
     // States can outlive this Composer (globals, handles held by the app):
     // unsubscribe, so a later write does not notify a destroyed Composer.
     for (auto& g : groups_) {
@@ -1053,6 +1062,22 @@ inline Composer::~Composer() {
     }
     // Last: from here on other threads may destroy what a SharedState showed.
     postQueue_->close();
+}
+
+inline void Composer::close() {
+    if (closed_) {
+        return;
+    }
+    closed_ = true;
+    cancelAllEffects();
+    // From the root down: each group lets go of its children before what it
+    // keeps itself, so an inner part never outlives an object it uses.
+    if (root_) {
+        deactivateGroup(*root_);
+    }
+    root_ = nullptr;
+    rootNode_ = nullptr;
+    hitRegions_.clear();
 }
 
 inline bool Composer::runPosted() {

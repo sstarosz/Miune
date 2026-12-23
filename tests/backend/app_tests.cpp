@@ -33,7 +33,17 @@ Element EffectSection() {
     return Text("effects running");
 }
 
+// Notes when the screen's stored object is destroyed.
+bool g_storedIsGone = false;
+struct Stored {
+    Stored() = default;
+    Stored(const Stored&) = delete;
+    Stored& operator=(const Stored&) = delete;
+    ~Stored() { g_storedIsGone = true; }
+};
+
 Element Screen() {
+    store<Stored>();
     auto count = watch(0);
     g_shown = count.get();
     return Column(
@@ -110,6 +120,7 @@ void drive(HWND hwnd) {
 // has a non-zero wParam, which must not end up as the exit code.)
 int runApp(bool full) {
     g_shown = -1;
+    g_storedIsGone = false;
     App app(Modifier{}.title("Miune app test").size(320, 260), Screen);
     std::thread driver([&app, full] {
         if (waitFor([] { return g_shown == 0; })) {
@@ -120,6 +131,8 @@ int runApp(bool full) {
         PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     const int code = app.run();
+    // The App itself is still alive here.
+    report(g_storedIsGone, "what the screen stores is destroyed before run() returns");
     driver.join();
     return code;
 }
