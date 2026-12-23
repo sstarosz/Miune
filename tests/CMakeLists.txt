@@ -62,6 +62,12 @@ if(WIN32 AND TARGET miune_vulkan)
     LIBS Miune::vulkan d2d1 dwrite windowscodecs ole32   # D2D reference text
     WORKDIR ${PROJECT_SOURCE_DIR})
 endif()
+foreach(t vulkan_offscreen_tests vulkan_text_tests vulkan_tests)
+  if(TEST ${t})
+    # Without a Vulkan driver they say so and do nothing.
+    set_tests_properties(${t} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
+  endif()
+endforeach()
 
 # ---- backend: the Win32 host loop (opens a real window for a moment) -----------
 if(TARGET miune_win32)

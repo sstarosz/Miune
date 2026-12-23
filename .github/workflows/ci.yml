@@ -66,9 +66,26 @@ jobs:
       - name: Build
         run: cmake --build --preset asan
 
+      # The runner has no GPU. Mesa's lavapipe draws on the CPU. It goes in the
+      # registry because Vulkan ignores VK_DRIVER_FILES for an administrator,
+      # which the runner is.
+      - name: Software Vulkan driver
+        run: |
+          $archive = "$env:RUNNER_TEMP/mesa.7z"
+          $folder = "$env:RUNNER_TEMP/mesa"
+          curl.exe -sSfL --retry 3 -o $archive https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+          if ((Get-FileHash $archive).Hash -ne "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08") { throw "The driver is not the expected file" }
+          7z e $archive "-o$folder" x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json
+          $drivers = "HKLM:/SOFTWARE/Khronos/Vulkan/Drivers"
+          New-Item -Force $drivers | Out-Null
+          New-ItemProperty $drivers -Name (Resolve-Path "$folder/lvp_icd.x86_64.json").Path -PropertyType DWord -Value 0
+
       # MSVC ASan has no leak detection; the test preset halts on the first error.
       - name: Test
-        run: ctest --preset asan --parallel 4
+        run: |
+          ctest --preset asan --parallel 4 | Tee-Object -Variable results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($results -match "Skipped") { throw "A test was skipped: Vulkan did not start" }
 
   linux-gcc:
     name: Linux (GCC)
@@ -88,7 +105,10 @@ jobs:
         run: cmake --build --preset linux --parallel
 
       - name: Test
-        run: ctest --preset linux --parallel 4
+        shell: bash   # with pipefail
+        run: |
+          ctest --preset linux --parallel 4 | tee results.txt
+          if grep Skipped results.txt; then echo "Vulkan did not start"; exit 1; fi
 
       - name: Install package
         run: cmake --install build-linux --prefix install
