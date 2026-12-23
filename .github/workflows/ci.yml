@@ -55,7 +55,11 @@ jobs:
           arch: x64
 
       - name: Configure
-        run: cmake --preset asan
+        # This job also builds the Vulkan canvas; without the libraries CMake
+        # skips it.
+        run: |
+          cmake --preset asan -DVCPKG_MANIFEST_FEATURES=vulkan
+          if (-not (Select-String -Quiet "^Vulkan_LIBRARY:.*vulkan-1" build-asan/CMakeCache.txt)) { throw "Vulkan was not found" }
 
       - name: Build
         run: cmake --build --preset asan
