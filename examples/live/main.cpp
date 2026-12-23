@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include "miune/backend/win32/app.hpp"
+#include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
 #include "miune/miune.hpp"
 

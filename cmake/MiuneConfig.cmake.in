@@ -9,7 +9,7 @@
 #                  OffscreenView without a window on Linux.
 #                  #include <miune/backend/offscreen.hpp>
 #   Miune::win32   Win32 host (App, D2DCanvas; Direct2D + DirectWrite).
-#                  Windows only: #include <miune/backend/win32/app.hpp>
+#                  Windows only: #include <miune/app.hpp> for App
 #   Miune::vulkan  Vulkan canvas backend, when the package was built with it.
 #
 # Usage:

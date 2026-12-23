@@ -1,27 +1,15 @@
-// Miune — Win32 host: window, message pump, input, and frame loop.
+// Miune — App: a window that shows a composition, with its input and frame loop.
 //
-// The host owns a Composer and drives it like Compose drives a composition:
-// state writes mark the composition dirty; the next WM_PAINT runs
-// recompose -> layout -> draw. When nothing changed, no repaint happens at
-// all, so an idle window costs zero GPU work.
+// The App owns a Composer and drives it like Compose drives a composition:
+// state writes mark the composition dirty; the next paint runs recompose ->
+// layout -> draw. When nothing changed, no repaint happens at all, so an idle
+// window costs zero GPU work.
 #pragma once
-
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0A00
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 #include <functional>
 #include <memory>
 #include <string>
 
-#include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/element.hpp"
 
@@ -89,38 +77,16 @@ public:
     // while the App exists: join your threads before it goes. Functions still
     // waiting when the window closes are dropped. To publish a value, a
     // SharedState is simpler and has no such limits.
-    void post(std::function<void()> fn) { composer_.post(std::move(fn)); }
+    void post(std::function<void()> fn);
 
-    HWND hwnd() const { return hwnd_; }
-    Composer& composer() { return composer_; }
-    Canvas& canvas() { return *canvas_; }
+    // The system's own handle, an HWND on Windows; null while there is no window.
+    void* nativeWindow() const;
+    Composer& composer();
+    Canvas& canvas();
 
 private:
-    static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-    LRESULT handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
-
-    void startCanvas();
-    void onPaint();
-    void onMouse(UINT msg, int px, int py);
-    void onChar(WPARAM wp);
-    void updateViewport();
-    void invalidateIfNeeded();
-    void updateCursor();   // shows Composer::cursor() when it changed
-    void scheduleEffectTimer();
-
-    int toDipX(int px) const;
-    int toDipY(int py) const;
-
-    AppConfig cfg_;
-    HWND hwnd_ = nullptr;
-    std::unique_ptr<Canvas> canvas_;
-    Composer composer_;
-    bool trackingMouse_ = false;
-    int heldButtons_ = 0;   // PointerButton bits; the mouse is captured while any is
-    Cursor shownCursor_ = Cursor::Default;
-    WCHAR pendingHighSurrogate_ = 0;   // first half of an in-flight UTF-16 pair
-    int viewportW_ = 0;
-    int viewportH_ = 0;
+    struct Window;   // one source file for each window system defines it
+    std::unique_ptr<Window> window_;
 };
 
 } // namespace v1

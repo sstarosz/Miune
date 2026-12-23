@@ -10,13 +10,17 @@
 #include <string>
 #include <thread>
 
-#include "miune/backend/win32/app.hpp"
+#include "miune/app.hpp"
 #include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
 
 namespace {
+
+HWND windowOf(const App& app) {
+    return static_cast<HWND>(app.nativeWindow());
+}
 
 std::atomic<int> g_shown{-1};    // the counter value last composed
 std::atomic<int> g_delays{0};    // delay() resumptions
@@ -124,11 +128,11 @@ int runApp(bool full) {
     App app(Modifier{}.title("Miune app test").size(320, 260), Screen);
     std::thread driver([&app, full] {
         if (waitFor([] { return g_shown == 0; })) {
-            if (full) drive(app.hwnd());
+            if (full) drive(windowOf(app));
         } else {
             report(false, "the window paints its first frame");
         }
-        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     const int code = app.run();
     // The App itself is still alive here.
@@ -171,7 +175,7 @@ void pointerTests() {
     std::thread driver([&app] {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if (waitFor([] { return g_drawn == 0; })) {
-            const HWND hwnd = app.hwnd();
+            const HWND hwnd = windowOf(app);
             const int dpi = static_cast<int>(GetDpiForWindow(hwnd));
             const auto post = [&](UINT msg, int x, int y) {
                 PostMessageW(hwnd, msg, 0,
@@ -200,7 +204,7 @@ void pointerTests() {
         } else {
             report(false, "the pointer window paints its first frame");
         }
-        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     app.run();
     driver.join();
@@ -248,8 +252,8 @@ void threadTests() {
                    "a busy thread leaves room to paint");
             report(waitFor([=] { return g_ticks >= ticks + 10; }),
                    "a busy thread leaves room for effects");
-            PostMessageW(app.hwnd(), WM_KEYDOWN, VK_TAB, 0);
-            PostMessageW(app.hwnd(), WM_KEYDOWN, VK_RETURN, 0);
+            PostMessageW(windowOf(app), WM_KEYDOWN, VK_TAB, 0);
+            PostMessageW(windowOf(app), WM_KEYDOWN, VK_RETURN, 0);
             report(waitFor([] { return g_tabs >= 1; }), "a busy thread leaves room for input");
             stop = true;
             flood.join();
@@ -264,7 +268,7 @@ void threadTests() {
             stop = true;
             flood.join();
         }
-        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     app.run();
     driver.join();
@@ -301,7 +305,7 @@ void keyTests() {
             }));
     std::thread driver([&] {
         if (waitFor([] { return fieldText() == "-"; })) {
-            const HWND hwnd = app.hwnd();
+            const HWND hwnd = windowOf(app);
             // (The window's message loop makes the WM_CHAR itself.)
             PostMessageW(hwnd, WM_KEYDOWN, 'K', 0);
             report(waitFor([] { return g_kHits == 1; }),
@@ -331,7 +335,7 @@ void keyTests() {
                    "Escape with nothing focused closes the window");
         } else {
             report(false, "the key window paints its first frame");
-            PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+            PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
         }
     });
     app.run();
@@ -357,11 +361,11 @@ void backendTests() {
                 app.post([&] {
                     direct2d = dynamic_cast<D2DCanvas*>(&app.canvas()) != nullptr;
                     started = app.canvas().ok();
-                    DestroyWindow(app.hwnd());
+                    DestroyWindow(windowOf(app));
                 });
             } else {
                 report(false, "the backend window paints its first frame");
-                PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+                PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
             }
         });
         app.run();
