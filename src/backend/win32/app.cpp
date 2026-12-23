@@ -413,6 +413,9 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd_);
             return 0;
         case WM_DESTROY:
+            // What the screen keeps goes now, before run() returns, not when
+            // the App does.
+            composer_.close();
             PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:

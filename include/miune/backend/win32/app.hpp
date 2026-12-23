@@ -80,7 +80,9 @@ public:
     App(const App&) = delete;
     App& operator=(const App&) = delete;
 
-    int run();   // message loop; returns the exit code (0 when the window closes)
+    // Message loop; returns the exit code (0 when the window closes). What the
+    // screen keeps is destroyed when the window closes, before run() returns.
+    int run();
 
     // Has the UI thread call fn soon, in the order posted, and wakes the window
     // for it. Any thread may call this at any time, also before run(), but only
