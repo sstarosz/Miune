@@ -951,7 +951,8 @@ DrawArea(Modifier{}.fillMaxWidth().height(300)
   `Grab` area shows the arrow.
 - **While pressed:** the pointer of the element the button was pressed on
   stays until the release, also outside of it.
-- **Text fields** show the I-beam by themselves; scrollbars show the arrow.
+- **Text fields** show the I-beam by themselves; buttons, checkboxes,
+  scrollbars and the other controls show the arrow.
 - A custom host shows `Composer::cursor()` after input and after `update()`.
 
 ### Tooltips

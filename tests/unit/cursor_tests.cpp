@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "miune/core/checkbox.hpp"
 #include "miune/core/choice.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/element.hpp"
@@ -55,6 +56,18 @@ static void test_nothing_set() {
     CHECK(s.at(5, 5) == Cursor::Default);
     CHECK(s.at(10, 30) == Cursor::Default);
     std::printf("ok: no pointer set\n");
+}
+
+static void test_checkbox() {
+    State<bool> on = mutableStateOf(false);
+    Scene s(elementRoot([on]() -> Element {
+        return Column(Checkbox(on, "Show", {}, Modifier{}.size(100, 30)),
+                      Checkbox(on, "Show", {}, Modifier{}.size(100, 30).cursor(Cursor::Hand)));
+    }));
+    CHECK(s.at(9, 15) == Cursor::Default);   // the box
+    CHECK(s.at(40, 15) == Cursor::Default);  // the label
+    CHECK(s.at(9, 45) == Cursor::Hand);      // set on the checkbox
+    std::printf("ok: a checkbox shows the arrow\n");
 }
 
 static void test_own_and_inherited() {
@@ -239,6 +252,7 @@ static void test_classic_api() {
 
 int main() {
     test_nothing_set();
+    test_checkbox();
     test_own_and_inherited();
     test_topmost_wins();
     test_text_fields();

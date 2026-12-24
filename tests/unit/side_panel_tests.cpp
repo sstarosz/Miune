@@ -68,6 +68,8 @@ void test_bar_opens_and_closes() {
     CHECK(p.contentW() == 600 - detail::kSidePanelBar);
     CHECK(p.s.canvas.findText("Settings")); // on the bar
     CHECK(!p.s.canvas.findText("Apply"));
+    p.s.composer.handleMouseMove(600 - 10, 150);
+    CHECK(p.s.composer.cursor() == Cursor::Default); // the arrow, as over a button
     p.clickBar();
     CHECK(p.open.get());
     CHECK(p.s.canvas.findText("Apply"));
