@@ -133,7 +133,7 @@ static Element ItemList() {
         // A LAZY list: 1000 items, only the visible window is composed and
         // item nodes are recycled as you scroll.
         LazyColumn(
-            Modifier{}.fillMaxWidth().height(190)
+            Modifier{}.fillMaxWidth().height(96)
                       .background(currentTheme().surface).cornerRadius(8)
                       .border(currentTheme().border),
             1000, 32,
@@ -278,19 +278,19 @@ static Element MainScreen(State<bool> dark) {
         ),
         Spacer(Modifier{}.size(0, 16)),
         CounterCard,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         BonusCard,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         NameCard,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         NotesCard,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         VolumeCard,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         ProgressCard,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         ItemList,
-        Spacer(Modifier{}.size(12, 0)),
+        Spacer(Modifier{}.size(0, 12)),
         Text("Esc to close · Tab to navigate · try the buttons, switch, "
              "the name field, notes, and the animated bar",
              currentTheme().caption, currentTheme().textSecondary)
