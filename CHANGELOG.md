@@ -26,9 +26,12 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
+  and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
+  `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.
 - **Vulkan without a window:** `VulkanCanvas::initOffscreen(width, height, scale)` draws into a
   picture in memory and `pixels()` reads it back, as with `D2DCanvas`. The Vulkan canvas now
-  builds on Linux too, where it draws offscreen only. Its header no longer
+  builds on Linux too. Its header no longer
   includes `<windows.h>`.
 - **`OffscreenView` on Linux:** `OffscreenView`, `renderToBitmap` and `saveScreenshot` draw
   there with Vulkan, and `miune_screenshots` runs. Their header moved to

@@ -22,7 +22,7 @@ namespace miune { inline namespace v1 {
 // Which GPU canvas renders the window (host config carried by the Modifier;
 // consumed by App, ignored by widgets).
 enum class Backend {
-    Vulkan,   // the default; without it, App falls back to Direct2D and reports it
+    Vulkan,   // the default; without it, App on Windows falls back to Direct2D and reports it
     D2D,      // Direct2D (Windows only)
 };
 

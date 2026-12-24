@@ -10,12 +10,19 @@ namespace miune {
 inline namespace v1 {
 namespace detail {
 
+#ifdef _WIN32
+inline constexpr bool kWindowPacesFrames = false;
+inline constexpr bool kFirstDeviceIsDesktops = false;
+#else
+inline constexpr bool kWindowPacesFrames = true; // by Wayland's frame callbacks
+inline constexpr bool kFirstDeviceIsDesktops = true;
+#endif
+
 // Whether the system has the Vulkan loader. No Vulkan function may be called
 // without it.
 bool vulkanInstalled();
 
-// The instance extension a surface for a window needs; nullptr when this
-// platform has no window support.
+// The instance extension a surface for a window needs.
 const char* windowSurfaceExtension();
 
 // A surface that presents to the window, a native handle as Canvas::init

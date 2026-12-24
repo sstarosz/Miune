@@ -12,18 +12,12 @@ project(MiuneConsumer LANGUAGES CXX)
 #   cmake --build out/consumer --config Release
 #   out/consumer/Release/consumer.exe
 #
-# On Windows, COMPONENTS win32 enforces that the backend is present in the
-# installed package; on other platforms the core-only package is used.
+# COMPONENTS app enforces that the window is in the installed package.
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_executable(consumer main.cpp)
 
-if(WIN32)
-  find_package(Miune 0.2 REQUIRED COMPONENTS win32)
-  target_link_libraries(consumer PRIVATE Miune::win32)
-else()
-  find_package(Miune 0.2 REQUIRED)
-  target_link_libraries(consumer PRIVATE Miune::core)
-endif()
+find_package(Miune 0.2 REQUIRED COMPONENTS app)
+target_link_libraries(consumer PRIVATE Miune::app)

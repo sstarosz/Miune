@@ -1,9 +1,8 @@
 # Miune
 
 Miune is a generic C++23 UI library: a header-only core (`include/miune/core`,
-namespace `miune`, inline namespace `v1`) with a window host and a Direct2D canvas for Windows
-(`src/backend/win32`) and a Vulkan canvas (`src/backend/vulkan`), the default. The core
-builds on Linux too, without a host.
+namespace `miune`, inline namespace `v1`) with a window and a Direct2D canvas for Windows
+(`src/backend/win32`), a Wayland window for Linux (`src/backend/wayland`) and a Vulkan canvas (`src/backend/vulkan`), the default.
 
 ## What belongs here
 
@@ -53,7 +52,9 @@ ctest --preset default -E app_tests
 ```
 
 - `app_tests` opens a real window. Leave it to CI and don't run it locally.
-- GCC (the `linux` preset) runs only in CI. Check the Linux jobs on every PR.
+- `wayland_app_tests` opens its window on a compositor inside of the test, so nothing shows on
+  the desktop. It is safe to run anywhere.
+- On a Windows PC, GCC (the `linux` preset) runs only in CI. Check the Linux jobs on every PR.
 - `asan` is the AddressSanitizer preset. CI runs it on Windows and Linux.
 
 ## Code style

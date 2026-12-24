@@ -7,8 +7,9 @@
 //
 // On Windows it draws into a window or offscreen, and DirectWrite (the same
 // engine as the Direct2D backend) shapes and rasterizes the text. On Linux it
-// draws offscreen only; text goes through fontconfig, HarfBuzz and FreeType,
-// and the default "Segoe UI" stands for the desktop's sans-serif font.
+// draws into a Wayland window or offscreen; text goes through fontconfig,
+// HarfBuzz and FreeType, and the default "Segoe UI" stands for the desktop's
+// sans-serif font.
 //
 // The renderer keeps its OWN persistent composition image: frames render
 // into it with LOAD (so dirty-region repaints preserve the previous frame)
@@ -39,9 +40,9 @@ public:
     VulkanCanvas(const VulkanCanvas&) = delete;
     VulkanCanvas& operator=(const VulkanCanvas&) = delete;
 
-    // Creates instance/device/swapchain for the given window (an HWND). False
-    // when that fails, such as on a platform without window support. Once the
-    // device is lost, ok() is false and this starts again on a new one.
+    // Creates instance/device/swapchain for the given window: an HWND, or on
+    // Linux a WaylandWindow*. False when that fails. Once the device is lost,
+    // ok() is false and this starts again on a new one.
     bool init(void* window) override;
     void resize(void* window) override;
     // Draws into a picture in memory instead of a window: `width` x `height`

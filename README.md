@@ -1,13 +1,13 @@
 # Miune
 
 A **Jetpack-Compose-style declarative UI library for C++23**, with a
-native Windows window that Vulkan draws, or Direct2D where there is no Vulkan.
+native window on Windows and Linux that Vulkan draws (on Windows, Direct2D where there is no
+Vulkan).
 
 <img src="docs/images/demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
 
-> **Status:** 0.2 in development (`main` says 0.2.0-dev), an early release. Windows is the only windowed platform; the
-> core and its tests also build on Linux. The API may change between 0.x
-> versions.
+> **Status:** 0.2 in development (`main` says 0.2.0-dev), an early release. It opens
+> windows on Windows and on Linux with Wayland. The API may change between 0.x versions.
 
 Build UI by *composing* small functions instead of mutating a widget tree.
 State is observable: when a MutableState you read changes, **only the
@@ -167,15 +167,16 @@ build\examples\Release\miune_demo.exe          rem the demo (add --direct2d for 
 ```
 
 Other presets: `debug` (build/test), `asan` (MSVC AddressSanitizer), and
-`linux` (core, tests and the Vulkan canvas, which draws only offscreen there; no window
-backend yet). On Linux the Vulkan canvas also needs the development packages of fontconfig,
-FreeType and HarfBuzz: `fontconfig-devel freetype-devel harfbuzz-devel` on Fedora.
+`linux`. On Linux, text needs fontconfig, FreeType and HarfBuzz, and the window needs Wayland,
+libdecor and xkbcommon. On Fedora:
+`sudo dnf install vulkan-loader-devel vulkan-headers fontconfig-devel freetype-devel harfbuzz-devel wayland-devel wayland-protocols-devel libdecor-devel libxkbcommon-devel`.
+The demo is then `build-linux/examples/miune_demo`.
 
 Repository layout:
 
 ```
 include/miune/      public headers (miune.hpp umbrella, core/, backend/)
-src/backend/        win32/ (window host, Direct2D canvas) and vulkan/ (Vulkan canvas)
+src/backend/        win32/ (window, Direct2D canvas), wayland/ (window) and vulkan/ (Vulkan canvas)
 tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
 examples/           demo/, drawing/, live/: one self-contained main.cpp each, with pictures
                     in examples/README.md
@@ -1147,7 +1148,7 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 
 - `Miune::core`: the backend-agnostic, header-only core. `#include <miune/miune.hpp>`.
 - `Miune::app`: what an app links on every platform. It is `Miune::win32` on Windows; on
-  Linux it draws pictures without a window (`OffscreenView`).
+  Linux it is the Wayland window (`App`) and pictures without a window (`OffscreenView`).
 - `Miune::win32`: the window (`App`, in `<miune/app.hpp>`) and `D2DCanvas`, Windows only. Brings
   `Miune::core` and the system libraries with it.
 - `Miune::vulkan`: the Vulkan canvas, present when the package was built with the Vulkan SDK.

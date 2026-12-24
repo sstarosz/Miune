@@ -79,7 +79,7 @@ public:
     // SharedState is simpler and has no such limits.
     void post(std::function<void()> fn);
 
-    // The system's own handle, an HWND on Windows; null while there is no window.
+    // The system's own handle, an HWND on Windows, a wl_surface* on Linux; null while there is no window.
     void* nativeWindow() const;
     Composer& composer();
     Canvas& canvas();
