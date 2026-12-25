@@ -673,6 +673,22 @@ struct SwitchNode : Node {
     }
 };
 
+namespace detail {
+
+// The app may replace a text at any time: moves the caret and the selection's
+// other edge (-1: no selection) back into it.
+inline void keepInText(const std::string& text, int& caret, int& selAnchor) {
+    const auto floor = [&text](int pos) {
+        return static_cast<int>(utf8Floor(text, static_cast<size_t>(std::max(0, pos))));
+    };
+    caret = floor(caret);
+    if (selAnchor >= 0) {
+        selAnchor = floor(selAnchor);
+    }
+}
+
+} // namespace detail
+
 // ---------------------------------------------------------------------------
 // TextFieldNode — single-line editable text.
 //
@@ -807,8 +823,8 @@ struct TextFieldNode : Node {
     // Insert UTF-8 text, replacing the selection if any; writes the State.
     bool handleTextInput(std::string_view text) override {
         std::string cur = value.get();
-        size_t start = static_cast<size_t>(
-            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        detail::keepInText(cur, caret, selAnchor);
+        size_t start = static_cast<size_t>(caret);
         size_t end = start;
         if (hasSelection()) {
             start = static_cast<size_t>(selStart());
@@ -828,8 +844,8 @@ struct TextFieldNode : Node {
     bool handleKeyDown(const KeyEvent& ev, Composer&) override {
         const Key keyCode = ev.key;
         std::string cur = value.get();
-        const size_t pos = static_cast<size_t>(
-            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        detail::keepInText(cur, caret, selAnchor);
+        const size_t pos = static_cast<size_t>(caret);
         const bool shift = ev.shift();
         const bool ctrl = ev.ctrl();
         const bool alt = ev.alt();
@@ -889,9 +905,7 @@ struct TextFieldNode : Node {
 
     void draw(Canvas& cv) override {
         const std::string text = value.get();
-        if (caret < 0) caret = 0;
-        if (caret > static_cast<int>(text.size()))
-            caret = static_cast<int>(text.size());
+        detail::keepInText(text, caret, selAnchor);
 
         const int pl = mod.padLeft(), pt = mod.padTop();
         const int pr = mod.padRight(), pb = mod.padBottom();
@@ -969,6 +983,9 @@ struct TextAreaNode : Node {
     Color caretColor;
     int caret = 0;          // byte index; the selection's active edge while
                             // dragging
+    bool caretAtLineEnd = false;   // where a line wraps, one byte index is both
+                                   // its end and the start of the next: true
+                                   // for the end
     int selAnchor = -1;     // fixed selection edge; -1 = no selection
     int scrollY = 0;        // vertical scroll so the caret stays visible
     int navX = -1;          // preferred caret x while moving up/down
@@ -1050,6 +1067,14 @@ struct TextAreaNode : Node {
         wrapWidth = maxW;
     }
 
+    // Keeps the line table fresh even if input arrives before the next layout
+    // pass (e.g. a burst of WM_CHARs).
+    void refreshLines(Composer& comp, const std::string& text) {
+        if (wrapWidth < 0 || text.size() != laidOutLen) {
+            relayout(comp, text, wrapWidth < 0 ? (1 << 28) : wrapWidth);
+        }
+    }
+
     // Greedy word wrap of text[start, hardEnd): the longest fitting prefix,
     // breaking after the last space inside it (or mid-word if a single word
     // is wider than the line).
@@ -1093,10 +1118,16 @@ struct TextAreaNode : Node {
     int caretLine() const {
         if (lines.empty()) return 0;
         for (size_t i = 0; i < lines.size(); ++i) {
-            if (caret >= static_cast<int>(lines[i].begin) &&
-                caret <= static_cast<int>(lines[i].end)) {
-                return static_cast<int>(i);
+            if (caret < static_cast<int>(lines[i].begin) ||
+                caret > static_cast<int>(lines[i].end)) {
+                continue;
             }
+            const bool startsNext = i + 1 < lines.size() &&
+                                    caret == static_cast<int>(lines[i + 1].begin);
+            if (startsNext && !caretAtLineEnd) {
+                continue;
+            }
+            return static_cast<int>(i);
         }
         return static_cast<int>(lines.size()) - 1;
     }
@@ -1107,34 +1138,6 @@ struct TextAreaNode : Node {
         return comp.measureText(std::string_view(text.data() + l.begin,
                                                  caret - l.begin),
                                 font).w;
-    }
-
-    // Byte caret nearest to (x, y) in content coordinates.
-    int caretFromPoint(Composer& comp, const std::string& text, int x,
-                       int y) const {
-        const int baseY = bounds.y + mod.padTop() + kPadV - scrollY;
-        int line = (y - baseY) / lineHeight;
-        if (line < 0) line = 0;
-        if (line >= static_cast<int>(lines.size()))
-            line = static_cast<int>(lines.size()) - 1;
-        const LineInfo& l = lines[static_cast<size_t>(line)];
-        int best = static_cast<int>(l.begin);
-        int bestDist = 1 << 30;
-        for (size_t i = l.begin;;) {
-            const int px =
-                bounds.x + mod.padLeft() + kPadH +
-                comp.measureText(std::string_view(text.data() + l.begin,
-                                                  i - l.begin),
-                                 font).w;
-            const int dist = px > x ? px - x : x - px;
-            if (dist < bestDist) {
-                bestDist = dist;
-                best = static_cast<int>(i);
-            }
-            if (i >= l.end) break;
-            i = utf8NextBoundary(text, i);
-        }
-        return best;
     }
 
     // Byte caret in `line` whose x is nearest to the given x.
@@ -1159,25 +1162,40 @@ struct TextAreaNode : Node {
         return best;
     }
 
-    void onFocus(Composer& comp, int x, int y) override {
+    // Puts the caret at a byte index of `line`.
+    void moveCaret(int line, int byte) {
+        const LineInfo& l = lines[static_cast<size_t>(line)];
+        caret = byte;
+        caretAtLineEnd = byte == static_cast<int>(l.end) && l.end > l.begin;
+    }
+
+    // Puts the caret at the character edge nearest to (x, y).
+    void moveCaretToPoint(Composer& comp, int x, int y) {
         const std::string text = value.get();
-        caret = caretFromPoint(comp, text, x, y);
-        selAnchor = -1;
+        refreshLines(comp, text);
+        const int top = bounds.y + mod.padTop() + kPadV - scrollY;
+        const int left = bounds.x + mod.padLeft() + kPadH;
+        const int line =
+            std::clamp((y - top) / lineHeight, 0, static_cast<int>(lines.size()) - 1);
+        moveCaret(line, byteAtX(comp, text, line, x - left));
         navX = -1;
+    }
+
+    void onFocus(Composer& comp, int x, int y) override {
+        moveCaretToPoint(comp, x, y);
+        selAnchor = -1;
     }
 
     void onDrag(Composer& comp, int x, int y) override {
         if (selAnchor < 0) selAnchor = caret;   // anchor at the press point
-        const std::string text = value.get();
-        caret = caretFromPoint(comp, text, x, y);
-        navX = -1;
+        moveCaretToPoint(comp, x, y);
     }
 
     // Insert UTF-8 text, replacing the selection if any; writes the State.
     bool handleTextInput(std::string_view text) override {
         std::string cur = value.get();
-        size_t start = static_cast<size_t>(
-            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        detail::keepInText(cur, caret, selAnchor);
+        size_t start = static_cast<size_t>(caret);
         size_t end = start;
         if (hasSelection()) {
             start = static_cast<size_t>(selStart());
@@ -1189,6 +1207,7 @@ struct TextAreaNode : Node {
         next.append(text);
         next.append(cur, end);
         caret = static_cast<int>(start + text.size());
+        caretAtLineEnd = false;
         selAnchor = -1;
         navX = -1;
         value->set(std::move(next));
@@ -1198,13 +1217,9 @@ struct TextAreaNode : Node {
     bool handleKeyDown(const KeyEvent& ev, Composer& comp) override {
         const Key keyCode = ev.key;
         std::string cur = value.get();
-        // Keep the line table fresh even if a key arrives before the next
-        // layout pass (e.g. a burst of WM_CHARs).
-        if (wrapWidth < 0 || cur.size() != laidOutLen) {
-            relayout(comp, cur, wrapWidth < 0 ? (1 << 28) : wrapWidth);
-        }
-        const size_t pos = static_cast<size_t>(
-            std::clamp(caret, 0, static_cast<int>(cur.size())));
+        refreshLines(comp, cur);
+        detail::keepInText(cur, caret, selAnchor);
+        const size_t pos = static_cast<size_t>(caret);
         const bool shift = ev.shift();
         const bool ctrl = ev.ctrl();
         const bool alt = ev.alt();
@@ -1212,6 +1227,7 @@ struct TextAreaNode : Node {
         if (ctrl && !alt && keyCode == Key::A) {   // select all
             selAnchor = 0;
             caret = static_cast<int>(cur.size());
+            caretAtLineEnd = false;
             navX = -1;
             return true;
         }
@@ -1227,6 +1243,7 @@ struct TextAreaNode : Node {
                     next.push_back('\n');
                     next.append(cur, e);
                     caret = static_cast<int>(s + 1);
+                    caretAtLineEnd = false;
                     selAnchor = -1;
                     navX = -1;
                     value->set(std::move(next));
@@ -1247,6 +1264,7 @@ struct TextAreaNode : Node {
                 }
                 value->set(cur.substr(0, s) + cur.substr(e));
                 caret = static_cast<int>(s);
+                caretAtLineEnd = false;
                 selAnchor = -1;
                 navX = -1;
                 return true;
@@ -1263,6 +1281,7 @@ struct TextAreaNode : Node {
                     caret = static_cast<int>(np);
                     selAnchor = -1;
                 }
+                caretAtLineEnd = false;
                 navX = -1;
                 return true;
             }
@@ -1275,15 +1294,13 @@ struct TextAreaNode : Node {
                     return false;
                 }
                 if (navX < 0) navX = caretX(comp, cur);
-                const int target =
-                    byteAtX(comp, cur, cl + (keyCode == Key::Up ? -1 : 1), navX);
-                if (shift) {
-                    if (selAnchor < 0) selAnchor = caret;
-                    caret = target;
-                } else {
-                    caret = target;
+                const int line = cl + (keyCode == Key::Up ? -1 : 1);
+                if (!shift) {
                     selAnchor = -1;
+                } else if (selAnchor < 0) {
+                    selAnchor = caret;
                 }
+                moveCaret(line, byteAtX(comp, cur, line, navX));
                 return true;
             }
             case Key::Home:
@@ -1292,13 +1309,12 @@ struct TextAreaNode : Node {
                 const int np = (keyCode == Key::Home)
                                    ? static_cast<int>(lines[static_cast<size_t>(cl)].begin)
                                    : static_cast<int>(lines[static_cast<size_t>(cl)].end);
-                if (shift) {
-                    if (selAnchor < 0) selAnchor = caret;
-                    caret = np;
-                } else {
-                    caret = np;
+                if (!shift) {
                     selAnchor = -1;
+                } else if (selAnchor < 0) {
+                    selAnchor = caret;
                 }
+                moveCaret(cl, np);
                 navX = -1;
                 return true;
             }
@@ -1345,9 +1361,7 @@ struct TextAreaNode : Node {
 
     void draw(Canvas& cv) override {
         const std::string text = value.get();
-        if (caret < 0) caret = 0;
-        if (caret > static_cast<int>(text.size()))
-            caret = static_cast<int>(text.size());
+        detail::keepInText(text, caret, selAnchor);
 
         const int pl = mod.padLeft(), pt = mod.padTop();
         const int pr = mod.padRight(), pb = mod.padBottom();
