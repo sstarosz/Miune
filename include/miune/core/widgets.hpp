@@ -68,28 +68,6 @@ inline int crossAlignOffset(const Modifier& child,
     return 0;
 }
 
-// ---------------------------------------------------------------------------
-// The room a Row (width) or Column (height) has for its children: what the
-// parent offers, unless the modifier gives its own size. weight() shares out
-// this room. Constraints::kUnbounded when there is no limit.
-// ---------------------------------------------------------------------------
-inline int rowRoom(const Modifier& m, const Constraints& c) {
-    int w = c.maxW;
-    if (m.size_ && m.size_->w >= 0) w = m.size_->w;
-    if (m.fillMaxWidth_ && c.hasBoundedWidth())
-        w = static_cast<int>(static_cast<float>(c.maxW) * m.fillFraction_);
-    if (w >= Constraints::kUnbounded) return w;
-    return std::max(0, c.clampW(w) - m.padLeft() - m.padRight());
-}
-
-inline int columnRoom(const Modifier& m, const Constraints& c) {
-    int h = c.maxH;
-    if (m.size_ && m.size_->h >= 0) h = m.size_->h;
-    if (m.fillMaxHeight_ && c.hasBoundedHeight()) h = c.maxH;
-    if (h >= Constraints::kUnbounded) return h;
-    return std::max(0, c.clampH(h) - m.padTop() - m.padBottom());
-}
-
 // The part of `space` that goes to a child, when `before` is the weight of the
 // weighted children before it. The parts add up to exactly `space`.
 inline int weightShare(int space, float before, float weight, float total) {
@@ -127,7 +105,7 @@ struct ColumnNode : Node {
             float totalWeight = 0.f;
             for (Node* ch : flatChildren_)
                 if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
-            const int room = columnRoom(mod, c);
+            const int room = ic.maxH;   // what weight() shares out
             const bool weighted =
                 totalWeight > 0.f && room < Constraints::kUnbounded;
 
@@ -220,7 +198,7 @@ struct RowNode : Node {
             float totalWeight = 0.f;
             for (Node* ch : flatChildren_)
                 if (ch->mod.weight_ > 0.f) totalWeight += ch->mod.weight_;
-            const int room = rowRoom(mod, c);
+            const int room = ic.maxW;   // what weight() shares out
             const bool weighted =
                 totalWeight > 0.f && room < Constraints::kUnbounded;
 
@@ -1722,8 +1700,7 @@ struct LazyColumnNode : Node {
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        const int pl = mod.padLeft(), pt = mod.padTop();
-        const int pr = mod.padRight(), pb = mod.padBottom();
+        const int pt = mod.padTop(), pb = mod.padBottom();
         const int contentH =
             window ? window->itemCount * window->itemHeight : 0;
         // The viewport height: the modifier's height wins, then a bounded
@@ -1739,16 +1716,17 @@ struct LazyColumnNode : Node {
         if (window) window->lastViewportH = viewportH;
         // Measure the composed (visible) items with a fixed height so their
         // bounds match their item slots.
-        const int width = c.maxW >= Constraints::kUnbounded ? 0 : c.maxW - pl - pr;
+        const int room = contentRoomW(mod, c);
+        const int width = room >= Constraints::kUnbounded ? 0 : room;
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& ch) {
-                ch.measure(Constraints{0, std::max(0, width), 0,
+                ch.measure(Constraints{0, width, 0,
                                        window ? window->itemHeight : 0},
                            comp);
             });
         }
         Size r = measureWithModifier(mod, c, [&](const Constraints&) {
-            return Size{std::max(0, width), viewportH};
+            return Size{width, viewportH};
         });
         measuredSize = r;
         return r;
