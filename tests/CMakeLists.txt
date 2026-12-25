@@ -29,6 +29,9 @@ find_package(Threads REQUIRED)
 miune_add_test(shared_state_tests unit/shared_state_tests.cpp LIBS Threads::Threads)
 miune_add_test(store_tests unit/store_tests.cpp LIBS Threads::Threads)
 
+miune_add_test(text_cache_tests unit/text_cache_tests.cpp
+  INCLUDES ${PROJECT_SOURCE_DIR}/src/backend/vulkan)
+
 # Several translation units in one program: guards against non-inline
 # definitions in the headers (a link error).
 miune_add_test(multi_tu_tests unit/multi_tu_tests.cpp)
