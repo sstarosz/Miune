@@ -18,7 +18,7 @@ so an idle window costs **zero** GPU work.
 ## Features
 
 - **Declarative composition** — UI is a function of state:
-  ```cpp
+  ```cpp counter
   Element Counter() {
       auto count = watch(0);
       return Column(
@@ -47,7 +47,7 @@ so an idle window costs **zero** GPU work.
 - **Hover** — `hoverBackground(color)` shows a background while the pointer is
   over an element or its children; `onHover(fn)` tells the app, with true when
   the pointer comes and false when it goes. No pointer handler is needed:
-  ```cpp
+  ```cpp hover
   Row(Modifier{}.fillMaxWidth()
           .hoverBackground(mark.withAlpha(40))
           .onHover([marked, id](bool over) { marked = over ? id : ""; }),
@@ -57,7 +57,7 @@ so an idle window costs **zero** GPU work.
   where its `align(Alignment::...)` puts it: `TopStart` ... `BottomEnd`. A small
   control in the corner of a chart is one more child. The top one gets the
   clicks on it, and the chart gets the rest:
-  ```cpp
+  ```cpp layers
   Box(Modifier{}.weight(1).fillMaxHeight(),
       LinePlot(series, Modifier{}.fillMaxWidth().fillMaxHeight()),
       Button("Grid", Modifier{}.align(Alignment::TopEnd).clickable(toggleGrid)))
@@ -68,7 +68,7 @@ so an idle window costs **zero** GPU work.
   looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined) or
   `Text` (the label only). `{.selected = on}` keeps a button lit, such as the
   current mode; `{.enabled = false}` dims it and ignores clicks:
-  ```cpp
+  ```cpp buttons
   Row(Button("Play", play),
       Button("Step", step, ButtonStyle::Secondary),
       Button("Follow ship", follow, {.style = ButtonStyle::Secondary, .selected = following}),
@@ -78,7 +78,7 @@ so an idle window costs **zero** GPU work.
 - **Grid** — items in rows that wrap, for a gallery of cards: as many columns
   as fit, each at least `minCellWidth` wide, sharing the width. Each row is as
   tall as its tallest item. In a `ScrollColumn` it scrolls:
-  ```cpp
+  ```cpp grid
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
                Grid({.minCellWidth = 220, .spacing = 12},
                     ForEach(ships, keyedBy(&Ship::id), ShipCard)))
@@ -91,23 +91,23 @@ so an idle window costs **zero** GPU work.
   panel. The focus moves into the panel as it opens, and back to the bar as it
   closes. It slides out of the bar and back in, in 150 ms. `.edge = Edge::Left`
   puts it on the left:
-  ```cpp
+  ```cpp side-panel
   Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
       Content(Modifier{}.weight(1)),
       SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
   ```
 - **Checkbox** — a box with a check mark and its label; a click on either, or
   Space, toggles it. For options to include, such as which runs to show:
-  ```cpp
-  Checkbox(showModel, "Show model")
-  Checkbox(run.shown, run.name, [id](bool on) { sim.send(ShowRun{id, on}); })
+  ```cpp checkbox
+  Checkbox(showModel, "Show model"),
+  Checkbox(run.shown, run.name, [id](bool on) { sim.send(ShowRun{id, on}); }),
   Checkbox(smoothing, "Smoothing", {.enabled = hasData})
   ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
   the danger color, with what is wrong below it. Up and Down step it:
-  ```cpp
-  NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5})
+  ```cpp number-field
+  NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5}),
   NumberField(sim.gain(), [](double g) { sim.send(SetGain{g}); }, {.decimals = 3})
   ```
 - **Filling the rest** — in a `Column` with a bounded height, a child with
@@ -201,7 +201,7 @@ periodic work runs as [section coroutines](#quick-tour-of-the-api) inside the co
 Everything is built from plain expressions: widgets are functions that return an
 `Element`, and containers take their children as arguments.
 
-```cpp
+```cpp quick-tour
 #include <miune/app.hpp>
 #include <miune/miune.hpp>
 using namespace miune;
@@ -250,9 +250,11 @@ Rules of the road:
   optional (`If(cond, A)` shows nothing when false), and branches may be
   section functions (`If(show, ClickCounter)`). `If` only shows or hides: a ready element is
   built before `If` decides. A value that may be missing gets a plain `if` in its section:
-  ```cpp
+  ```cpp value-that-may-be-missing
   // WRONG: reads the name also when there is no ship
-  If(ship.value().has_value(), Text("{}", ship.value()->name))
+  Element Wrong(State<std::optional<Ship>> ship) {
+      return If(ship.value().has_value(), Text("{}", ship.value()->name));
+  }
 
   // RIGHT: ShipPanel in a container is Section(ShipPanel, ship)
   static Element ShipPanel(State<std::optional<Ship>> ship) {
@@ -266,7 +268,7 @@ Rules of the road:
   it does not compile, and two items with the same key are an error. A lambda for a row captures
   by value, as the row redraws on its own.
   Choose or sort the items first, with standard ranges:
-  ```cpp
+  ```cpp list-of-chosen-items
   Column(ForEach(ships.value() | std::views::filter(IsMoving), keyedBy(&Ship::id), ShipRow))
   ```
 - `For(count, fn)` repeats an element a number of times. Its number is its key.
@@ -275,13 +277,14 @@ Rules of the road:
   is on the screen: see [What a section keeps](#what-a-section-keeps).
 - **Section coroutines:** `startSectionCoroutine(fn, args...)` runs a C++20 coroutine on the UI thread for as
   long as the section is on the screen, or until an `if` around the call turns off:
-  ```cpp
+  ```cpp section-coroutine
   SectionCoroutine ShowForAMoment(int item, State<int> shown) {
       shown = item;
       co_await delay(1200);
       shown = -1;
   }
-
+  ```
+  ```cpp start-section-coroutine
   startSectionCoroutine(ShowForAMoment, selected, shown);   // again for each new selected
   ```
   It starts again when an argument changes. `selected` is a `State<int>` for an `int`, so its value
@@ -313,7 +316,7 @@ Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 
 ## Text and headings
 
-```cpp
+```cpp text-and-headings
 Column(Title("Device"),                                         // the theme's title font
        Text("Connected"),                                       // the theme's body font
        Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
@@ -327,7 +330,7 @@ values after it is shown as it is, so `Text(name)` is safe for a name with brace
 
 A `State` acts as the value in it:
 
-```cpp
+```cpp reading-a-state
 Text("Clicked {} times", count);                 // reads it
 count = count + 1;                               // writes it, and redraws who read it
 count += 1;                                      // the same; -=, ++ and -- work too
@@ -336,7 +339,7 @@ const Track& now = track;                        // looks at a large value, no c
 
 Each of these has a word too, for a member of the value or where a word is clearer:
 
-```cpp
+```cpp words-of-a-state
 Text(track.value().name);                        // looks at the value, no copy
 choice.set(Choice{.speed = 4});                  // writes a new value
 choice.update([](Choice& c) { c.speed = 5; });   // changes a part, in place
@@ -368,7 +371,7 @@ row to a whole screen, is one.
 - Everything a section keeps lives until the section is removed.
 - Calling a function directly keeps you in the current section.
 
-```cpp
+```cpp sections
 Element Counter() {
     const auto count = watch(0);
     return Button("+1", [count] { ++count; });
@@ -401,7 +404,7 @@ changed for them. So keep slow work out of a section: use `keepResultOf(load)` o
 A section runs again on each change. Four functions keep something from one
 run to the next, and each name says what happens to it:
 
-```cpp
+```cpp what-a-section-keeps
 const auto page = watch(Page::map);              // a change redraws
 const auto view = watchAcrossThreads(View{});    // the same, and any thread may write it
 const auto items = keepResultOf(loadItems);      // called once, only read
@@ -436,7 +439,7 @@ Widget defaults (text color, button background, switch colors, fonts) resolve
 from the active theme via `currentTheme()`. Like Compose's `MaterialTheme`,
 the theme wraps the app root; everything below reads it:
 
-```cpp
+```cpp theme
 // App root — establishes the theme for the whole screen (like MaterialTheme).
 static Element MiuneApp() {
     auto dark = watch(false);
@@ -471,7 +474,7 @@ click handler only skips that click.
 `miune/testing/recording_canvas.hpp` runs a UI headlessly. A `Scene` composes,
 lays out and draws it on a `RecordingCanvas`, which keeps the drawing calls:
 
-```cpp
+```cpp scene-section
 #include <miune/testing/recording_canvas.hpp>
 
 static Element Counter() {
@@ -479,7 +482,9 @@ static Element Counter() {
     return Column(Text(std::to_string(count)),
                   Button("+1", Modifier{}.key("add").clickable([count] { count = count + 1; })));
 }
+```
 
+```cpp scene
 miune::test::Scene scene(elementRoot(Counter), 400, 300);
 scene.clickText("+1");                        // or scene.click(x, y)
 scene.frame();                                // as a window does after input
@@ -506,7 +511,7 @@ into a picture in memory, with the same drawing and fonts as a window (Direct2D
 and DirectWrite on Windows, Vulkan on Linux), but with no window on screen. For screenshots in scripts and docs,
 and for tests that look at the pixels:
 
-```cpp
+```cpp offscreen-picture
 #include <miune/backend/offscreen.hpp>
 
 Bitmap shot = miune::renderToBitmap(elementRoot(MainScreen), 1280, 800);
@@ -529,7 +534,7 @@ file, on any platform. `initOffscreen(width, height, scale)` and `pixels()` of
 single-line, UTF-8-aware editable field controlled by a `State` (the single
 source of truth — typing writes it, external writes are reflected):
 
-```cpp
+```cpp text-field
 static Element NameCard() {
     auto name = watch(std::string(""));
     return Column(
@@ -584,7 +589,7 @@ focuses it; `Escape` drops focus.
 `Modifier::shortcut(key, fn)` calls `fn` when a key is pressed. Put it on the
 root of a screen and it works in the whole window:
 
-```cpp
+```cpp shortcuts
 static Element Player(State<bool> playing, State<double> speed) {
     return Column(Modifier{}
                       .fillMaxWidth().fillMaxHeight()
@@ -633,7 +638,7 @@ placed at on-screen positions, so clicks and focus follow what is visible.
 
 **`LazyColumn`** is the lazy, recycled version for fixed-height item lists:
 
-```cpp
+```cpp lazy-column
 LazyColumn(
     Modifier{}.fillMaxWidth().height(220),   // the viewport
     1000, 32,                                 // itemCount, itemHeight
@@ -672,7 +677,7 @@ Three widgets pick one of several options. Each `Option` names the value it
 stands for and its label, so the selection is a value of your own type, kept in
 a `State` that the widget reads and writes:
 
-```cpp
+```cpp options
 enum class Speed { real, ten, hundred };
 enum class Weather { calm, windy, stormy };
 
@@ -694,7 +699,7 @@ static Element Simulation() {
 To pick from a list, say how each item reads, and what its value is when that
 is not the item itself, such as an id. The names are not written twice:
 
-```cpp
+```cpp options-from-a-list
 auto shipId = watch(ships.front().id);
 Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(200));
 
@@ -709,7 +714,7 @@ When the value lives elsewhere, pass it and a function to call instead. The
 widget keeps no copy of its own, so it shows a choice only once you pass the
 new value:
 
-```cpp
+```cpp options-with-a-function
 SegmentedButtons(sim.status().speed, [](Speed s) { sim.send(SetSpeed{s}); },
                  Option(Speed::real, "1x"), Option(Speed::ten, "10x"));
 ```
@@ -733,7 +738,7 @@ such as `-1`, selects none.
 `Tabs` switches between views. Each `Tab` names the value it stands for, its
 title and the view it shows, so the code reads like the screen:
 
-```cpp
+```cpp tabs
 enum class Page { map, dynamics };
 auto page = watch(Page::map);
 
@@ -759,10 +764,10 @@ It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
 ## Images
 
 `Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG
-file into a `Bitmap`:
+file, and gives a `Bitmap` unless the file is missing or broken:
 
-```cpp
-static const Bitmap logo = loadPng("assets/logo.png");   // load once
+```cpp image
+static const Bitmap logo = loadPng("assets/logo.png").value_or(Bitmap{});   // load once
 
 static Element Header() {
     return Row(Image(logo, Modifier{}.size(48, 48)),
@@ -777,8 +782,8 @@ static Element Header() {
   `FillBounds` stretches it, and `None` keeps its size, centered and cut to the
   element.
 - **PNG files:** every PNG kind is read: gray, color, palette, with or without
-  alpha, 1 to 16 bits, interlaced. A broken file gives an empty `Bitmap`; pass a
-  `std::string*` to learn why: `loadPng(path, &error)`. `decodePng(bytes)` reads
+  alpha, 1 to 16 bits, interlaced. `loadPng` returns a `std::optional<Bitmap>`, empty when the file cannot
+  be read; pass a `std::string*` to learn why: `loadPng(path, &error)`. `decodePng(bytes)` reads
   a PNG that is already in memory.
 - **Your own pixels:** `Bitmap(w, h, rgba)` takes 8-bit RGBA rows, top to
   bottom. Copies of a `Bitmap` share their pixels, so they are cheap to pass
@@ -791,7 +796,7 @@ static Element Header() {
 `DrawArea(Modifier, onDraw)` is an element the app draws itself: a chart, a
 plot, a custom control.
 
-```cpp
+```cpp draw-area
 static Element LevelMeter(State<float> level) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(120),
@@ -826,7 +831,7 @@ through an `Affine2D`: moved, scaled, rotated or all of them. Keep one in a
 `State` as the view, and content coordinates stay the same while the user pans
 and zooms:
 
-```cpp
+```cpp transform
 static Element PanAndZoom() {
     auto view = watch(Affine2D{});
     return DrawArea(
@@ -860,7 +865,7 @@ static Element PanAndZoom() {
 and `strokeArc` the round ones. A `StrokeStyle` says how; name only what differs
 from a solid line 1 DIP wide:
 
-```cpp
+```cpp strokes
 static Element Route(std::vector<Point> planned, std::vector<Point> actual) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(300),
@@ -894,7 +899,7 @@ It suits small shapes that change, such as an arrow or a marker. For a large
 shape that stays the same, such as a map, build a `Mesh` once and draw it in
 every frame: the GPU keeps its copy.
 
-```cpp
+```cpp mesh
 static Element Map(State<Affine2D> view) {
     const auto land = keepResultOf([] { return Mesh::polygons({coast(), lake(), island()}); });
     return DrawArea(
@@ -926,14 +931,16 @@ static Element Map(State<Affine2D> view) {
 `LinePlot(series, Modifier, options)` draws values over time, or over any other
 x, with labeled axes, a grid and a legend:
 
-```cpp
+```cpp line-plot
 static Element Rudder(CrossThreadState<PlotSeries> angle, CrossThreadState<PlotSeries> order) {
     return LinePlot({angle.copy(), order.copy()},
                     Modifier{}.fillMaxWidth().height(160),
                     {.window = 60, .minY = -35, .maxY = 35,
                      .xTitle = "Time (s)", .yTitle = "Angle (°)"});
 }
+```
 
+```cpp line-plot-data
 // in main():
 const CrossThreadState<PlotSeries> angle(PlotSeries{.label = "Rudder"});
 // on any thread, for every new value:
@@ -956,7 +963,7 @@ angle.update([&](PlotSeries& s) {
   With `onToggle`, a click on a legend entry calls it with the series' index and
   the visibility it asks for; the app keeps it:
 
-  ```cpp
+  ```cpp plot-toggle
   auto shown = watch(std::vector<bool>{true, true});
   series[1].visible = shown.value()[1];
   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
@@ -983,7 +990,7 @@ angle.update([&](PlotSeries& s) {
   legend, before its series ("Trial: Rudder Heading  Model: Rudder Heading").
   A band fills between two series, given as they are, in a light tint of the
   second one's color:
-  ```cpp
+  ```cpp plot-band
   PlotSeries model{.label = "Heading", .group = "Model"};
   PlotSeries trial{.label = "Heading", .group = "Trial"};
   LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
@@ -1010,7 +1017,7 @@ Demo: `miune_live_demo` (`examples/live`).
 header row. Each column names its title and where its text goes; each row lists
 its cells:
 
-```cpp
+```cpp table
 Table({{"Zig-zag 10/10"}, {"Trial", TextAlign::End}, {"Model", TextAlign::End}},
       {{"First overshoot", "8.8°", "8.8°"},
        {"Second overshoot", "8.1°", "17.8°"}},
@@ -1027,7 +1034,7 @@ header is in the label font, and thin lines separate the rows.
 buttons, drags and the wheel. It works on any element; on a `DrawArea` the
 positions are in the coordinates `onDraw` draws in.
 
-```cpp
+```cpp pointer-input
 static Element Marker(State<Point> at, State<float> radius) {
     return DrawArea(
         Modifier{}.fillMaxWidth().height(300).pointerInput(
@@ -1059,7 +1066,7 @@ static Element Marker(State<Point> at, State<float> radius) {
 `Modifier::cursor(Cursor)` sets the mouse pointer over an element. Change it
 with a `State`, for example to show a closed hand during a drag:
 
-```cpp
+```cpp cursor
 auto holding = watch(false);
 DrawArea(Modifier{}.fillMaxWidth().height(300)
              .cursor(holding ? Cursor::Grabbing : Cursor::Grab)
@@ -1091,8 +1098,9 @@ leaves or a button or key is pressed. Long text wraps at 320 DIPs, and a `\n`
 starts a new line. The box takes the colors of the theme where the modifier is
 made, inverted.
 
-```cpp
-Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
+```cpp tooltip
+Box(Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"),
+    Text("K'"))
 ```
 
 ## Threads that belong to a section
@@ -1100,7 +1108,7 @@ Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder
 `startSectionThread(f)` starts a thread that runs `f` and shows its result in the section. The
 app needs no lock, no join and no `CrossThreadState` for it:
 
-```cpp
+```cpp section-thread
 void Measure(WorkerThread<Reading>& worker) {
     Reading reading;
     while (worker.waitFor(1ms)) {   // false when the section leaves the screen
@@ -1119,7 +1127,7 @@ static Element Live() {
 It starts one thread when the section appears, not on each redraw. `prepareSectionThread(f)`
 starts none until `startThread()`, which also passes on what `f` takes after the worker:
 
-```cpp
+```cpp prepared-section-thread
 void Export(WorkerThread<int>& worker, std::string file) {
     for (int part = 1; part <= 100 && worker.running(); ++part) {
         writePart(file, part);
@@ -1174,7 +1182,7 @@ static Element ExportButton() {
 A `State` belongs to the UI thread. A `CrossThreadState` may be written and read on
 any thread, and a write wakes the window:
 
-```cpp
+```cpp cross-thread-state
 static Element Speed(CrossThreadState<float> knots) {
     return Text("Speed: {:.1f}", knots.copy());
 }
@@ -1219,7 +1227,7 @@ the command line into a plain struct. Each field is an option named after the
 field, and its initial value is the default. It uses the standard library only,
 so it also works in a program without a window.
 
-```cpp
+```cpp arguments
 enum class Fit { width, height, both };
 
 struct Options {
@@ -1290,7 +1298,7 @@ Options:
 The same engine can also be driven through an explicit `ComposeScope&`. This
 form still works and is tested, but new code should use the API above.
 
-```cpp
+```cpp classic-api
 #include <miune/app.hpp>
 #include <miune/core/widgets.hpp>
 using namespace miune;
@@ -1388,7 +1396,7 @@ screen at rest is neither laid out nor drawn again.
 
 - Clipboard and undo in text fields
 - Multi-line IME composition
-- Drag-and-drop, tooltips
+- Drag-and-drop
 - Gradients
 - Multiple windows / multi-composition state routing
 - D3D11/DXGI swap-chain backend for even lower-level control

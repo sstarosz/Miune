@@ -81,6 +81,8 @@ ctest --preset default -E app_tests
 - For real pixels, use `OffscreenView` / `renderToBitmap`
   (`miune/backend/offscreen.hpp`). It draws into memory, with Direct2D on Windows
   and Vulkan on Linux, with no window.
+- Every C++ example in `README.md` has a name (```` ```cpp tooltip ````) and is compiled
+  by `tests/docs/readme_examples.cpp`. Add new ones there.
 - Never take screenshots of the desktop and never control the user's computer.
   When you need to see how something looks, render it offscreen.
 

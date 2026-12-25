@@ -38,6 +38,8 @@ While the version is 0.x, a minor release may break the API.
 - **Moving over wrapped lines in a TextArea:** Down stopped at the start of a wrapped line and a
   click there put the caret on the line above. A click right after the app wrote a shorter
   text read past its end.
+- **Examples in the README:** the ones for `Image` and tooltips did not compile, and those for
+  Grid and SidePanel had no end. The tests now compile every C++ example there.
 
 ### Changed
 

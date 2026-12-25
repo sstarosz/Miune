@@ -39,6 +39,17 @@ miune_add_test(text_cache_tests unit/text_cache_tests.cpp
 miune_add_test(multi_tu_tests unit/multi_tu_tests.cpp)
 target_sources(miune_multi_tu_tests PRIVATE unit/multi_tu_other.cpp)
 
+# ---- docs: the C++ examples of README.md compile ----------------------------------
+include(MiuneReadmeExamples)
+miune_write_readme_examples(${PROJECT_SOURCE_DIR}/README.md
+  ${CMAKE_CURRENT_BINARY_DIR}/docs/readme)
+add_library(miune_readme_examples OBJECT docs/readme_examples.cpp)
+target_link_libraries(miune_readme_examples PRIVATE Miune::core)
+target_include_directories(miune_readme_examples PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/docs)
+if(MSVC)
+  target_compile_options(miune_readme_examples PRIVATE /EHsc /permissive- /utf-8)
+endif()
+
 # ---- stress: real demo UI driven through the input path, randomized fuzzing ----
 # The fuzzer runs a short default pass in CTest; stress it locally with
 #   miune_fuzz_tests --iterations 200000 --seed 7 --sections 32

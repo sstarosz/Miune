@@ -1,9 +1,13 @@
 # Examples
 
 Each example is one `main.cpp`: the UI and the window host together, so you can
-read it top to bottom and copy it into an app. They need the Win32 host. Build
-them with `cmake --build --preset default` and run them from
-`build\examples\Release\`. Add `--direct2d` to draw with Direct2D instead of Vulkan.
+read it top to bottom and copy it into an app. They run on
+Windows and on Linux with Wayland.
+
+- **Windows:** build them with `cmake --build --preset default` and run them from
+  `build\examples\Release\`. Add `--direct2d` to draw with Direct2D instead of Vulkan.
+- **Linux:** build them with `cmake --build --preset linux` and run them from
+  `build-linux/examples/`.
 
 ## Demo
 
