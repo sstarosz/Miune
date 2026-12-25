@@ -23,6 +23,8 @@ While the version is 0.x, a minor release may break the API.
   without it, Direct2D draws instead and the error handler is told. An app no longer needs
   `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in
   the examples, in place of `--vulkan`.
+- **Faster TextArea:** a line is wrapped with about ten text measurements, not one for each
+  character of it.
 
 ### Added
 
