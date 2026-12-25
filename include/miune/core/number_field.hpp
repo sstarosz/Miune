@@ -38,7 +38,8 @@ namespace detail {
 
 inline std::string formatNumber(double v, int decimals) {
     if (decimals >= 0) return std::format("{:.{}f}", v, decimals);
-    return std::format("{:g}", v);
+    // 15 digits: all that a double always keeps, so that 0.1 + 0.2 shows as 0.3.
+    return std::format("{:.15g}", v);
 }
 
 // The number the text reads as, if it is one and nothing else.
@@ -70,8 +71,8 @@ inline std::string numberError(std::string_view text, const NumberFieldOptions& 
 
 // ---------------------------------------------------------------------------
 // NumberFieldNode — a TextField whose text is a draft of the number while it
-// has focus. A draft that is a number in the range is written at once; one
-// that is not shows the field in the danger color and writes nothing. Without
+// has focus. An edit that makes a number in the range is written at once; one
+// that does not shows the field in the danger color and writes nothing. Without
 // focus the field shows the value itself, so a bad draft is dropped when the
 // focus moves on.
 // ---------------------------------------------------------------------------
@@ -82,6 +83,7 @@ struct NumberFieldNode : TextFieldNode {
     State<std::string> error; // what is wrong with the draft, shown below
     Color dangerColor;
     bool m_editing = false; // the draft is the text, since the focus came
+    bool m_edited = false;  // the draft is no longer the number as it was shown
     int m_unitW = 0;
 
     NumberFieldNode(Modifier m,
@@ -129,6 +131,7 @@ struct NumberFieldNode : TextFieldNode {
     bool handleTextInput(std::string_view text) override {
         begin();
         if (!TextFieldNode::handleTextInput(text)) return false;
+        m_edited = true;
         take();
         return true;
     }
@@ -142,17 +145,24 @@ struct NumberFieldNode : TextFieldNode {
             value = detail::formatNumber(v, options.decimals);
             caret = static_cast<int>(value.get().size());
             selAnchor = -1;
+            m_edited = true;
             take();
             return true;
         }
         if (e.key == Key::Enter) {
-            if (take()) value = shown();
+            if (m_edited && take()) {
+                value = shown();
+            }
             caret = static_cast<int>(value.get().size());
             selAnchor = -1;
             return true;
         }
+        const std::string before = value.get();
         if (!TextFieldNode::handleKeyDown(e, comp)) return false;
-        take();
+        if (value.get() != before) { // not when only the caret moved
+            m_edited = true;
+            take();
+        }
         return true;
     }
 
@@ -183,6 +193,7 @@ private:
     void begin() {
         if (m_editing) return;
         m_editing = true;
+        m_edited = false;
         value = shown();
         if (!error.get().empty()) error = std::string();
     }

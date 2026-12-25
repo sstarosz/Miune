@@ -126,6 +126,51 @@ void test_controlled() {
     std::printf("ok: a controlled field calls back and shows what it is given\n");
 }
 
+// Only an edit writes: moving the caret, or Enter, leaves a value that has more
+// digits than the field shows.
+void test_looking_keeps_the_value() {
+    const auto keeps = [](double number, NumberFieldOptions options) {
+        State<double> value = mutableStateOf(number);
+        Scene s(elementRoot([value, options]() -> Element { return NumberField(value, options); }));
+        s.composer.handleKeyDown(Key::Tab);
+        for (const Key key : {Key::Left, Key::Home, Key::Right, Key::End, Key::Enter}) {
+            s.composer.handleKeyDown(key);
+            s.frame();
+            CHECK(value.get() == number);
+        }
+        s.composer.handleKeyDown(Key::A, Mods::Ctrl);
+        CHECK(value.get() == number);
+    };
+    keeps(1234567.891, {});
+    keeps(1.0 / 3.0, {});
+    keeps(1.0 / 3.0, {.decimals = 2});
+    // A value outside the range is not an error of the user's until they edit it.
+    keeps(20.0, {.max = 10});
+    std::printf("ok: a field that is only looked at keeps its value\n");
+}
+
+// Enter shows an edited number the way the field does, with its decimals.
+void test_enter_tidies_an_edit() {
+    State<double> value = mutableStateOf(1.0);
+    Scene s(elementRoot([value]() -> Element { return NumberField(value, {.decimals = 2}); }));
+    s.composer.handleKeyDown(Key::Tab);
+    clearField(s);
+    s.composer.handleText("2.5");
+    s.composer.handleKeyDown(Key::Enter);
+    s.frame();
+    CHECK(value.get() == 2.5);
+    CHECK(s.canvas.findText("2.50"));
+    std::printf("ok: Enter shows an edit with the field's decimals\n");
+}
+
+void test_shown_digits() {
+    CHECK(detail::formatNumber(1234567.891, -1) == "1234567.891");
+    CHECK(detail::formatNumber(0.1 + 0.2, -1) == "0.3");
+    CHECK(detail::formatNumber(4.0, -1) == "4");
+    CHECK(detail::formatNumber(1.0 / 3.0, 2) == "0.33");
+    std::printf("ok: a number shows all of its digits, without rounding noise\n");
+}
+
 void test_parse() {
     CHECK(detail::parseNumber(" 3.5 ") == 3.5);
     CHECK(detail::parseNumber("+2") == 2.0);
@@ -145,6 +190,9 @@ int main() {
     test_out_of_range();
     test_arrow_steps();
     test_controlled();
+    test_looking_keeps_the_value();
+    test_enter_tidies_an_edit();
+    test_shown_digits();
     test_parse();
     std::printf("NumberField tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
