@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Plot bands:** a band of one color is filled between its two lines also where they cross;
+  parts were missing, and others lay outside the lines.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
