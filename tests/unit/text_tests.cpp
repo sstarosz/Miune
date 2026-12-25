@@ -643,7 +643,7 @@ static void test_altgr_does_not_select_all() {
 // ---------------------------------------------------------------------------
 
 // Wrapping: 6 chars per line at 44 px of content width; "aaaaaa bbbb" wraps
-// into "aaaaaa" / "bbbb".
+// into "aaaaaa " / "bbbb".
 static void test_textarea_wraps() {
     HeadlessCanvas cv;
     State<std::string> v = mutableStateOf(std::string(""));
@@ -669,11 +669,39 @@ static void test_textarea_wraps() {
     comp.update();
     CHECK(tf->lines.size() == 2);
     if (tf->lines.size() == 2) {
-        CHECK(tf->lines[0].begin == 0 && tf->lines[0].end == 6);
-        // The wrap's space starts the second line (v1 keeps leading spaces).
-        CHECK(tf->lines[1].begin == 6 && tf->lines[1].end == 11);
+        // The space at the edge stays with the word before it.
+        CHECK(tf->lines[0].begin == 0 && tf->lines[0].end == 7);
+        CHECK(tf->lines[1].begin == 7 && tf->lines[1].end == 11);
     }
     std::printf("ok: TextArea wraps words to the content width\n");
+}
+
+// A word that ends right at the edge keeps the space after it, so the next line
+// starts with a word.
+static void test_textarea_space_at_the_edge() {
+    HeadlessCanvas cv; // 7 px per character
+    State<std::string> value = mutableStateOf(std::string("aaaaa bbbbb ccccc"));
+    Composer comp(elementRoot([value]() -> Element {
+        return TextArea(value, Modifier{}.width(5 * 7 + 2 * TextAreaNode::kPadH));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 200);
+    comp.update();
+    const TextAreaNode* area = nullptr;
+    walkTree(*comp.rootNode(), [&](Node& node) {
+        if (node.kind == NodeKind::TextArea) {
+            area = static_cast<const TextAreaNode*>(&node);
+        }
+        return area != nullptr;
+    });
+    CHECK(area && area->lines.size() == 3);
+    if (!area || area->lines.size() != 3) {
+        return;
+    }
+    CHECK(area->lines[0].begin == 0 && area->lines[0].end == 6);
+    CHECK(area->lines[1].begin == 6 && area->lines[1].end == 12);
+    CHECK(area->lines[2].begin == 12 && area->lines[2].end == 17);
+    std::printf("ok: a wrapped TextArea line starts with a word\n");
 }
 
 // Enter inserts a newline and moves the caret to the next line.
@@ -901,6 +929,7 @@ int main() {
     test_shift_arrows_and_select_all();
     test_altgr_does_not_select_all();
     test_textarea_wraps();
+    test_textarea_space_at_the_edge();
     test_textarea_enter();
     test_textarea_up_down();
     test_textarea_home_end();

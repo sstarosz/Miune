@@ -1083,6 +1083,9 @@ struct TextAreaNode : Node {
             return std::max(lo, utf8NextBoundary(text, start));
         }
         if (i >= hardEnd) return hardEnd;   // the whole segment fits — no wrap
+        if (text[fitEnd] == ' ') {
+            return fitEnd + 1;   // a word ends at the edge: its space stays with it
+        }
         if (lastSpace != std::string::npos && lastSpace + 1 > start &&
             lastSpace + 1 <= fitEnd) {
             return lastSpace + 1;   // break after the last fitting space

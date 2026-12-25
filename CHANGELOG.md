@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Wrapped lines of a TextArea start with a word:** where a word ended right at the edge, the
+  space after it began the next line.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
