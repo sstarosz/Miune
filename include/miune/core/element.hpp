@@ -403,7 +403,17 @@ namespace detail {
 // item's CHILDREN are preserved (an item reduced to a bare node would draw
 // nothing).
 inline void materialize(ComposeScope& s, Element& e);
+
+// Item i as exactly one node, whose place in the list follows from its number:
+// one that is nothing, or a section function, goes in a Box.
+inline Element lazyItem(Element item, int i) {
+    if (item.isEmpty() || !item.node()) {
+        item = Box(Modifier{}.fillMaxWidth(), std::move(item));
+    }
+    item.node()->key = "lazy-" + std::to_string(i);
+    return item;
 }
+} // namespace detail
 template <typename F>
 inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
     const auto scroll = watch(0);
@@ -411,9 +421,7 @@ inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
     w->factory = [factory = std::forward<F>(factory)](ComposeScope& is, int i) {
-        Element e = factory(i);
-        if (!e.isEmpty() && e.node())
-            e.node()->key = "lazy-" + std::to_string(i);
+        Element e = detail::lazyItem(factory(i), i);
         detail::materialize(is, e);
     };
     return Element(
@@ -432,9 +440,7 @@ inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
     w->factory = [factory = std::forward<F>(factory)](ComposeScope& is, int i) {
-        Element e = factory(i);
-        if (!e.isEmpty() && e.node())
-            e.node()->key = "lazy-" + std::to_string(i);
+        Element e = detail::lazyItem(factory(i), i);
         detail::materialize(is, e);
     };
     auto& n = s.emit<LazyColumnNode>(m, std::move(w), scroll);
