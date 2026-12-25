@@ -247,18 +247,9 @@ public:
         if (closed_) {
             return false;
         }
-        bool changed = false;
-        if (needsRecompose()) {
-            recomposeAll();
-            layout();
-            // After layout the bounds are final: mark the recomposed groups'
-            // subtrees dirty (their content and/or layout changed).
-            collectRecomposeDamage();
-            refreshHoverIfNeeded();
-            changed = true;
-        } else if (!layoutDone_) {
-            layout();
-            changed = true;
+        const bool changed = needsRecompose() || !layoutDone_;
+        if (changed && runPass()) {
+            runPass();
         }
         const bool repaint = changed || repaintPending_;
         repaintPending_ = false;
@@ -442,6 +433,26 @@ public:
 private:
     friend class ComposeScope;
     friend class StateBase;   // maintains Group::deps
+
+    // Recomposes if needed, and lays out. True when the layout asks for another
+    // pass before the frame is drawn: a LazyColumn learns its height there, and
+    // with it how many items it shows.
+    bool runPass() {
+        const bool recompose = needsRecompose();
+        if (recompose) {
+            recomposeAll();
+        }
+        const bool settled = !needsRecompose();   // not after a root that threw
+        layout();
+        const bool again = settled && needsRecompose();
+        if (recompose) {
+            // After layout the bounds are final: mark the recomposed groups'
+            // subtrees dirty (their content and/or layout changed).
+            collectRecomposeDamage();
+            refreshHoverIfNeeded();
+        }
+        return again;
+    }
 
     RootFn rootFn_;
     std::vector<std::unique_ptr<Group>> groups_;   // registry; id == index
