@@ -10,6 +10,7 @@
 
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
 #include "miune/core/canvas.hpp"
+#include "miune/core/element.hpp"
 
 using namespace miune;
 
@@ -45,15 +46,7 @@ struct Ink {
     bool empty() const { return right < 0; }
 };
 
-Ink inkOf(VulkanCanvas& canvas, std::string_view text, const Font& font, Point at,
-          const Affine2D& transform = {}) {
-    canvas.beginFrame();
-    canvas.fillRect(Rect{0, 0, kWidth, kHeight}, kWhite);
-    canvas.pushTransform(transform);
-    canvas.drawText(text, font, kBlack, at);
-    canvas.popTransform();
-    canvas.endFrame();
-    const Bitmap picture = canvas.pixels();
+Ink inkIn(const Bitmap& picture) {
     Ink ink;
     for (int y = 0; y < picture.height(); ++y) {
         for (int x = 0; x < picture.width(); ++x) {
@@ -68,6 +61,17 @@ Ink inkOf(VulkanCanvas& canvas, std::string_view text, const Font& font, Point a
         }
     }
     return ink;
+}
+
+Ink inkOf(VulkanCanvas& canvas, std::string_view text, const Font& font, Point at,
+          const Affine2D& transform = {}) {
+    canvas.beginFrame();
+    canvas.fillRect(Rect{0, 0, kWidth, kHeight}, kWhite);
+    canvas.pushTransform(transform);
+    canvas.drawText(text, font, kBlack, at);
+    canvas.popTransform();
+    canvas.endFrame();
+    return inkIn(canvas.pixels());
 }
 
 } // namespace
@@ -128,6 +132,21 @@ int main() {
     const float widthRatio = static_cast<float>(zoomed.right - zoomed.left) /
                              static_cast<float>(regular.right - regular.left);
     CHECK(widthRatio > 2.8f && widthRatio < 3.2f);
+
+    // A Text in a narrow column: its lines stay in it, one below the other.
+    Composer composer(elementRoot([&font] {
+        return Column(Modifier{}.width(120), Text("The ship keeps its heading", font, kBlack));
+    }));
+    composer.setMeasureCanvas(&canvas);
+    composer.setViewport(kWidth, kHeight);
+    composer.update();
+    canvas.beginFrame();
+    canvas.fillRect(Rect{0, 0, kWidth, kHeight}, kWhite);
+    composer.draw(canvas);
+    canvas.endFrame();
+    const Ink wrapped = inkIn(canvas.pixels());
+    CHECK(wrapped.right > 60 && wrapped.right <= 121);
+    CHECK(wrapped.bottom > hello.h && wrapped.bottom <= hello.h * 4);
 
     // Turned by a quarter, it runs down.
     const Ink turned = inkOf(canvas, "Hello", font, {0.f, 0.f},

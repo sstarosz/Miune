@@ -349,3 +349,31 @@ ForEach(ships, keyedBy(&Ship::id), ShipRow)
   would stop a dangling `[&]`, but also a safe `[units]`, and short lambdas would get long. C++
   users know what `[&]` does.
 - `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.
+
+## A text wraps where its width is limited
+
+```cpp
+Text(description)                                          // as many lines as it takes
+Row(Text(file.name, {.maxLines = 1}, Modifier{}.weight(1)),    // one line, then "…"
+    Text(file.size))
+```
+
+**Why**
+
+- A text that runs over what is beside it is never what an app wants.
+- `maxLines` covers one line and a short preview with one word.
+- Miune finds the lines itself, so they follow the same rules on Windows and Linux.
+
+**What it gives up**
+
+- A child of a `Row` has no limit until it has a `weight` or a width, so `Row(Icon, Text(longText))`
+  still runs out of the row.
+- A line breaks only at a space, not at a hyphen or a slash. Chinese and Japanese break between
+  any two characters.
+
+**Not chosen**
+
+- `{.wrap = true}`: the default would stay the broken one.
+- `TextOverflow::Ellipsis`: a preview of two lines needs a count as well.
+- The line breaking of DirectWrite, and a Unicode library on Linux: two sets of rules, and one more
+  library.

@@ -188,7 +188,8 @@ static Element NameCard() {
 }
 
 // Multi-line text — word-wraps, Enter adds lines, arrows move the caret.
-// The char counter below reads the same state, so typing recomposes this card.
+// The line below reads the same state, so typing recomposes this card. It shows
+// the start of the notes, and ends in "…" when there is more.
 static Element NotesCard() {
     auto notes = watch(std::string(""));
     const std::string n = notes;
@@ -199,9 +200,11 @@ static Element NotesCard() {
         Spacer(Modifier{}.size(0, 8)),
         TextArea(notes, Modifier{}.fillMaxWidth().height(90)),
         Spacer(Modifier{}.size(0, 8)),
-        Text("Type, press Enter, use the arrows — " +
-                 std::to_string(static_cast<int>(n.size())) + " chars",
-             currentTheme().captionFont, currentTheme().textSecondary)
+        Text(n.empty() ? "Type, press Enter, use the arrows — 0 chars"
+                       : std::format("{} chars: {}", n.size(), n),
+             {.maxLines = 1,
+              .font = currentTheme().captionFont,
+              .color = currentTheme().textSecondary})
     );
 }
 
@@ -269,13 +272,14 @@ static Element MainScreen(State<bool> dark) {
                   .background(currentTheme().background).padding(24),
         Row(
             Modifier{}.fillMaxWidth(),
+            // The text wraps in a narrow window, and the switch stays in view.
             Column(
+                Modifier{}.weight(1).padding(0, 0, 16, 0),
                 Title("Miune"),
                 Spacer(Modifier{}.size(0, 4)),
                 Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
                      currentTheme().bodyFont, currentTheme().textSecondary)
             ),
-            Spacer(Modifier{}.weight(1)),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
         ),
         Spacer(Modifier{}.size(0, 16)),

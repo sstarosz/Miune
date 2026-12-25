@@ -96,7 +96,8 @@ public:
     virtual void beginFrame() = 0;
     virtual void endFrame() = 0;
 
-    // Width/height in DIPs of the given text when rendered with the font.
+    // Width/height in DIPs of the given text when rendered with the font. In
+    // this and in drawText, a '\n' starts a new line.
     virtual Size measureText(std::string_view text, const Font& font) = 0;
 
     // Axis-aligned clipping. pushClip/popClip must be balanced (nesting is

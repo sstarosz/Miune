@@ -47,6 +47,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <string>
@@ -113,6 +114,9 @@ private:
 // ---------------------------------------------------------------------------
 // Leaf widget builders — plain expressions, no scope.
 // ---------------------------------------------------------------------------
+
+// Text. Where the width is limited, as in a Column, it wraps between words. A
+// child of a Row has no limit unless it has a weight or a width.
 inline Element Text(std::string_view text, Font font = currentTheme().bodyFont,
                     Color color = currentTheme().text, Modifier m = {}) {
     return Element(std::make_unique<TextNode>(std::move(m), std::string(text),
@@ -138,6 +142,23 @@ template <typename First, typename... Rest>
     requires std::formattable<std::remove_cvref_t<First>, char>
 inline Element Title(std::format_string<First, Rest...> text, First&& first, Rest&&... rest) {
     return Title(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
+}
+
+struct TextOptions {
+    std::optional<int> maxLines = std::nullopt;   // then "…"; none: as many as it takes
+    Font font = currentTheme().bodyFont;
+    Color color = currentTheme().text;
+};
+
+// Text that ends in "…" when it does not fit:
+//
+//   Text(file.name, {.maxLines = 1})
+//   Text(note.body, {.maxLines = 2, .color = t.textSecondary}, Modifier{}.weight(1))
+inline Element Text(std::string_view text, TextOptions options, Modifier m = {}) {
+    auto node = std::make_unique<TextNode>(std::move(m), std::string(text),
+                                           std::move(options.font), options.color);
+    node->maxLines = options.maxLines;
+    return Element(std::move(node));
 }
 
 inline Element Button(std::string_view label, Modifier m = {},

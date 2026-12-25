@@ -394,6 +394,35 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(detail::kSidePanelSlideMs / 2);
          }},
+        {"text-wrap", 640, 166,
+         [] {
+             const Theme& t = currentTheme();
+             const auto card = [&t](const char* title, Element content) {
+                 return Column(Modifier{}.weight(1).background(t.surface).border(t.border)
+                                   .cornerRadius(8).padding(12),
+                               Text(title, t.labelFont, t.textSecondary),
+                               Spacer(Modifier{}.height(8)), std::move(content));
+             };
+             const auto file = [&t](const char* name, const char* size) {
+                 return Row(Modifier{}.fillMaxWidth().padding(0, 3),
+                            Text(name, {.maxLines = 1}, Modifier{}.weight(1)),
+                            Text(size, t.bodyFont, t.textSecondary, Modifier{}.padding(8, 0, 0, 0)));
+             };
+             const char* const note =
+                 "Calm sea in the morning. The wind turned to the west after noon and grew to "
+                 "six by the evening, so we came in early.";
+             return Row(Modifier{}.fillMaxWidth(),
+                        card("Wraps", Text("The ship keeps its heading until the next waypoint "
+                                           "is reached. Then it turns, and the new leg begins.")),
+                        Spacer(Modifier{}.width(12)),
+                        card("One line",
+                             Column(Modifier{}.fillMaxWidth(),
+                                    file("harbour-approach-chart.png", "2 MB"),
+                                    file("crew.csv", "4 KB"),
+                                    file("voyage-2026-12-25-telemetry.csv", "38 MB"))),
+                        Spacer(Modifier{}.width(12)),
+                        card("Two lines", Text(note, {.maxLines = 2})));
+         }},
         {"plot-band-sides", 640, 300,
          [] {
              const Theme& t = currentTheme();

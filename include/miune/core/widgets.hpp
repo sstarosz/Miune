@@ -13,6 +13,7 @@
 #include <cmath>
 #include <exception>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -26,6 +27,7 @@
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/text_lines.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/utf8.hpp"
 
@@ -328,12 +330,13 @@ struct ThemeNode : BoxNode {
 };
 
 // ---------------------------------------------------------------------------
-// TextNode
+// TextNode — wraps to the width it is offered.
 // ---------------------------------------------------------------------------
 struct TextNode : Node {
     std::string text;
     Font font;
     Color color;
+    std::optional<int> maxLines;
 
     TextNode(Modifier m, std::string text_, Font font_ = {}, Color color_ = Colors::text)
         : Node(NodeKind::Text, std::move(m)),
@@ -344,14 +347,23 @@ struct TextNode : Node {
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
         const auto& o = static_cast<const TextNode&>(src);
+        if (text != o.text || font != o.font || maxLines != o.maxLines) {
+            m_shownWidth.reset();
+        }
         text = o.text;
         font = o.font;
         color = o.color;
+        maxLines = o.maxLines;
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        const Size t = comp.measureText(text, font);
-        Size r = measureWithModifier(mod, c, [&](const Constraints&) { return t; });
+        Size r = measureWithModifier(mod, c, [&](const Constraints& room) {
+            if (m_shownWidth != room.maxW) {
+                m_shownSize = layOut(room.maxW, comp);
+                m_shownWidth = room.maxW;
+            }
+            return m_shownSize;
+        });
         measuredSize = r;
         return r;
     }
@@ -361,7 +373,34 @@ struct TextNode : Node {
     }
 
     void draw(Canvas& cv) override {
-        cv.drawText(text, font, color, bounds.x + mod.padLeft(), bounds.y + mod.padTop());
+        cv.drawText(m_shown, font, color, bounds.x + mod.padLeft(), bounds.y + mod.padTop());
+    }
+
+private:
+    // The lines of the text, with a '\n' between, their size, and the width
+    // they were made for. Kept, as finding them measures the text many times.
+    std::string m_shown;
+    Size m_shownSize{};
+    std::optional<int> m_shownWidth;
+
+    Size layOut(int maxWidth, Composer& comp) {
+        m_shown = text;
+        const Size whole = comp.measureText(text, font);
+        const bool linesFit = !maxLines || text.find('\n') == std::string::npos;
+        // With no width at all, nothing can be seen: a line for each character
+        // would only make the parent tall.
+        if (maxWidth <= 0 || (whole.w <= maxWidth && linesFit)) {
+            return whole;
+        }
+        const std::vector<std::string> lines =
+            detail::breakLines(text, maxWidth, maxLines, [&](std::string_view line) {
+                return comp.measureText(line, font).w;
+            });
+        m_shown = lines.front();
+        for (std::size_t i = 1; i < lines.size(); ++i) {
+            m_shown += '\n' + lines[i];
+        }
+        return comp.measureText(m_shown, font);
     }
 };
 

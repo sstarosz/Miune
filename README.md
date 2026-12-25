@@ -110,6 +110,14 @@ so an idle window costs **zero** GPU work.
   NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5})
   NumberField(sim.gain(), [](double g) { sim.send(SetGain{g}); }, {.decimals = 3})
   ```
+- **Long text** — `Text` wraps between words where its width is limited, as in
+  a `Column`. In a `Row`, give it a `weight`: a child without one has no limit.
+  `maxLines` cuts it, and the last line ends in "…":
+  ```cpp
+  Row(Text(file.name, {.maxLines = 1}, Modifier{}.weight(1)), Text(file.size))
+  Text(note, {.maxLines = 2, .color = currentTheme().textSecondary})
+  ```
+  A no-break space (`\u00a0`) keeps a number with its unit: `"12\u00a0kn"`.
 - **Filling the rest** — in a `Column` with a bounded height, a child with
   `fillMaxHeight()` takes the height left below the children before it; in a
   `Row`, `fillMaxWidth()` takes the width left. Children that size themselves

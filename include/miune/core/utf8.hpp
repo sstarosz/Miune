@@ -12,7 +12,7 @@
 
 namespace miune { inline namespace v1 {
 
-inline bool utf8IsContinuation(uint8_t b) { return (b & 0xC0) == 0x80; }
+constexpr bool utf8IsContinuation(uint8_t b) { return (b & 0xC0) == 0x80; }
 
 // Byte length of the UTF-8 sequence starting at s[pos] (1..4; 1 if invalid).
 inline size_t utf8SeqLen(const std::string& s, size_t pos) {
