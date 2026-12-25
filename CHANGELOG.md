@@ -192,6 +192,8 @@ While the version is 0.x, a minor release may break the API.
 - `miune_live_demo`, an example that plots live data from a worker thread.
 - `miune_drawing_demo`, an example plot drawn with `DrawArea` that can be panned
   and zoomed. It shows a grab hand over the plot.
+- **Benchmark:** `miune_benchmark` measures how long realistic screens take to build, lay out and
+  draw, and checks that a screen at rest does no work.
 
 ### Changed
 
