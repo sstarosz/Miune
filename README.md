@@ -53,6 +53,15 @@ so an idle window costs **zero** GPU work.
           .onHover([marked, id](bool over) { marked = over ? id : ""; }),
       Text(name), Text(value))
   ```
+- **Spacing** — `{.spacing = 8}` keeps the children of a `Row` or a `Column` that far
+  apart. An `If` that shows nothing leaves no gap. The `Modifier` goes after it:
+  ```cpp
+  Column({.spacing = 8},
+         Modifier{}.padding(16),
+         Text("Name"),
+         TextField(name),
+         If(!name.value().empty(), Text("Hello, {}", name)))
+  ```
 - **Layers** — `Box` stacks its children, later ones on top, and each sits
   where its `align(Alignment::...)` puts it: `TopStart` ... `BottomEnd`. A small
   control in the corner of a chart is one more child. The top one gets the
@@ -209,13 +218,13 @@ using namespace miune;
 static Element ClickCounter() {   // a section: redraws on its own
     auto count = watch(0);
     return Column(
+        {.spacing = 8},
         Text("Clicked {} times", count),
-        Spacer(Modifier{}.size(0, 8)),
         Row(
+            {.spacing = 8},
             Modifier{}.fillMaxWidth(),
             Button("-1", [count] { count = count - 1; }, ButtonStyle::Secondary,
                    Modifier{}.weight(1)),
-            Spacer(Modifier{}.size(8, 0)),
             Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
         If(count > 3, Text("More than three!")));   // conditional content
 }

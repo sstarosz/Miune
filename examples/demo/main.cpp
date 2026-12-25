@@ -41,11 +41,10 @@ static Element CounterCard() {
              currentTheme().primary),
         Spacer(Modifier{}.size(0, 12)),
         Row(
+            {.spacing = 8},
             Modifier{}.fillMaxWidth(),
             Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
-            Spacer(Modifier{}.size(8, 0)),
             Button("+1", Modifier{}.weight(1).clickable([count] { count += 1; })),
-            Spacer(Modifier{}.size(8, 0)),
             Button("Reset", Modifier{}.weight(1).clickable([count] { count = 0; }),
                    currentTheme().danger)
         )
@@ -56,6 +55,7 @@ static Element CounterCard() {
 static Element BonusCard() {
     auto enabled = watch(true);
     return Column(
+        {.spacing = 8},
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
@@ -68,7 +68,6 @@ static Element BonusCard() {
             Spacer(Modifier{}.weight(1)),
             Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
         ),
-        If(enabled, Spacer(Modifier{}.size(0, 8))),
         If(enabled,
            Box(
                Modifier{}.fillMaxWidth().background(currentTheme().success.withAlpha(26))
@@ -91,6 +90,7 @@ static Element ProgressCard() {
         }
     });
     return Column(
+        {.spacing = 10},
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
@@ -100,7 +100,6 @@ static Element ProgressCard() {
             Text(std::to_string((int)(progress * 100.f)) + "%",
                  currentTheme().captionFont, currentTheme().textSecondary)
         ),
-        Spacer(Modifier{}.size(0, 10)),
         Box(
             Modifier{}.fillMaxWidth().height(10).background(currentTheme().trackOff).cornerRadius(5),
             Box(Modifier{}.fillMaxWidth(progress).height(10)
@@ -174,12 +173,11 @@ static Element NameCard() {
     auto name = watch(std::string(""));
     const std::string n = name;
     return Column(
+        {.spacing = 8},
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Text("Type your name", currentTheme().labelFont),
-        Spacer(Modifier{}.size(0, 8)),
         TextField(name, Modifier{}.fillMaxWidth()),
-        Spacer(Modifier{}.size(0, 8)),
         Text(n.empty() ? "Hello, stranger — click the field and type."
                        : "Hello, " + n + "!",
              currentTheme().bodyFont,
@@ -193,12 +191,11 @@ static Element NotesCard() {
     auto notes = watch(std::string(""));
     const std::string n = notes;
     return Column(
+        {.spacing = 8},
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Text("Notes (multi-line)", currentTheme().labelFont),
-        Spacer(Modifier{}.size(0, 8)),
         TextArea(notes, Modifier{}.fillMaxWidth().height(90)),
-        Spacer(Modifier{}.size(0, 8)),
         Text("Type, press Enter, use the arrows — " +
                  std::to_string(static_cast<int>(n.size())) + " chars",
              currentTheme().captionFont, currentTheme().textSecondary)
@@ -210,6 +207,7 @@ static Element NotesCard() {
 static Element VolumeCard() {
     auto volume = watch(0.5f);
     return Column(
+        {.spacing = 10},
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
@@ -219,9 +217,7 @@ static Element VolumeCard() {
             Text(std::to_string(static_cast<int>(volume * 100.f)) + "%",
                  currentTheme().bodyFont, currentTheme().primary)
         ),
-        Spacer(Modifier{}.size(0, 10)),
         Slider(volume, Modifier{}.fillMaxWidth()),
-        Spacer(Modifier{}.size(0, 10)),
         // A horizontally scrollable strip of swatches (Shift+wheel or a
         // horizontal wheel scrolls it).
         ScrollRow(
@@ -265,10 +261,11 @@ static Element FramePulse() {
 // ---------------------------------------------------------------------------
 static Element MainScreen(State<bool> dark) {
     return Column(
+        {.spacing = 12},
         Modifier{}.fillMaxWidth().fillMaxHeight()
                   .background(currentTheme().background).padding(24),
         Row(
-            Modifier{}.fillMaxWidth(),
+            Modifier{}.fillMaxWidth().padding(0, 0, 0, 4),
             Column(
                 Title("Miune"),
                 Spacer(Modifier{}.size(0, 4)),
@@ -278,21 +275,13 @@ static Element MainScreen(State<bool> dark) {
             Spacer(Modifier{}.weight(1)),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
         ),
-        Spacer(Modifier{}.size(0, 16)),
         CounterCard,
-        Spacer(Modifier{}.size(0, 12)),
         BonusCard,
-        Spacer(Modifier{}.size(0, 12)),
         NameCard,
-        Spacer(Modifier{}.size(0, 12)),
         NotesCard,
-        Spacer(Modifier{}.size(0, 12)),
         VolumeCard,
-        Spacer(Modifier{}.size(0, 12)),
         ProgressCard,
-        Spacer(Modifier{}.size(0, 12)),
         ItemList,
-        Spacer(Modifier{}.size(0, 12)),
         Text("Esc to close · Tab to navigate · try the buttons, switch, "
              "the name field, notes, and the animated bar",
              currentTheme().captionFont, currentTheme().textSecondary)

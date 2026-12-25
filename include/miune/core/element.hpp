@@ -256,6 +256,16 @@ inline Element Slider(State<float> value, Modifier m = {},
 // Container builders — children are plain arguments (or a moved vector for
 // loops). An explicit Modifier is required so the overloads never collide.
 // ---------------------------------------------------------------------------
+// How a Row or a Column lays out its children: `spacing` between one and the
+// next, none before the first or after the last. A child that shows nothing,
+// such as an If that is false, has no spacing either.
+//
+//   Column({.spacing = 8}, Text("Name"), TextField(name), Text("Hello"))
+//   Row({.spacing = 8}, Modifier{}.padding(16), Button("Play", play), Button("Stop", stop))
+struct StackOptions {
+    int spacing = 0;
+};
+
 namespace detail {
 // True when T is a zero-argument callable whose result converts to Element
 // and T itself is not an Element — i.e. a section that should be
@@ -301,7 +311,7 @@ inline Element asElement(F&& f) {
     return Element(std::function<Element()>(std::forward<F>(f)));
 }
 
-// True when First is a Modifier or a ComposeScope — keeps the children-only
+// True when First is a Modifier, StackOptions or a ComposeScope — keeps the children-only
 // container forms below from colliding with the Modifier forms, or with the
 // classic API's Column(s, ...) / Row(s, ...) / Box(s, ...) (ComposeScope&
 // first argument), so both front-ends can coexist in one TU.
@@ -309,6 +319,7 @@ template <typename T>
 struct isContainerFirstArg {
     static constexpr bool value =
         std::is_same<typename std::decay<T>::type, Modifier>::value ||
+        std::is_same<typename std::decay<T>::type, StackOptions>::value ||
         std::is_same<typename std::decay<T>::type, ComposeScope>::value;
 };
 
@@ -335,6 +346,18 @@ template <typename First, typename... Rest,
 inline Element Column(First&& first, Rest&&... rest) {
     return Column(Modifier{}, std::forward<First>(first), std::forward<Rest>(rest)...);
 }
+template <typename... Children>
+inline Element Column(StackOptions options, Modifier m, Children&&... children) {
+    Element e(std::make_unique<ColumnNode>(std::move(m), std::max(0, options.spacing)));
+    detail::appendChildren(e.children,
+                           detail::asElement(std::forward<Children>(children))...);
+    return e;
+}
+template <typename... Children>
+    requires(!std::same_as<std::decay_t<Children>, Modifier> && ...)
+inline Element Column(StackOptions options, Children&&... children) {
+    return Column(options, Modifier{}, std::forward<Children>(children)...);
+}
 
 template <typename... Children>
 inline Element Row(Modifier m, Children&&... children) {
@@ -347,6 +370,18 @@ template <typename First, typename... Rest,
           typename std::enable_if<!detail::isContainerFirstArg<First>::value, int>::type = 0>
 inline Element Row(First&& first, Rest&&... rest) {
     return Row(Modifier{}, std::forward<First>(first), std::forward<Rest>(rest)...);
+}
+template <typename... Children>
+inline Element Row(StackOptions options, Modifier m, Children&&... children) {
+    Element e(std::make_unique<RowNode>(std::move(m), std::max(0, options.spacing)));
+    detail::appendChildren(e.children,
+                           detail::asElement(std::forward<Children>(children))...);
+    return e;
+}
+template <typename... Children>
+    requires(!std::same_as<std::decay_t<Children>, Modifier> && ...)
+inline Element Row(StackOptions options, Children&&... children) {
+    return Row(options, Modifier{}, std::forward<Children>(children)...);
 }
 
 template <typename... Children>

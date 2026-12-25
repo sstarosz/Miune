@@ -72,9 +72,8 @@ static Element CounterApp() {
         Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold},
              currentTheme().primary),
 
-        Row(Modifier{}.fillMaxWidth(),
+        Row({.spacing = 8}, Modifier{}.fillMaxWidth(),
             Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
-            Spacer(Modifier{}.size(8, 0)),
             Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; }))),
 
         Row(Modifier{}.fillMaxWidth(),
@@ -161,7 +160,7 @@ references in handlers or sections, they run after the function has returned.
 | `Spacer(Modifier.size(8.dp))` | `Spacer(Modifier{}.size(8, 8))` |
 | `Column { ... }` / `Row { ... }` / `Box { ... }` | `Column(m, children...)` / `Row(...)` / `Box(...)` |
 | `Surface(color, shape) { ... }` | `Box(Modifier{}.background(c).cornerRadius(r), children...)` |
-| `Arrangement.spacedBy(12.dp)` | `Spacer(Modifier{}.size(0, 12))` inside the column (v1) |
+| `Arrangement.spacedBy(12.dp)` | `Column({.spacing = 12}, ...)` / `Row({.spacing = 12}, ...)` |
 | `LazyColumn { items(...) { } }` | `LazyColumn(m, itemCount, itemHeight, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
 | `Canvas(modifier) { drawRect(...) }` | `DrawArea(Modifier, [](DrawScope& d) { d.fillRect(...); })` |
 | `withTransform({ translate(..); scale(..) }) { ... }` | `d.pushTransform(Affine2D::translate(..) * Affine2D::scale(..)); ... d.popTransform();` |
