@@ -21,7 +21,9 @@
 #include "miune/core/element.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
+#include "miune/core/side_panel.hpp"
 #include "miune/core/widgets.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -599,6 +601,66 @@ static void test_scrollrow_drag_short_track() {
     std::printf("ok: ScrollRow drag on a track narrower than the thumb\n");
 }
 
+// Presses the button in the middle of the scrollbar of the list `key`, and
+// tells how far the list has scrolled.
+int scrolledByPress(test::Scene& scene, std::string_view key) {
+    const auto* list = static_cast<const ScrollColumnNode*>(scene.node(key));
+    const int x = list->bounds.right() - 4;
+    const int y = list->bounds.y + list->bounds.h / 2;
+    scene.composer.handleMouseMove(x, y);
+    scene.composer.handleMouseDown(x, y);
+    scene.composer.handleMouseMove(x, y + 20);
+    scene.composer.handleMouseUp(x, y + 20);
+    scene.frame();
+    return static_cast<const ScrollColumnNode*>(scene.node(key))->scrollY;
+}
+
+// A scrollbar takes a press only where it can be seen: not under an element
+// that lies over it, and not where its list is scrolled out of an outer one.
+void test_covered_scrollbar_takes_no_press() {
+    const auto longList = [] {
+        return ScrollColumn(Modifier{}.width(200).height(100).key("list"),
+                            Spacer(Modifier{}.size(10, 500)));
+    };
+    {
+        test::Scene scene(elementRoot([=]() -> Element { return longList(); }));
+        CHECK(scrolledByPress(scene, "list") > 0); // nothing over it
+    }
+    State<int> clicks = mutableStateOf(0);
+    const Modifier counts = Modifier{}.clickable([clicks] { clicks = clicks.get() + 1; });
+    {
+        test::Scene scene(elementRoot([=]() -> Element {
+            return Box(longList(), Button("over it", Modifier{counts}.size(200, 100)));
+        }));
+        CHECK(scrolledByPress(scene, "list") == 0);
+        CHECK(clicks.get() == 1);
+    }
+    {
+        test::Scene scene(elementRoot([=]() -> Element {
+            return Column(ScrollColumn(Modifier{}.width(200).height(100),
+                                       Spacer(Modifier{}.size(10, 95)),
+                                       longList()),
+                          Button("below", Modifier{counts}.size(200, 100)));
+        }));
+        CHECK(scrolledByPress(scene, "list") == 0);
+        CHECK(clicks.get() == 2);
+    }
+    {
+        test::Scene scene(elementRoot([=]() -> Element {
+                              return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                                         longList(),
+                                         Spacer(Modifier{}.weight(1)),
+                                         SidePanel(mutableStateOf(true),
+                                                   {.width = 250, .mode = SidePanelMode::Overlay},
+                                                   [] { return Text("panel"); }));
+                          }),
+                          400,
+                          300);
+        CHECK(scrolledByPress(scene, "list") == 0);
+    }
+    std::printf("ok: a covered scrollbar takes no press\n");
+}
+
 } // namespace
 
 // Precision touchpads send small fractions of a notch. They must add up to the
@@ -638,6 +700,7 @@ int main() {
     test_scroll_drag_survives_viewport_shrink();
     test_fractional_wheel();
     test_scrollrow_drag_short_track();
+    test_covered_scrollbar_takes_no_press();
     std::printf("Scroll tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

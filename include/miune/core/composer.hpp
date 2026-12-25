@@ -21,6 +21,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -518,6 +519,14 @@ private:
     float wheelRemainder_ = 0.f;     // DIPs scrolled by less than a whole one
     bool wheelHorizontal_ = false;   // axis of wheelRemainder_
     std::vector<std::pair<Node*, Rect>> hitRegions_;
+    // Scroll containers, each before those inside it. A scrollbar lies over
+    // the container's content: over the first hitRegionsBelow of hitRegions_.
+    struct ScrollbarRegion {
+        Node* node;
+        Rect visible;
+        std::ptrdiff_t hitRegionsBelow;
+    };
+    std::vector<ScrollbarRegion> scrollbarRegions_;
     // Elements that are interactive or set a pointer, in draw order, with the
     // pointer they show (their own or the one of the element around them).
     struct CursorRegion {
@@ -591,7 +600,7 @@ private:
     void setPointerHover(Node* n, int x, int y, Mods mods);
     void countClick(Node* n, PointerButton button, int x, int y, long long timeMs);
     void collectWheelTargets(Group& g, int x, int y, std::vector<Node*>& out);
-    void findScrollbarGroup(Group& g, int x, int y, Node*& best);
+    Node* scrollbarAt(int x, int y);
     int countNodes(Node& n);
     int countNodesGroup(Group& g);
 };
@@ -1078,6 +1087,7 @@ inline void Composer::close() {
     root_ = nullptr;
     rootNode_ = nullptr;
     hitRegions_.clear();
+    scrollbarRegions_.clear();
 }
 
 inline bool Composer::runPosted() {
@@ -1631,6 +1641,7 @@ inline void Composer::layout() {
         layoutTopLevelGroup(*root_, c);
         findFirstNode(*root_, rootNode_);
         hitRegions_.clear();
+        scrollbarRegions_.clear();
         cursorRegions_.clear();
         tooltipRegions_.clear();
         overRegions_.clear();
@@ -1715,7 +1726,14 @@ inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inheri
     if (n.contentGroup) {
         Rect inner = n.isScrollContainer() ? n.innerBounds().intersected(clip) : clip;
         if (const auto own = n.childClip()) inner = own->intersected(inner);
+        const std::size_t scrollbar = scrollbarRegions_.size();
+        if (n.isScrollContainer()) {
+            scrollbarRegions_.push_back({&n, n.bounds.intersected(clip), 0});
+        }
         collectHitRegionsGroup(*n.contentGroup, inner, cursor);
+        if (n.isScrollContainer()) {
+            scrollbarRegions_[scrollbar].hitRegionsBelow = std::ssize(hitRegions_);
+        }
     }
 }
 
@@ -1740,10 +1758,8 @@ inline Cursor Composer::cursorAt(int x, int y, Node*& owner) {
             if (r.node == popupNode_) return r.cursor;
         return Cursor::Default;
     }
-    if (root_) {   // scrollbars lie on top of the content
-        Node* bar = nullptr;
-        findScrollbarGroup(*root_, x, y, bar);
-        if (bar) return Cursor::Arrow;
+    if (scrollbarAt(x, y)) {
+        return Cursor::Arrow;
     }
     for (auto it = cursorRegions_.rbegin(); it != cursorRegions_.rend(); ++it) {
         if (it->rect.contains(x, y)) {
@@ -2015,10 +2031,8 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
     }
     // Scrollbars are drawn INSIDE the container and overlap its content, so
     // a press on one must grab the scrollbar before any content node.
-    if (left && root_) {
-        Node* bar = nullptr;
-        findScrollbarGroup(*root_, x, y, bar);
-        if (bar) {
+    if (left) {
+        if (Node* bar = scrollbarAt(x, y)) {
             scrollbarNode_ = bar;
             if (focusedNode_) clearFocus();
             markDamage(bar->bounds);
@@ -2159,23 +2173,20 @@ inline void Composer::collectWheelTargets(Group& g, int x, int y,
     }
 }
 
-// The deepest scroll container whose scrollbar is under (x, y). Note that
-// scrollbarHit records the grab offset, so it must only be consulted while
-// probing for a press — the winning (deepest) hit's state is the one used.
-inline void Composer::findScrollbarGroup(Group& g, int x, int y, Node*& best) {
-    for (auto& e : g.children) {
-        if (e.kind == SlotEntry::Kind::Node && e.node) {
-            if (e.node->isScrollContainer() && e.node->bounds.contains(x, y) &&
-                e.node->scrollbarHit(x, y)) {
-                best = e.node.get();   // deepest wins (visited after outer)
-            }
-            if (e.node->contentGroup) {
-                findScrollbarGroup(*e.node->contentGroup, x, y, best);
-            }
-        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
-            findScrollbarGroup(*e.group, x, y, best);
+// The deepest scroll container whose scrollbar is under (x, y), if nothing that
+// takes the pointer lies over it. Note that scrollbarHit records the grab
+// offset, so the state of the container it returns is that of this probe.
+inline Node* Composer::scrollbarAt(int x, int y) {
+    for (const ScrollbarRegion& region : std::views::reverse(scrollbarRegions_)) {
+        if (!region.visible.contains(x, y) || !region.node->scrollbarHit(x, y)) {
+            continue;
         }
+        const auto over = std::views::drop(hitRegions_, region.hitRegionsBelow);
+        const bool covered = std::ranges::any_of(
+            over, [&](const auto& hit) { return hit.second.contains(x, y); });
+        return covered ? nullptr : region.node;
     }
+    return nullptr;
 }
 
 inline void Composer::handleMouseWheel(int x, int y, float notches,
