@@ -290,7 +290,7 @@ Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 Column(Title("Device"),                                         // the theme's title font
        Text("Connected"),                                       // the theme's body font
        Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
-       Text("Too hot", currentTheme().body, Colors::danger));   // another font or color
+       Text("Too hot", currentTheme().bodyFont, Colors::danger));   // another font or color
 ```
 
 The compiler checks the format: a wrong or a missing value does not compile. A text with no
@@ -371,6 +371,9 @@ deferred sections, e.g. `WithTheme(t, CounterCard, ProgressCard)`.
 dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the
 groups that read themed defaults. Explicit colors/fonts always win over theme
 defaults. The demo shows a live dark-mode switch.
+
+A theme has four fonts, `titleFont`, `bodyFont`, `labelFont` and `captionFont`, and its text
+colors apart from them: `Text("Live data", currentTheme().titleFont)`.
 
 ## Error handling
 

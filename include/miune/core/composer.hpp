@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeindex>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -112,11 +113,30 @@ private:
     std::vector<std::unique_ptr<AnyKept>> m_objects;
 };
 
+// Which function a section is. Two sections that take turns at one place in the
+// tree must not get what the other one keeps.
+struct SectionId {
+    std::type_index type{typeid(void)};
+    void (*function)() = nullptr;   // tells functions of the same type apart
+
+    template <typename F>
+    static SectionId of(const F& fn) {
+        SectionId id;
+        id.type = typeid(F);
+        if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>) {
+            id.function = reinterpret_cast<void (*)()>(fn);
+        }
+        return id;
+    }
+    bool operator==(const SectionId&) const = default;
+};
+
 } // namespace detail
 
 // The unit of recomposition: one composable call site.
 struct Group {
     int id = -1;
+    detail::SectionId section;
     Group* parent = nullptr;
     bool active = false;            // still present in the tree
     bool dirty = true;
@@ -152,6 +172,7 @@ struct Group {
         dirty = true;
         lastRecomposeGen = 0;
         fn = nullptr;
+        section = {};
         children.clear();
         fresh.clear();
         kept.shrinkTo(0);
@@ -430,7 +451,8 @@ public:
     template <typename T, typename... Args>
     T& emitKeyed(std::string key, Modifier m, Args&&... args);
 
-    Group* beginNestedGroup(std::function<void(ComposeScope&)> fn);
+    Group* beginNestedGroup(std::function<void(ComposeScope&)> fn,
+                            const detail::SectionId& section = {});
 
     void runGroupBody(Group& g);
 
@@ -551,7 +573,8 @@ private:
     void deactivateGroup(Group& g);
 
     Group* createGroup(Group* parent, std::function<void(ComposeScope&)> fn);
-    Group* matchChildGroup(Group& parent, size_t pos, std::function<void(ComposeScope&)> fn);
+    Group* matchChildGroup(Group& parent, size_t pos, std::function<void(ComposeScope&)> fn,
+                           const detail::SectionId& section);
     void recomposeAll();
     void reconcileGroup(Group& g);
     void collectGroupDamage(Group& g);
@@ -634,14 +657,18 @@ public:
         return raw;
     }
 
+    // Keeps the place of a child that shows nothing now, so that the children
+    // after it stay where they are, and keep what is theirs.
+    void leaveEmpty() { comp_.currentGroup().fresh.push_back(SlotEntry::makeGroup(nullptr)); }
+
     // Define a recomposition boundary. State read inside f only recomposes
     // this group, not its parent. The lambda may take (ComposeScope&) or ().
     template <typename F>
-    void composable(F&& f) {
+    void composable(F&& f, const detail::SectionId& section = {}) {
         Group* g = comp_.beginNestedGroup([f = std::forward<F>(f)](ComposeScope& s) mutable {
             if constexpr (std::is_invocable_v<F&, ComposeScope&>) f(s);
             else f();
-        });
+        }, section);
         comp_.runGroupBody(*g);
     }
 
@@ -783,10 +810,11 @@ inline Group* Composer::createGroup(Group* parent, std::function<void(ComposeSco
 }
 
 inline Group* Composer::matchChildGroup(Group& parent, size_t pos,
-                                        std::function<void(ComposeScope&)> fn) {
+                                        std::function<void(ComposeScope&)> fn,
+                                        const detail::SectionId& section) {
     if (pos < parent.children.size()) {
         SlotEntry& oe = parent.children[pos];
-        if (oe.kind == SlotEntry::Kind::Group && oe.group) {
+        if (oe.kind == SlotEntry::Kind::Group && oe.group && oe.group->section == section) {
             Group* g = oe.group;
             g->fn = std::move(fn);
             g->active = true;
@@ -794,13 +822,16 @@ inline Group* Composer::matchChildGroup(Group& parent, size_t pos,
             return g;
         }
     }
-    return createGroup(&parent, std::move(fn));
+    Group* g = createGroup(&parent, std::move(fn));
+    g->section = section;
+    return g;
 }
 
-inline Group* Composer::beginNestedGroup(std::function<void(ComposeScope&)> fn) {
+inline Group* Composer::beginNestedGroup(std::function<void(ComposeScope&)> fn,
+                                         const detail::SectionId& section) {
     Group& cur = *groupStack_.back();
     const size_t pos = cur.fresh.size();
-    Group* g = matchChildGroup(cur, pos, std::move(fn));
+    Group* g = matchChildGroup(cur, pos, std::move(fn), section);
     cur.fresh.push_back(SlotEntry::makeGroup(g));
     return g;
 }
@@ -1277,7 +1308,7 @@ inline void Composer::hideTooltip() {
 inline void Composer::showTooltip() {
     if (!tipNode_ || !tipNode_->mod.tooltip_) return;
     const Modifier::TooltipSpec& tip = *tipNode_->mod.tooltip_;
-    const Font& font = tip.theme.caption;
+    const Font& font = tip.theme.captionFont;
     constexpr int kPadX = 8, kPadY = 5;
     // Word wrap at kTooltipMaxWidth; a newline in the text breaks too.
     tipLines_.clear();
@@ -1323,7 +1354,7 @@ inline void Composer::showTooltip() {
 inline void Composer::drawTooltip(Canvas& cv) {
     if (!tipShown_ || !tipNode_ || !tipNode_->mod.tooltip_) return;
     const Theme& theme = tipNode_->mod.tooltip_->theme;
-    const Font& font = theme.caption;
+    const Font& font = theme.captionFont;
     cv.fillRoundedRect(tipRect_, 4.f, theme.text.withAlpha(235));
     const int lineH = cv.measureText("Ag", font).h;
     int y = tipRect_.y + 5;

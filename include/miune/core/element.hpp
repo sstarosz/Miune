@@ -71,7 +71,13 @@ public:
 
     // Deferred composable: the callable is run inside its own group when the
     // tree is materialized, creating a recomposition boundary.
-    Element(std::function<Element()> fn) : fn_(std::move(fn)) {}
+    Element(std::function<Element()> fn) : section_{fn.target_type()}, fn_(std::move(fn)) {
+        if (const auto* function = fn_.target<Element (*)()>()) {
+            section_ = detail::SectionId::of(*function);
+        }
+    }
+    Element(std::function<Element()> fn, const detail::SectionId& section)
+        : section_(section), fn_(std::move(fn)) {}
 
     Element(Element&&) = default;
     Element& operator=(Element&&) = default;
@@ -87,18 +93,20 @@ public:
 
     std::unique_ptr<Node>& node() { return node_; }
     std::function<Element()>& composableFn() { return fn_; }
+    const detail::SectionId& section() const { return section_; }
 
     std::vector<Element> children;  // children of a container node
 
 private:
     std::unique_ptr<Node> node_;
+    detail::SectionId section_;   // of fn_
     std::function<Element()> fn_;
 };
 
 // ---------------------------------------------------------------------------
 // Leaf widget builders — plain expressions, no scope.
 // ---------------------------------------------------------------------------
-inline Element Text(std::string_view text, Font font = currentTheme().body,
+inline Element Text(std::string_view text, Font font = currentTheme().bodyFont,
                     Color color = currentTheme().text, Modifier m = {}) {
     return Element(std::make_unique<TextNode>(std::move(m), std::string(text),
                                               std::move(font), color));
@@ -117,7 +125,7 @@ inline Element Text(std::format_string<First, Rest...> text, First&& first, Rest
 
 // A heading, in the title font of the theme:   Title("Device")
 inline Element Title(std::string_view text, Modifier m = {}) {
-    return Text(text, currentTheme().title, currentTheme().text, std::move(m));
+    return Text(text, currentTheme().titleFont, currentTheme().text, std::move(m));
 }
 template <typename First, typename... Rest>
     requires std::formattable<std::remove_cvref_t<First>, char>
@@ -128,7 +136,7 @@ inline Element Title(std::format_string<First, Rest...> text, First&& first, Res
 inline Element Button(std::string_view label, Modifier m = {},
                       Color bg = currentTheme().primary,
                       Color fg = currentTheme().onPrimary,
-                      Font font = currentTheme().label) {
+                      Font font = currentTheme().labelFont) {
     return Element(std::make_unique<ButtonNode>(std::move(m), std::string(label),
                                                 bg, fg, std::move(font)));
 }
@@ -162,7 +170,7 @@ inline Element Button(std::string_view label, std::function<void()> onClick,
                      : look == ButtonStyle::Secondary ? t.text
                                                       : t.primary;
     if (options.enabled && onClick) m.clickable(std::move(onClick));
-    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.label);
+    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.labelFont);
     if (look == ButtonStyle::Secondary) node->line = t.border;
     node->enabled = options.enabled;
     return Element(std::move(node));
@@ -552,13 +560,14 @@ inline Element Composable(F&& fn, Args&&... args) {
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
         "Composable(fn, args...): fn must return Element");
+    const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
     return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),
          args = std::make_tuple(std::forward<Args>(args)...)]() mutable {
             return detail::callWithArgs(
                 args, fn,
                 typename detail::make_index_seq<sizeof...(Args)>::type{});
-        }));
+        }), section);
 }
 
 // ---------------------------------------------------------------------------
@@ -574,14 +583,17 @@ inline void materializeChildren(ComposeScope& s, std::vector<Element>& children)
 }
 
 inline void materialize(ComposeScope& s, Element& e) {
-    if (e.isEmpty()) return;
+    if (e.isEmpty()) {
+        s.leaveEmpty();
+        return;
+    }
     if (e.isComposable()) {
         // Recomposition boundary: run fn inside its own group.
         auto fn = std::move(e.composableFn());
         s.composable([fn = std::move(fn)](ComposeScope& is) {
             Element inner = fn();
             materialize(is, inner);
-        });
+        }, e.section());
         return;
     }
     Node* node = s.adopt(std::move(e.node()));  // ownership moves into the slot table

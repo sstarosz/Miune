@@ -949,8 +949,8 @@ static void test_theme_toggle_with_effect() {
                     n = n + 1;
                 }
             });
-            return Column(Modifier{}, Text("card", currentTheme().label),
-                          Text("n=" + std::to_string(n), currentTheme().label));
+            return Column(Modifier{}, Text("card", currentTheme().labelFont),
+                          Text("n=" + std::to_string(n), currentTheme().labelFont));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -1002,8 +1002,8 @@ static void test_theme_demo_stress() {
                     n = n + 1;
                 }
             });
-            return Column(Modifier{}, Text("card", currentTheme().label),
-                          Text("n=" + std::to_string(n), currentTheme().label));
+            return Column(Modifier{}, Text("card", currentTheme().labelFont),
+                          Text("n=" + std::to_string(n), currentTheme().labelFont));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -1048,11 +1048,11 @@ static void test_title_and_format() {
                       Text("{}", Font{"Segoe UI", 30}));
     }));
     const auto* title = scene.canvas.findText("Device");
-    CHECK(title != nullptr && title->font == Theme{}.title);
+    CHECK(title != nullptr && title->font == Theme{}.titleFont);
     const auto* numbered = scene.canvas.findText("Device 3");
-    CHECK(numbered != nullptr && numbered->font == Theme{}.title);
+    CHECK(numbered != nullptr && numbered->font == Theme{}.titleFont);
     const auto* text = scene.canvas.findText("21.5 °C at 12 V");
-    CHECK(text != nullptr && text->font == Theme{}.body);
+    CHECK(text != nullptr && text->font == Theme{}.bodyFont);
     CHECK(scene.canvas.findText("{Miune}") != nullptr);
     CHECK(scene.canvas.findText("{Miune} true") != nullptr);
     CHECK(scene.canvas.findText("4 times") != nullptr);

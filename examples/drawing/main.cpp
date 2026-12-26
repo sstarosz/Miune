@@ -101,8 +101,8 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
 
     const Point label = view.apply(at);
     d.drawText("x = " + std::to_string(static_cast<int>(position * 100.f)) + "%",
-               t.caption, t.textSecondary, label.x + 34.f, label.y - 8.f);
-    d.drawText(std::to_string(static_cast<int>(std::round(100.f / px))) + "%", t.caption,
+               t.captionFont, t.textSecondary, label.x + 34.f, label.y - 8.f);
+    d.drawText(std::to_string(static_cast<int>(std::round(100.f / px))) + "%", t.captionFont,
                t.textSecondary, 8, 6);
 }
 
@@ -188,10 +188,10 @@ static Element Screen(State<bool> dark) {
         Spacer(Modifier{}.size(0, 16)),
         Composable(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
-        Text("Drag to pan, wheel to zoom, double click to reset", currentTheme().label),
+        Text("Drag to pan, wheel to zoom, double click to reset", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 4)),
         Text("Drag the arrow to stop it, right click to let it fly. Amplitude:",
-             currentTheme().label),
+             currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 8)),
         Slider(amplitude, Modifier{}.fillMaxWidth()));
 }

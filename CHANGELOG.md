@@ -10,6 +10,9 @@ While the version is 0.x, a minor release may break the API.
 ### Fixed
 
 - **Demo:** the cards have a gap between them; they touched each other.
+- **Hidden parts:** when an `If` hides its part, the parts after it keep their own values. They
+  took over what the hidden part kept, or lost theirs. Two sections that take turns, as in
+  `If(open, Details, Summary)`, no longer share what they keep either.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
@@ -17,6 +20,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
+  `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.

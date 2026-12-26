@@ -46,10 +46,10 @@ struct Theme {
     Color trackOff      = Colors::trackOff;
     Color onPrimary     = Colors::white;
 
-    Font body    = Font{"Segoe UI", 14};
-    Font label   = Font{"Segoe UI", 13, FontWeight::Medium};
-    Font title   = Font{"Segoe UI", 20, FontWeight::Bold};
-    Font caption = Font{"Segoe UI", 11};
+    Font bodyFont    = Font{"Segoe UI", 14};
+    Font labelFont   = Font{"Segoe UI", 13, FontWeight::Medium};
+    Font titleFont   = Font{"Segoe UI", 20, FontWeight::Bold};
+    Font captionFont = Font{"Segoe UI", 11};
 
     bool operator==(const Theme&) const = default;
 
