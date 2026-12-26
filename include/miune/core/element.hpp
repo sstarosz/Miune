@@ -784,7 +784,7 @@ inline Element WithTheme(const Theme& t, Children&&... children) {
     // enclosing group. Update it when the requested theme changes — the write
     // notifies every group that read themed defaults.
     const auto kept = store<State<Theme>, Call>(t);
-    if (kept.get() != t) kept = t;
+    if (kept.value() != t) kept = t;
 
     Element e(std::make_unique<ThemeNode>(kept));  // shares storage
     e.children = std::move(kids);

@@ -823,7 +823,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
         Modifier mod = m;
         mod.pointerInput([data, options, hovered, at](const PointerEvent& e) -> bool {
             const int i = e.type == PointerEventType::Leave ? -1 : at(e);
-            if (hovered.get() != i) hovered = i;
+            if (hovered.value() != i) hovered = i;
             if (e.type == PointerEventType::Press) return i >= 0;   // else declined
             if (e.type == PointerEventType::Click && i >= 0 && options.onToggle)
                 options.onToggle(static_cast<std::size_t>(i),
@@ -831,7 +831,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
             return true;
         });
         return DrawArea(std::move(mod), [data, options, legend, hovered](DrawScope& d) {
-            drawLinePlot(d, *data, options, legend.get(), hovered.get());
+            drawLinePlot(d, *data, options, legend.get(), hovered.value());
         });
     });
 }
@@ -843,7 +843,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 // section, and the plot follows it:
 //
 //   static Element Speed(SharedState<PlotSeries> speed) {
-//       return LinePlot({speed.get()}, Modifier{}.fillMaxWidth().height(160),
+//       return LinePlot({speed.copy()}, Modifier{}.fillMaxWidth().height(160),
 //                       {.window = 60,   // the last minute
 //                        .xTitle = "Time (s)", .yTitle = "Speed (kn)"});
 //   }
@@ -860,11 +860,9 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 // onToggle; a click on a legend entry calls it:
 //
 //   auto shown = watch(std::vector<bool>{true, true});
-//   series[1].visible = shown.get()[1];
+//   series[1].visible = shown.value()[1];
 //   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
-//       auto v = shown.get();
-//       v[i] = on;
-//       shown = v;
+//       shown.update([&](std::vector<bool>& all) { all[i] = on; });
 //   }});
 inline Element LinePlot(std::vector<PlotSeries> series, Modifier m = {},
                         PlotOptions options = {}) {

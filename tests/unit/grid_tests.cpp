@@ -73,7 +73,7 @@ void test_wraps_with_the_width() {
     State<int> width = State(650);
     Scene s(elementRoot([width]() -> Element {
                 return Grid({.minCellWidth = 200, .spacing = 12},
-                            Modifier{}.width(width.get()),
+                            Modifier{}.width(width.value()),
                             cells({10, 10, 10}));
             }),
             800,

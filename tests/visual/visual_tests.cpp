@@ -344,7 +344,7 @@ static void test_text_field_goldens() {
         comp.update();
         render(comp, cv);
         CHECK(EXPECT_GOLDEN("text_field_typed", cv));
-        CHECK(v.get() == "Hi");
+        CHECK(v.value() == "Hi");
 
         // The focused accent border is painted at the field's edge.
         CHECK(EXPECT_PIXEL(cv, f->bounds.x + 1, f->bounds.y + 1,
@@ -384,7 +384,7 @@ static void test_text_field_clips() {
     comp.handleText("abcdefghijklmnop");
     comp.update();
     render(comp, cv);
-    CHECK(v.get() == "abcdefghijklmnop");
+    CHECK(v.value() == "abcdefghijklmnop");
     // Text color must not appear just outside the field's right edge at the
     // text's vertical center (the glyphs are clipped away).
     const int textY = f->bounds.y + TextFieldNode::kPadV + 7;
@@ -436,7 +436,7 @@ static void test_text_area_golden() {
         comp.update();
         render(comp, cv);
         CHECK(EXPECT_GOLDEN("text_area_typed", cv));
-        CHECK(v.get().find('\n') != std::string::npos);
+        CHECK(v.value().find('\n') != std::string::npos);
     }
     std::printf("ok: text area goldens (empty/focused/typed)\n");
 }

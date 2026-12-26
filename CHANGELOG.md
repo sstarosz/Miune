@@ -20,6 +20,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
+  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
+  with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
+  a step of another thread, does not compile.
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **`ForEach` takes a key:** `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. What a row keeps

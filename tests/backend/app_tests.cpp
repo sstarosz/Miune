@@ -49,16 +49,16 @@ struct Stored {
 Element Screen() {
     store<Stored>();
     auto count = watch(0);
-    g_shown = count.get();
+    g_shown = count.value();
     return Column(
         Modifier{}.padding(16),
         Button("+1", Modifier{}.clickable([count]() mutable { count = count + 1; })),
-        Text(std::to_string(count.get())),
+        Text(std::to_string(count.value())),
         LazyColumn(Modifier{}.fillMaxWidth().height(60), 1000, 20, [](int i) -> Element {
             if (i > g_maxItem) g_maxItem = i;
             return Text(std::to_string(i));
         }),
-        If(count.get() >= 2, EffectSection));   // no effect exists before that
+        If(count.value() >= 2, EffectSection));   // no effect exists before that
 }
 
 template <typename F>
@@ -227,7 +227,7 @@ void threadTests() {
                     Modifier{}.fillMaxWidth().fillMaxHeight(),
                     Button("click", Modifier{}.clickable([] { ++g_tabs; })),
                     DrawArea(Modifier{}.size(100, 50), [value](DrawScope&) {
-                        g_value = value;
+                        g_value = value.copy();
                         ++g_painted;
                     }));
             }));
@@ -257,7 +257,7 @@ void threadTests() {
             report(waitFor([] { return g_tabs >= 1; }), "a busy thread leaves room for input");
             stop = true;
             flood.join();
-            report(waitFor([&] { return g_value == value.get(); }),
+            report(waitFor([&] { return g_value == value.copy(); }),
                    "the last value written is the one shown");
             // Asleep by now: only the write can wake the window.
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -293,7 +293,7 @@ void keyTests() {
             elementRoot([text]() -> Element {
                 {
                     std::lock_guard<std::mutex> lock(g_fieldMutex);
-                    g_field = text.get();
+                    g_field = text.value();
                 }
                 return Column(Modifier{}
                                   .fillMaxWidth()

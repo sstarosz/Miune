@@ -11,6 +11,8 @@ Why the API is the way it is, and what each choice gives up.
 
 - `count = count + 1` reads as normal C++, and needs no new word.
 - Reading makes no copy. A copy of a large value is slow, so it has its own word, `copy()`.
+- `value()` is the only word for looking at the value. `count.get()`, `*count` and `count->get()` do
+  not compile.
 - `value()` and not `get()`: `get()` makes a state look like a `std::unique_ptr`, which it is not.
 
 **What it gives up**
@@ -44,16 +46,19 @@ Why the API is the way it is, and what each choice gives up.
 
 ## A state that other threads write is read with copy()
 
-**Decision:** a `SharedState<T>` has `set()`, `update()` and `copy()`. It has no `value()`,
-no `+=` and no `++`, and it never hands out a reference to its value.
+**Decision:** a `SharedState<T>` is read only with `copy()`, and written with `=`, `set()` and
+`update()`. It has no `value()`, no `+=` and no `++`, and does not turn into its value by itself.
 
 **Why**
 
 - Another thread may write the value at any moment, so a reference to it would not be safe.
-- `copy()` says in the code what the read costs.
+- `copy()` says in the code what the read costs: a lock and a copy.
+- `total = total + 1` loses a step when two threads do it at once. It does not compile, and
+  `total.update([](int& n) { ++n; })` does it right.
 
 **What it gives up**
 
+- `if (paused.copy())` is longer than `if (paused)`.
 - A large value is copied for each read. A `SharedState<std::shared_ptr<const T>>` avoids it.
 
 ## A function that builds a part of the UI is a section

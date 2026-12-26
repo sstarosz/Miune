@@ -297,10 +297,10 @@ static void test_zero_delay_loop_returns() {
 static void test_next_effect_deadline() {
     auto show = State(0);
     Composer comp(elementRoot([show]() -> Element {
-        if (show.get() >= 1) LaunchedEffect(0, []() -> Effect {
+        if (show.value() >= 1) LaunchedEffect(0, []() -> Effect {
             co_await delay(500);
         });
-        if (show.get() >= 2) LaunchedEffect(0, []() -> Effect {
+        if (show.value() >= 2) LaunchedEffect(0, []() -> Effect {
             co_await delay(30);
             co_await withFrameMillis();
         });
