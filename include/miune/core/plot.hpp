@@ -52,6 +52,7 @@ struct PlotMarker {
     std::optional<Color> color;   // default: the theme's text color
     PlotAxis axis = PlotAxis::Left;   // which y axis y is read against
     MarkerShape shape = MarkerShape::Circle; // of a point
+    bool visible = true;
 };
 
 // Where the labels of vertical markers go: Inside the plot at its top edge, or
@@ -753,6 +754,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     };
     std::vector<Above> above;
     for (const PlotMarker& m : options.markers) {
+        if (!m.visible) continue;
         const Color color = m.color.value_or(t.text);
         const PlotRange& yr = m.axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
         const bool hasX = m.x && plottable(*m.x), hasY = m.y && plottable(*m.y);

@@ -103,6 +103,15 @@ enum class Page { map, dynamics, log };
 
 std::vector<Scene> Scenes() {
     return {
+        {"title-and-text",
+         320,
+         130,
+         [] {
+             const double celsius = 21.46;
+             const int volts = 12;
+             return Column(Title("Device {}", 3), Spacer(Modifier{}.height(8)),
+                           Text("{:.1f} °C at {} V", celsius, volts));
+         }},
         {"tabs",
          480,
          200,

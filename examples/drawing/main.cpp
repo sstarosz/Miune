@@ -182,7 +182,7 @@ static Element Screen(State<bool> dark) {
                   .background(currentTheme().background).padding(24),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Custom drawing", currentTheme().titleFont),
+            Title("Custom drawing"),
             Spacer(Modifier{}.weight(1)),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))),
         Spacer(Modifier{}.size(0, 16)),

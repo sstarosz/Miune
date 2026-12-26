@@ -268,7 +268,7 @@ static Element MainScreen(State<bool> dark) {
         Row(
             Modifier{}.fillMaxWidth(),
             Column(
-                Text("Miune", currentTheme().titleFont),
+                Title("Miune"),
                 Spacer(Modifier{}.size(0, 4)),
                 Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
                      currentTheme().bodyFont, currentTheme().textSecondary)
