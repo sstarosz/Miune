@@ -281,6 +281,24 @@ Rules of the road:
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 
+## Reading and changing a state
+
+A `State` has a word for each thing done with it:
+
+```cpp
+Text(std::to_string(count.value()));             // looks at the value, no copy
+count.set(count.value() + 1);                    // writes a new value
+choice.update([](Choice& c) { c.speed = 5; });   // changes a part, in place
+const Choice mine = choice.copy();               // a copy to keep
+```
+
+- **`value()`** returns a `const T&`, good until the next write. Take it as
+  `const Choice& now = choice.value();`: without the `&` it is a copy.
+- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`: another thread may
+  write it at any moment, so `view.value()` does not compile. A copy of a small value costs
+  little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
+- The older forms (`count = 5`, `*count`, `count.get()`, the implicit read) still work.
+
 ## What a section keeps
 
 A section function runs again on each change. Four functions keep something from one

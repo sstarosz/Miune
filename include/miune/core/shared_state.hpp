@@ -50,6 +50,10 @@ public:
     operator T() const { return get(); }
     T operator*() const { return get(); }
 
+    // A copy of the value, the same as get(). There is no value() to look at it
+    // without a copy: another thread may write it at any moment.
+    [[nodiscard]] T copy() const { return get(); }
+
     // As with State, what is const is the handle, not the value.
     void set(T v) const {
         // Swapped, so the old value is destroyed outside of the lock.

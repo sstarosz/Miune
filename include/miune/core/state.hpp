@@ -2,6 +2,7 @@
 #pragma once
 
 #include <any>
+#include <concepts>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -72,6 +73,13 @@ public:
         notifyChanged();
     }
 
+    // Changes the value in place and invalidates every group that read it.
+    template <typename F>
+    void update(F&& change) {
+        std::forward<F>(change)(value_);
+        notifyChanged();
+    }
+
     const T& operator*() const { return get(); }
 
 private:
@@ -108,6 +116,19 @@ public:
 
     State(const State&) = default;
     State& operator=(const State&) = default;
+
+    // ---- with words ----
+    // Looks at the value, without a copy. The reference is good until the next
+    // write:   Text(std::to_string(count.value()))
+    [[nodiscard]] const T& value() const { return inner_->get(); }
+    // A copy of the value, to keep or to change apart from the state.
+    [[nodiscard]] T copy() const { return inner_->get(); }
+    // Changes the value in place:   choice.update([](Choice& c) { c.speed = 5; });
+    template <typename F>
+        requires std::invocable<F, T&>
+    void update(F&& change) const {
+        inner_->update(std::forward<F>(change));
+    }
 
     // ---- read ----
     operator T() const { return inner_->get(); }
