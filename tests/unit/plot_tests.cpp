@@ -783,6 +783,64 @@ void test_band_sides() {
     std::printf("ok: a band with a tint for each side\n");
 }
 
+// Whether the triangles that a canvas fills for these outlines cover a point.
+bool covers(const std::vector<Mesh>& meshes, Point at) {
+    const auto side = [&at](Point from, Point to) {
+        return (to.x - from.x) * (at.y - from.y) - (to.y - from.y) * (at.x - from.x);
+    };
+    for (const Mesh& mesh : meshes) {
+        if (mesh.empty()) continue;
+        const auto& corners = mesh.vertices();
+        const auto& order = mesh.indices();
+        for (std::size_t i = 0; i + 2 < order.size(); i += 3) {
+            const float first = side(corners[order[i]], corners[order[i + 1]]);
+            const float second = side(corners[order[i + 1]], corners[order[i + 2]]);
+            const float third = side(corners[order[i + 2]], corners[order[i]]);
+            if ((first > 0 && second > 0 && third > 0) || (first < 0 && second < 0 && third < 0)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void test_band_of_crossing_lines() {
+    // Two waves that cross four times, in a band of one color.
+    const auto wave = [](std::string label, double height, double lag) {
+        PlotSeries series{.label = std::move(label)};
+        for (double x = 0; x <= 60; x += 0.5) {
+            series.points.push_back({x, height * std::sin((x - lag) * 2.0 * 3.14159265 / 30)});
+        }
+        return series;
+    };
+    const PlotSeries trial = wave("trial", 22, 4);
+    const PlotSeries model = wave("model", 18, 6);
+    const RecordingCanvas cv = draw({trial, model},
+                                    {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
+    std::vector<Mesh> meshes;
+    for (const auto& fill : cv.fills) {
+        CHECK(fill.color == cv.fills.front().color);
+        meshes.push_back(Mesh::polygon(fill.pts));
+    }
+    CHECK(cv.lines.size() == 2 && cv.lines[0].pts.size() == cv.lines[1].pts.size());
+    int gaps = 0, spills = 0, checked = 0;
+    for (std::size_t i = 1; i + 1 < cv.lines[0].pts.size(); ++i) {
+        const Point one = cv.lines[0].pts[i], other = cv.lines[1].pts[i];
+        const float top = std::min(one.y, other.y), bottom = std::max(one.y, other.y);
+        if (bottom - top < 2.f) continue; // at a crossing
+        const float x = one.x + 0.01f;    // off the edges between the triangles
+        ++checked;
+        gaps += !covers(meshes, {x, (top + bottom) / 2.f});
+        spills += covers(meshes, {x, top - 2.f}) || covers(meshes, {x, bottom + 2.f});
+    }
+    CHECK(checked > 80);
+    CHECK(gaps == 0);
+    CHECK(spills == 0);
+    // One entry in the legend, however many pieces.
+    CHECK(std::ranges::count(cv.texts, std::string("Difference"), &RecordingCanvas::Label::text) == 1);
+    std::printf("ok: a band of one color where its lines cross (%d gaps, %d spills)\n", gaps, spills);
+}
+
 void test_legend_groups() {
     std::vector<PlotSeries> series{named("Rudder", 0, 5, 0, "Trial"),
                                    named("Heading", 0, 5, 1, "Trial"),
@@ -842,6 +900,7 @@ int main() {
     test_legend_and_colors();
     test_bands();
     test_band_sides();
+    test_band_of_crossing_lines();
     test_legend_groups();
     test_follows_state();
     std::printf("LinePlot tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);

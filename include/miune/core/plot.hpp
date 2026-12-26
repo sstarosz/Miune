@@ -694,7 +694,6 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     for (const PlotBand& b : options.bands) { // under the lines
         const auto [from, fromRange] = bandSide(b.from);
         const auto [to, toRange] = bandSide(b.to);
-        const Color color = bandColor(series, b, t);
         const Color aboveColor = bandSideColor(series, b, b.above, t);
         const Color belowColor = bandSideColor(series, b, b.below, t);
         for (const auto& run : bandRuns(from, to)) {
@@ -710,12 +709,10 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
                     outline.push_back({(*it)[0], (*it)[2]});
                 d.fillPolygon(outline, c);
             };
-            if (!b.split()) {
-                fill(onScreen, color);
-                continue;
-            }
-            for (const auto& [above, piece] : bandSides(onScreen))
+            // In pieces, also in one color: an outline may not cross itself.
+            for (const auto& [above, piece] : bandSides(onScreen)) {
                 fill(piece, above ? aboveColor : belowColor);
+            }
         }
     }
     for (std::size_t i = 0; i < lines.size(); ++i) {
