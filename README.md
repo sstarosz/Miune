@@ -200,7 +200,7 @@ Everything is built from plain expressions: widgets are functions that return an
 #include <miune/miune.hpp>
 using namespace miune;
 
-static Element ClickCounter() {   // a section = its own recomposition boundary
+static Element ClickCounter() {   // a section: redraws on its own
     auto count = watch(0);
     return Column(
         Text("Clicked {} times", count),
@@ -236,9 +236,8 @@ Rules of the road:
 
 - Widgets are plain functions returning `Element`; containers take their
   children as arguments.
-- A **zero-argument function returning `Element`** placed in a child list is
-  automatically wrapped into a recomposition boundary — state read inside it
-  recomposes only that group. So `ClickCounter,` == `Section(ClickCounter)`.
+- A function without arguments, placed by its name in a child list, is a
+  [section](#sections). So `ClickCounter,` == `Section(ClickCounter)`.
   `Section(fn)` is still available where a ternary needs an `Element` on
   both sides, e.g. `show ? Section(Details) : Element::none()`.
 - Conditional content is `If(cond, then, else)` — the `else` branch is
@@ -324,7 +323,16 @@ const Choice mine = choice.copy();               // a copy to keep
 ## Sections
 
 A **section** is a function that returns an `Element`. Everything you write yourself, from a
-row to a whole screen, is one:
+row to a whole screen, is one.
+
+- Sections can contain other sections.
+- Each section has its own state.
+- A section redraws when a state it reads changes.
+- A section can redraw without redrawing its parent. The sections inside it redraw with it, and
+  keep their state.
+- Threads belong to the section that makes them.
+- Everything a section keeps lives until the section is removed.
+- Calling a function directly keeps you in the current section.
 
 ```cpp
 Element Counter() {
@@ -340,9 +348,15 @@ Element Screen() {
 }
 ```
 
-Placed like this, a section has its own state and runs again on its own when that state
-changes. Called as `Counter()`, it is only a function call: its button becomes a part of `Screen`,
-its `count` belongs to `Screen`, and each click runs the whole `Screen` again.
+`Counter` and `Greeting` are sections inside `Screen`, so a click runs only `Counter` again. Written
+as `Column(Counter())`, it is a plain function call: the button and its `count` belong to
+`Screen`, and each click runs the whole `Screen` again.
+
+A state can be passed to a section inside. A change then redraws the sections that read it, and
+not the one that made it, unless that one reads it too.
+
+To *redraw* is to run the function again. The sections inside run again too, also when nothing
+changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a thread for it.
 
 ## What a section keeps
 
