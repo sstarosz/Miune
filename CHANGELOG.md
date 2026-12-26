@@ -14,6 +14,8 @@ While the version is 0.x, a minor release may break the API.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+- **LazyColumn flicker:** the first frame, and the one after a part around the list changed or
+  the window grew, showed only the first items of the list.
 
 ### Changed
 
