@@ -699,7 +699,7 @@ struct TextFieldNode : Node {
     int scrollX = 0;    // horizontal scroll so the caret stays visible
 
     TextFieldNode(Modifier m, State<std::string> v,
-                  Font font_ = currentTheme().body,
+                  Font font_ = currentTheme().bodyFont,
                   Color textColor_ = currentTheme().text,
                   Color bg_ = currentTheme().surface,
                   Color borderColor_ = currentTheme().border,
@@ -978,7 +978,7 @@ struct TextAreaNode : Node {
     int wrapWidth = -1;            // content width used for wrapping
 
     TextAreaNode(Modifier m, State<std::string> v,
-                 Font font_ = currentTheme().body,
+                 Font font_ = currentTheme().bodyFont,
                  Color textColor_ = currentTheme().text,
                  Color bg_ = currentTheme().surface,
                  Color borderColor_ = currentTheme().border,

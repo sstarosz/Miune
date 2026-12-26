@@ -183,7 +183,7 @@ Element SectionCard(CardDataPtr s, int idx) {
             Modifier{}.key("items-" + std::to_string(idx)).fillMaxWidth().height(48),
             ForEach(s->items.get(), [s](const Item& it) -> Element {
                 return Text(
-                    it.label, currentTheme().caption,
+                    it.label, currentTheme().captionFont,
                     currentTheme().textSecondary,
                     Modifier{}.key("item-" + std::to_string(it.id)).clickable(
                         [s, it]() mutable {

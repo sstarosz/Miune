@@ -129,7 +129,7 @@ struct ChoiceNode : Node {
     }
 
 protected:
-    const Font& font() const { return theme.body; }
+    const Font& font() const { return theme.bodyFont; }
 
     // Where a key leads from option i; -1 when it is not one that moves.
     int moved(int i, Key k) const {

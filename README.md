@@ -125,6 +125,9 @@ so an idle window costs **zero** GPU work.
   keyboard editing (typing, backspace/delete, arrows, home/end, UTF-8 aware,
   selection, auto-scrolling caret, click-to-place), and word-wrapping text
   areas that scroll vertically.
+- **Section threads** — `startSectionThread(f)` starts a thread that ends with its section,
+  `prepareSectionThread(f)` one that waits for `startThread()`; the section shows what
+  the thread publishes.
 - **Threads** — `SharedState<T>` can be written on any thread and wakes the
   window; `App::post(fn)` runs a function on the UI thread.
 - **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
@@ -286,7 +289,7 @@ Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 Column(Title("Device"),                                         // the theme's title font
        Text("Connected"),                                       // the theme's body font
        Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
-       Text("Too hot", currentTheme().body, Colors::danger));   // another font or color
+       Text("Too hot", currentTheme().bodyFont, Colors::danger));   // another font or color
 ```
 
 The compiler checks the format: a wrong or a missing value does not compile. A text with no
@@ -330,7 +333,7 @@ row to a whole screen, is one.
 - A section redraws when a state it reads changes.
 - A section can redraw without redrawing its parent. The sections inside it redraw with it, and
   keep their state.
-- Threads belong to the section that makes them.
+- [Threads](#threads-that-belong-to-a-section) belong to the section that makes them.
 - Everything a section keeps lives until the section is removed.
 - Calling a function directly keeps you in the current section.
 
@@ -356,7 +359,7 @@ A state can be passed to a section inside. A change then redraws the sections th
 not the one that made it, unless that one reads it too.
 
 To *redraw* is to run the function again. The sections inside run again too, also when nothing
-changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a thread for it.
+changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a section thread.
 
 ## What a section keeps
 
@@ -405,6 +408,9 @@ deferred sections, e.g. `WithTheme(t, CounterCard, ProgressCard)`.
 dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the
 groups that read themed defaults. Explicit colors/fonts always win over theme
 defaults. The demo shows a live dark-mode switch.
+
+A theme has four fonts, `titleFont`, `bodyFont`, `labelFont` and `captionFont`, and its text
+colors apart from them: `Text("Live data", currentTheme().titleFont)`.
 
 ## Error handling
 
@@ -1046,6 +1052,80 @@ made, inverted.
 Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
 ```
 
+## Threads that belong to a section
+
+`startSectionThread(f)` starts a thread that runs `f` and shows its result in the section. The
+app needs no lock, no join and no `SharedState` for it:
+
+```cpp
+void Measure(WorkerThread<Reading>& worker) {
+    Reading reading;
+    while (worker.waitFor(1ms)) {   // false when the section leaves the screen
+        addSample(reading);
+        worker.publish(reading);
+    }
+}
+
+static Element Live() {
+    const auto reading = startSectionThread(Measure);
+    return Column(Text("{:.1f} °C", reading.value().celsius),
+                  Button("Save", [reading] { save(reading.value()); }));
+}
+```
+
+It starts one thread when the section appears, not on each redraw. `prepareSectionThread(f)`
+starts none until `startThread()`, which also passes on what `f` takes after the worker:
+
+```cpp
+void Export(WorkerThread<int>& worker, std::string file) {
+    for (int part = 1; part <= 100 && worker.running(); ++part) {
+        writePart(file, part);
+        worker.publish(part);
+    }
+}
+
+static Element ExportButton() {
+    const auto exporting = prepareSectionThread(Export);
+    return Column(Text("{} % done", exporting.value()),
+                  Button("Export", [exporting] { exporting.startThread("route.csv"); },
+                         {.enabled = !exporting.running()}));
+}
+```
+
+**When the thread ends**
+
+- When its function returns.
+- When its section leaves the screen, such as in an `If` or a `LazyColumn` row that is scrolled
+  away, or when the window closes. The function is asked to return, and the UI thread waits for it.
+- Not when the window is covered or minimized, and not when the section is scrolled out of view
+  in a `ScrollColumn`.
+
+**What blocks**
+
+- Nothing in the section does: `startSectionThread()`, `startThread()`, `requestStop()` and
+  `value()` return at once.
+- `worker.waitFor()` blocks only the thread that calls it, and returns early when it should end.
+- The window stands still while it waits for a function to return at the end. A function that
+  calls neither `waitFor()` nor `running()` makes that long, and a wait of more than 100 ms goes to
+  the error handler.
+
+**Good to know**
+
+- **`value()`** is the newest published value, without a copy, in a section and in a
+  button's action. The UI thread takes over each new one between two frames. Before
+  the first one it is `T{}`.
+- **`publish(value)`** copies the value, or moves it with `std::move`. Of several in one
+  frame only the newest is shown, so publish a large value less often.
+- **What it may use:** the thread ends before anything that the section stored above it is
+  destroyed, so a lambda may capture that by reference. What both threads use needs a
+  lock or a `SharedState`.
+- **Arguments** are copied for the thread. `std::string_view`, `const char*` and `T&` do not
+  compile.
+- **An exception** in the function goes to the error handler, and the thread has ended.
+- `startThread()` while the thread runs does nothing. `requestStop()` asks it to end.
+- Each one is a real thread of the system. For many small jobs, use one
+  thread that does them in turn.
+
 ## Data from other threads
 
 A `State` belongs to the UI thread. A `SharedState` may be written and read on
@@ -1074,9 +1154,8 @@ int main() {
   handlers, effects and other threads get the newest.
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
   write in between, which `total = total + 1` would.
-- **Background jobs:** `watchAcrossThreads(v)` makes one inside a section. A
-  thread started by a button reports back through its copy, which may outlive
-  the window.
+- **Inside a section**, `watchAcrossThreads(v)` makes one. For work that belongs to
+  the screen, [a section thread](#threads-that-belong-to-a-section) needs no lock and no join.
 - **Large values** are copied when read and written; share them with a
   `SharedState<std::shared_ptr<const T>>`.
 
@@ -1201,6 +1280,7 @@ enclosing frame has returned.
 | `mutableStateOf`           | `mutableStateOf`, `watch`                       |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
+| `produceState`             | `startSectionThread(f)` (on a thread of its own) |
 | slot table / groups        | `Group` per section call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |

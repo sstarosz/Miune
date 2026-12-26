@@ -24,6 +24,24 @@ Why the API is the way it is, and what each choice gives up.
 - Only words, as in `count.set(count.value() + 1)`: it shows that `count` is a state, but hides
   a simple sum.
 
+## A name in the theme says what kind of value it is
+
+**Decision:** the fonts of a `Theme` are `titleFont`, `bodyFont`, `labelFont` and `captionFont`.
+
+**Why**
+
+- `currentTheme().title` reads as the title of the theme or of the app, so as a string.
+- The value is a `Font`: a family, a size and a weight.
+
+**What it gives up**
+
+- The names are longer. The font and the color of a text are given apart.
+
+**Not chosen**
+
+- `titleStyle`: it suggests that the color is in it too, but a theme has its text colors apart.
+- `textStyle.title`: one more level to read, and `title` alone still says nothing.
+
 ## A state that other threads write is read with copy()
 
 **Decision:** a `SharedState<T>` has `set()`, `update()` and `copy()`. It has no `value()`,
@@ -62,3 +80,35 @@ messages and in the API: `Section(fn, args...)` places one that takes arguments.
 - Component: the usual word in UI frameworks, but very generic. Many projects use it for a
   part of the logic, not of the UI.
 - Composable: a word from one framework, and an adjective.
+
+## A thread for the UI belongs to a section
+
+**Decision:** an app runs slow or endless functions with `startSectionThread(f)` or
+`prepareSectionThread(f)`, not with a thread of its own. The section owns the thread. The function
+publishes values, and the UI thread takes each one over between two frames.
+
+The names say what it costs and how long it lasts: a thread starts, and it is the section's.
+
+**Why**
+
+- `std::thread` in the place of `std::jthread` compiles, and ends the program when it is
+  destroyed. An exception in either ends the program too.
+- Only the UI thread changes the value that the screen shows, so `value()` can look at it
+  without a copy or a lock, also in a button's action.
+
+**What it gives up**
+
+- `publish(value)` copies the value for each call, also when no frame shows it.
+- The UI thread waits for the function when the section leaves the screen. One that never
+  asks whether to return holds up the window. After 100 ms the error handler is told.
+- Input that changes while the thread runs, such as a pause button, still needs a
+  `SharedState`.
+
+**Not chosen**
+
+- `runInBackground` and `backgroundJob`: they hide that a thread starts.
+- `threadWhileShown`: it sounds as if a minimized window ends the thread. It does not.
+- `startThreadOnce`: "once" does not say when the thread ends.
+- A plain `start()`: it stands in a button's action, far from the line that prepares the thread.
+- Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
+- `std::execution`: it is C++26, and Miune is C++23.

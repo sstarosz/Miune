@@ -3,8 +3,8 @@
 // A worker thread measures a made-up signal a thousand times a second and
 // publishes it through a SharedState. Writing it is all that the worker does
 // about the UI: the window wakes up, and a LinePlot shows the newest seconds
-// once per frame. The button starts a slow job on a thread of its own, which reports
-// back the same way.
+// once per frame. The button starts a slow job on a thread of its own, and shows how far
+// it is.
 
 #include <atomic>
 #include <chrono>
@@ -73,7 +73,7 @@ static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> win
 }
 
 static Element Count(SharedState<Signal> signal) {
-    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().caption,
+    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().captionFont,
                 currentTheme().textSecondary);
 }
 
@@ -85,30 +85,25 @@ static Element View(State<int> lines, State<int> window) {
         SegmentedButtons(window, {"1 s", "2 s", "5 s"}));
 }
 
+static void SlowJob(WorkerThread<std::string>& worker) {
+    for (int percent = 0; percent < 100; ++percent) {
+        worker.publish(std::to_string(percent) + "% done");
+        if (!worker.waitFor(std::chrono::milliseconds(30))) return;
+    }
+    worker.publish("Job finished");
+}
+
 static Element Controls(SharedState<bool> paused) {
-    auto job = watchAcrossThreads(std::string("No job yet"));
-    auto running = watchAcrossThreads(false);
+    const auto job = prepareSectionThread(SlowJob);
     return Row(
         Modifier{}.fillMaxWidth(),
         Button(paused ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused = !paused; })),
         Spacer(Modifier{}.size(12, 0)),
-        Button(running ? "Working..." : "Start a slow job", Modifier{}.clickable([job, running] {
-            if (running) return;
-            running = true;
-            // The thread may outlive the window: it holds nothing but the
-            // shared states.
-            std::thread([job, running] {
-                for (int percent = 0; percent < 100; ++percent) {
-                    job = std::to_string(percent) + "% done";
-                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                }
-                job = "Job finished";
-                running = false;
-            }).detach();
-        })),
+        Button(job.running() ? "Working..." : "Start a slow job",
+               Modifier{}.clickable([job] { job.startThread(); })),
         Spacer(Modifier{}.size(12, 0)),
-        Text(job.get(), currentTheme().body, currentTheme().textSecondary,
-             Modifier{}.align(Modifier::Align::Center)));
+        Text(job.value().empty() ? "No job yet" : job.value(), currentTheme().bodyFont,
+             currentTheme().textSecondary, Modifier{}.align(Modifier::Align::Center)));
 }
 
 static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {
@@ -123,7 +118,7 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                       .shortcut(Char{'5'}, [window] { window = 2; }),
                   Title("Live data"),
                   Section(Count, signal),
-                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
+                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().captionFont,
                        currentTheme().textSecondary),
                   Spacer(Modifier{}.size(0, 12)),
                   Section(View, lines, window),

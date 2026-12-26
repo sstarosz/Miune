@@ -489,7 +489,7 @@ inline int drawPlotLegend(DrawScope& d,
     int x = 0, y = 0;
     bool any = false;
     if (legend) legend->clear();
-    const Font heading{t.caption.family, t.caption.size, FontWeight::Bold};
+    const Font heading{t.captionFont.family, t.captionFont.size, FontWeight::Bold};
     std::string group; // the one whose heading was drawn last
     for (std::size_t i = 0; i < series.size(); ++i) {
         if (series[i].label.empty()) continue;
@@ -508,8 +508,8 @@ inline int drawPlotLegend(DrawScope& d,
             }
         }
         const bool right = series[i].axis == PlotAxis::Right;
-        const int textW = d.measureText(series[i].label, t.caption).w;
-        const int w = kMark + kGap + textW + (right ? kGap + d.measureText("R", t.caption).w : 0);
+        const int textW = d.measureText(series[i].label, t.captionFont).w;
+        const int w = kMark + kGap + textW + (right ? kGap + d.measureText("R", t.captionFont).w : 0);
         if (x > 0 && x + w > d.width()) {
             x = 0;
             y += lineHeight;
@@ -526,21 +526,21 @@ inline int drawPlotLegend(DrawScope& d,
             d.drawPolyline({{static_cast<float>(x), midY}, {static_cast<float>(x + kMark), midY}},
                            mark, {.width = 3.f, .dash = legendDash(series[i].dash, kMark)});
         const Color text = shown ? t.textSecondary : t.textSecondary.withAlpha(110);
-        d.drawText(series[i].label, t.caption, text, x + kMark + kGap, y);
-        if (right) d.drawText("R", t.caption, text, x + kMark + kGap + textW + kGap, y);
+        d.drawText(series[i].label, t.captionFont, text, x + kMark + kGap, y);
+        if (right) d.drawText("R", t.captionFont, text, x + kMark + kGap + textW + kGap, y);
         x += w + kBetween;
         any = true;
     }
     for (const PlotBand& b : bands)
         for (const auto& [text, c] : bandLegend(series, b, t)) {
-            const int w = kMark + kGap + d.measureText(text, t.caption).w;
+            const int w = kMark + kGap + d.measureText(text, t.captionFont).w;
             if (x > 0) x += kBetween / 2;
             if (x > 0 && x + w > d.width()) {
                 x = 0;
                 y += lineHeight;
             }
             d.fillRect(Rect{x, y + 2, kMark, std::max(2, lineHeight - 4)}, c);
-            d.drawText(text, t.caption, t.textSecondary, x + kMark + kGap, y);
+            d.drawText(text, t.captionFont, t.textSecondary, x + kMark + kGap, y);
             x += w + kBetween;
             any = true;
         }
@@ -551,7 +551,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
                          const PlotOptions& options, PlotLegend* legend = nullptr,
                          int hovered = -1) {
     const Theme t = currentTheme();
-    const Font& font = t.caption;
+    const Font& font = t.captionFont;
     const int lineHeight = d.measureText("0", font).h;
     constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
 
