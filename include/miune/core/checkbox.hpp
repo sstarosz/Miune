@@ -51,8 +51,6 @@ struct CheckboxNode : Node {
         theme = o.theme;
     }
 
-    Cursor ownCursor() const override { return enabled ? Cursor::Hand : Cursor::Default; }
-
     Size measure(const Constraints& c, Composer& comp) override {
         const Size t = label.empty() ? Size{0, 0} : comp.measureText(label, theme.body);
         Size r = measureWithModifier(mod, c, [&](const Constraints&) {

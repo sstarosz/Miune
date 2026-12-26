@@ -17,6 +17,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Checkbox and SidePanel pointer:** the mouse pointer over a `Checkbox` and over the bar of a
+  `SidePanel` is the arrow, as over a `Button`; it was a hand.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
