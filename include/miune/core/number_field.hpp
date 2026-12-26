@@ -215,7 +215,7 @@ inline Element numberField(std::function<double()> current,
         // The same places with or without an error, so the field keeps its focus.
         return Column(std::move(field),
                       error.get().empty() ? Element::none()
-                                          : Text(error.get(), t.caption, t.danger));
+                                          : Text(error.get(), t.captionFont, t.danger));
     }));
 }
 

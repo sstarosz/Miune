@@ -64,13 +64,13 @@ struct TableNode : Node {
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        headerH_ = comp.measureText("Ag", theme.label).h + 2 * kPadY;
-        rowH_ = comp.measureText("Ag", theme.body).h + 2 * kPadY;
+        headerH_ = comp.measureText("Ag", theme.labelFont).h + 2 * kPadY;
+        rowH_ = comp.measureText("Ag", theme.bodyFont).h + 2 * kPadY;
         widths_.assign(columns.size(), 0);
         for (std::size_t j = 0; j < columns.size(); ++j) {
-            int w = comp.measureText(columns[j].title, theme.label).w;
+            int w = comp.measureText(columns[j].title, theme.labelFont).w;
             for (std::size_t i = 0; i < rows.size(); ++i)
-                w = std::max(w, comp.measureText(cell(i, j), theme.body).w);
+                w = std::max(w, comp.measureText(cell(i, j), theme.bodyFont).w);
             widths_[j] = w + 2 * kPadX;
         }
         int content = 0;
@@ -127,7 +127,7 @@ struct TableNode : Node {
                 at,
                 b.y,
                 headerH_,
-                theme.label,
+                theme.labelFont,
                 theme.textSecondary,
                 [&](std::size_t j) -> const std::string& { return columns[j].title; });
         int y = b.y + headerH_;
@@ -138,7 +138,7 @@ struct TableNode : Node {
                     at,
                     y,
                     rowH_,
-                    theme.body,
+                    theme.bodyFont,
                     theme.text,
                     [&](std::size_t j) -> const std::string& { return cell(i, j); });
         }
