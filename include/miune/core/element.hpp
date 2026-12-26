@@ -70,7 +70,13 @@ public:
 
     // Deferred composable: the callable is run inside its own group when the
     // tree is materialized, creating a recomposition boundary.
-    Element(std::function<Element()> fn) : fn_(std::move(fn)) {}
+    Element(std::function<Element()> fn) : section_{fn.target_type()}, fn_(std::move(fn)) {
+        if (const auto* function = fn_.target<Element (*)()>()) {
+            section_ = detail::SectionId::of(*function);
+        }
+    }
+    Element(std::function<Element()> fn, const detail::SectionId& section)
+        : section_(section), fn_(std::move(fn)) {}
 
     Element(Element&&) = default;
     Element& operator=(Element&&) = default;
@@ -86,11 +92,13 @@ public:
 
     std::unique_ptr<Node>& node() { return node_; }
     std::function<Element()>& composableFn() { return fn_; }
+    const detail::SectionId& section() const { return section_; }
 
     std::vector<Element> children;  // children of a container node
 
 private:
     std::unique_ptr<Node> node_;
+    detail::SectionId section_;   // of fn_
     std::function<Element()> fn_;
 };
 
@@ -530,13 +538,14 @@ inline Element Composable(F&& fn, Args&&... args) {
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
         "Composable(fn, args...): fn must return Element");
+    const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
     return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),
          args = std::make_tuple(std::forward<Args>(args)...)]() mutable {
             return detail::callWithArgs(
                 args, fn,
                 typename detail::make_index_seq<sizeof...(Args)>::type{});
-        }));
+        }), section);
 }
 
 // ---------------------------------------------------------------------------
@@ -552,14 +561,17 @@ inline void materializeChildren(ComposeScope& s, std::vector<Element>& children)
 }
 
 inline void materialize(ComposeScope& s, Element& e) {
-    if (e.isEmpty()) return;
+    if (e.isEmpty()) {
+        s.leaveEmpty();
+        return;
+    }
     if (e.isComposable()) {
         // Recomposition boundary: run fn inside its own group.
         auto fn = std::move(e.composableFn());
         s.composable([fn = std::move(fn)](ComposeScope& is) {
             Element inner = fn();
             materialize(is, inner);
-        });
+        }, e.section());
         return;
     }
     Node* node = s.adopt(std::move(e.node()));  // ownership moves into the slot table
