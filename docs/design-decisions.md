@@ -24,6 +24,24 @@ Why the API is the way it is, and what each choice gives up.
 - Only words, as in `count.set(count.value() + 1)`: it shows that `count` is a state, but hides
   a simple sum.
 
+## A name in the theme says what kind of value it is
+
+**Decision:** the fonts of a `Theme` are `titleFont`, `bodyFont`, `labelFont` and `captionFont`.
+
+**Why**
+
+- `currentTheme().title` reads as the title of the theme or of the app, so as a string.
+- The value is a `Font`: a family, a size and a weight.
+
+**What it gives up**
+
+- The names are longer. The font and the color of a text are given apart.
+
+**Not chosen**
+
+- `titleStyle`: it suggests that the color is in it too, but a theme has its text colors apart.
+- `textStyle.title`: one more level to read, and `title` alone still says nothing.
+
 ## A state that other threads write is read with copy()
 
 **Decision:** a `SharedState<T>` has `set()`, `update()` and `copy()`. It has no `value()`,

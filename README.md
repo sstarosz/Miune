@@ -203,7 +203,7 @@ using namespace miune;
 static Element ClickCounter() {   // a section = its own recomposition boundary
     auto count = watch(0);
     return Column(
-        Text("Clicked " + std::to_string(count) + " times"),
+        Text("Clicked {} times", count),
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
@@ -281,12 +281,24 @@ Rules of the road:
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 
+## Text and headings
+
+```cpp
+Column(Title("Device"),                                         // the theme's title font
+       Text("Connected"),                                       // the theme's body font
+       Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
+       Text("Too hot", currentTheme().bodyFont, Colors::danger));   // another font or color
+```
+
+The compiler checks the format: a wrong or a missing value does not compile. A text with no
+values after it is shown as it is, so `Text(name)` is safe for a name with braces in it.
+
 ## Reading and changing a state
 
 A `State` acts as the value in it:
 
 ```cpp
-Text(std::format("Clicked {} times", count));    // reads it
+Text("Clicked {} times", count);                 // reads it
 count = count + 1;                               // writes it, and redraws who read it
 count += 1;                                      // the same; -=, ++ and -- work too
 const Track& now = track;                        // looks at a large value, no copy
@@ -360,6 +372,9 @@ deferred sections, e.g. `WithTheme(t, CounterCard, ProgressCard)`.
 dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the
 groups that read themed defaults. Explicit colors/fonts always win over theme
 defaults. The demo shows a live dark-mode switch.
+
+A theme has four fonts, `titleFont`, `bodyFont`, `labelFont` and `captionFont`, and its text
+colors apart from them: `Text("Live data", currentTheme().titleFont)`.
 
 ## Error handling
 
