@@ -27,6 +27,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Work in the background:** `runInBackground(f)` runs a function on a thread of its own while
+  a section is on the screen, and `backgroundJob(f)` runs it on `start()`. The function
+  publishes values, and the section reads the newest with `value()`, without a copy. The thread
+  ends with the section, and its exceptions go to the error handler.
 - **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
   and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.

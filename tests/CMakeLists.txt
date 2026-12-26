@@ -28,6 +28,7 @@ endforeach()
 find_package(Threads REQUIRED)
 miune_add_test(shared_state_tests unit/shared_state_tests.cpp LIBS Threads::Threads)
 miune_add_test(store_tests unit/store_tests.cpp LIBS Threads::Threads)
+miune_add_test(background_tests unit/background_tests.cpp LIBS Threads::Threads)
 
 # Several translation units in one program: guards against non-inline
 # definitions in the headers (a link error).

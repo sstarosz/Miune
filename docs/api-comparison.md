@@ -103,6 +103,7 @@ static Element CounterApp() {
 | automatic composable boundary | `Foo` in a child list, or `Composable(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
 | `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |
 | `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a composable is enough |
+| `produceState { ... }` | `runInBackground(f)` | on a thread of its own, which ends with the section |
 | `flow.update { it + 1 }` | `shared.update([](int& n) { ++n; })` | changes the value in place |
 | `derivedStateOf {}` | — (roadmap) | |
 | `snapshotFlow {}` | — (roadmap) | |

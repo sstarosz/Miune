@@ -8,6 +8,7 @@
 #include "miune/version.hpp"
 
 #include "miune/core/arguments.hpp"
+#include "miune/core/background.hpp"
 #include "miune/core/canvas.hpp"
 #include "miune/core/checkbox.hpp"
 #include "miune/core/choice.hpp"
