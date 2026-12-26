@@ -41,7 +41,20 @@ inline Element CounterCard() {
     );
 }
 
-// Bonus toggle with conditional content: `If(cond, then, else)`.
+inline Element BonusRow() {
+    return Column(
+        Modifier{}.fillMaxWidth(),
+        Spacer(Modifier{}.size(0, 8)),
+        Box(
+            Modifier{}.fillMaxWidth().background(currentTheme().success.withAlpha(26))
+                      .cornerRadius(10).padding(12),
+            Text("Bonus row is visible — conditional composition works.",
+                 currentTheme().captionFont, currentTheme().success)
+        )
+    );
+}
+
+// Bonus toggle with conditional content: `If(condition, section)`.
 inline Element BonusCard() {
     auto enabled = watch(true);
     return Column(
@@ -57,14 +70,7 @@ inline Element BonusCard() {
             Spacer(Modifier{}.weight(1)),
             Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
         ),
-        If(enabled, Spacer(Modifier{}.size(0, 8))),
-        If(enabled,
-           Box(
-               Modifier{}.fillMaxWidth().background(currentTheme().success.withAlpha(26))
-                         .cornerRadius(10).padding(12),
-               Text("Bonus row is visible — conditional composition works.",
-                    currentTheme().captionFont, currentTheme().success)
-           ))
+        If(enabled, BonusRow)
     );
 }
 
@@ -140,15 +146,16 @@ inline Element ItemList() {
                 );
             }
         ),
-        If(flash >= 0,
-           Box(
-               Modifier{}.fillMaxWidth().padding(8, 6)
-                         .background(currentTheme().primary.withAlpha(30))
-                         .cornerRadius(6),
-               Text("Picked item " + std::to_string(flash + 1) +
-                        " — effect restarted by the key change",
-                    currentTheme().captionFont, currentTheme().primary)
-           )),
+        If(flash >= 0, [flash] {
+            return Box(
+                Modifier{}.fillMaxWidth().padding(8, 6)
+                          .background(currentTheme().primary.withAlpha(30))
+                          .cornerRadius(6),
+                Text("Picked item " + std::to_string(flash + 1) +
+                         " — effect restarted by the key change",
+                     currentTheme().captionFont, currentTheme().primary)
+            );
+        }),
         Spacer(Modifier{}.size(0, 4)),
         Text("Each card is its own section — clicking one recomposes only that section.",
              currentTheme().captionFont, currentTheme().textSecondary)

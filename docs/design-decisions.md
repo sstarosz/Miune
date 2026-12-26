@@ -112,3 +112,41 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - A plain `start()`: it stands in a button's action, far from the line that prepares the thread.
 - Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
 - `std::execution`: it is C++26, and Miune is C++23.
+
+## If takes functions
+
+**Decision:** each branch of `If` is a function, by name or as a lambda. A ready element does not
+compile.
+
+**Why**
+
+- C++ computes the arguments of a call first. `If(ship, Text(ship->name))` reads `ship->name` also
+  when there is no ship, and crashes. A function runs only when it is shown.
+- `If(open, Details)` reads like the screen, and `Details` is a section like any other.
+
+**What it gives up**
+
+- A short text needs a lambda: `If(open, [] { return Text("Open"); })`.
+- A lambda runs after the function around it has returned. `[&]` with a local variable compiles and
+  then reads memory that is gone, and C++ gives a library no way to see it. The rule is the same as
+  for actions: capture by value.
+
+**Not chosen**
+
+- No `If`, only `open ? Section(Details) : Element::none()`: it is safe, but says less clearly that
+  nothing is shown otherwise.
+
+## A section gets copies of its arguments
+
+**Decision:** `Section(fn, args...)` copies `args`, and does not compile when `fn` takes a `T&`.
+
+**Why**
+
+- A section can redraw later without its parent, when the variables of the parent are gone.
+- A change through a `T&` would go to the copy and be lost without a word.
+
+**What it gives up**
+
+- A large argument is copied each time the parent redraws. A `State` or a `std::shared_ptr` is cheap
+  to copy.
+- `std::ref(x)` still passes a reference. `x` must then live as long as the section.

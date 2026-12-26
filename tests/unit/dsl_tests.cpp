@@ -621,8 +621,8 @@ static void test_dsl_if_conditional() {
     Composer comp(elementRoot([&]() -> Element {
         return Column(
             Modifier{}.padding(4),
-            If(show->get(), Text("yes")),
-            If(show->get(), Text("then"), Text("else")),
+            If(show->get(), [] { return Text("yes"); }),
+            If(show->get(), [] { return Text("then"); }, [] { return Text("else"); }),
             Text("tail")
         );
     }));

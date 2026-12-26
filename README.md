@@ -214,7 +214,7 @@ static Element ClickCounter() {   // a section: redraws on its own
                    Modifier{}.weight(1)),
             Spacer(Modifier{}.size(8, 0)),
             Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
-        If(count > 3, Text("More than three!")));   // conditional content
+        If(count > 3, [] { return Text("More than three!"); }));   // conditional content
 }
 
 static Element Screen() {
@@ -243,9 +243,11 @@ Rules of the road:
   [section](#sections). So `ClickCounter,` == `Section(ClickCounter)`.
   `Section(fn)` is still available where a ternary needs an `Element` on
   both sides, e.g. `show ? Section(Details) : Element::none()`.
-- Conditional content is `If(cond, then, else)` — the `else` branch is
-  optional (`If(cond, A)` shows nothing when false), and branches may be
-  section functions (`If(show, ClickCounter)`).
+- Content that is there only sometimes is `If(condition, Section)`, or
+  `If(condition, Section, Otherwise)`. The branches are functions, by name or as a lambda, and
+  only the one that is shown is built: `If(ship, [ship] { return Text(ship->name); })` is
+  safe when there is no ship. A lambda captures by value, because it runs after the function
+  around it has returned.
 - Lists are built inline with `For(count, fn)` / `ForEach(range, fn)`; their
   results flatten into the container.
 - `watch`, `store` and `storeResultOf` keep something for as long as the section
@@ -359,6 +361,10 @@ as `Column(Counter())`, it is a plain function call: the button and its `count` 
 
 A state can be passed to a section inside. A change then redraws the sections that read it, and
 not the one that made it, unless that one reads it too.
+
+A section with arguments gets its own copy of each. `Section(Fill, list)` does not compile when
+`Fill` takes a `std::vector<int>&`: the change would go to the copy and be lost. Pass a `State` to
+change something of the caller.
 
 To *redraw* is to run the function again. The sections inside run again too, also when nothing
 changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a section thread.
