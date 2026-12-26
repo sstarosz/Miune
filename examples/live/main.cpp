@@ -3,8 +3,8 @@
 // A worker thread measures a made-up signal a thousand times a second and
 // publishes it through a SharedState. Writing it is all that the worker does
 // about the UI: the window wakes up, and a LinePlot shows the newest seconds
-// once per frame. The button starts a slow job on a thread of its own, which reports
-// back the same way.
+// once per frame. The button starts a slow job in the background, and shows how far
+// it is.
 
 #include <atomic>
 #include <chrono>
@@ -85,30 +85,25 @@ static Element View(State<int> lines, State<int> window) {
         SegmentedButtons(window, {"1 s", "2 s", "5 s"}));
 }
 
+static void SlowJob(BackgroundTask<std::string>& task) {
+    for (int percent = 0; percent < 100; ++percent) {
+        task.publish(std::to_string(percent) + "% done");
+        if (!task.waitFor(std::chrono::milliseconds(30))) return;
+    }
+    task.publish("Job finished");
+}
+
 static Element Controls(SharedState<bool> paused) {
-    auto job = watchAcrossThreads(std::string("No job yet"));
-    auto running = watchAcrossThreads(false);
+    const auto job = backgroundJob(SlowJob);
     return Row(
         Modifier{}.fillMaxWidth(),
         Button(paused ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused = !paused; })),
         Spacer(Modifier{}.size(12, 0)),
-        Button(running ? "Working..." : "Start a slow job", Modifier{}.clickable([job, running] {
-            if (running) return;
-            running = true;
-            // The thread may outlive the window: it holds nothing but the
-            // shared states.
-            std::thread([job, running] {
-                for (int percent = 0; percent < 100; ++percent) {
-                    job = std::to_string(percent) + "% done";
-                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                }
-                job = "Job finished";
-                running = false;
-            }).detach();
-        })),
+        Button(job.running() ? "Working..." : "Start a slow job",
+               Modifier{}.clickable([job] { job.start(); })),
         Spacer(Modifier{}.size(12, 0)),
-        Text(job.get(), currentTheme().body, currentTheme().textSecondary,
-             Modifier{}.align(Modifier::Align::Center)));
+        Text(job.value().empty() ? "No job yet" : job.value(), currentTheme().body,
+             currentTheme().textSecondary, Modifier{}.align(Modifier::Align::Center)));
 }
 
 static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {

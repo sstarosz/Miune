@@ -125,6 +125,9 @@ so an idle window costs **zero** GPU work.
   keyboard editing (typing, backspace/delete, arrows, home/end, UTF-8 aware,
   selection, auto-scrolling caret, click-to-place), and word-wrapping text
   areas that scroll vertically.
+- **Work in the background** — `runInBackground(f)` runs a function on a thread of its
+  own while a section is on the screen, `backgroundJob(f)` on `start()`; the section
+  shows what it publishes.
 - **Threads** — `SharedState<T>` can be written on any thread and wakes the
   window; `App::post(fn)` runs a function on the UI thread.
 - **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
@@ -985,6 +988,62 @@ made, inverted.
 Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
 ```
 
+## Work in the background
+
+A function can run on a thread of its own and show its result on the screen. The
+app needs no thread, no lock and no `SharedState` for it:
+
+```cpp
+void Measure(BackgroundTask<Reading>& task) {
+    Reading reading;
+    while (task.waitFor(1ms)) {   // false when the screen goes
+        addSample(reading);
+        task.publish(reading);
+    }
+}
+
+static Element Live() {
+    const auto reading = runInBackground(Measure);
+    return Column(Text(std::format("{:.1f} °C", reading.value().celsius)),
+                  Button("Save", [reading] { save(reading.value()); }));
+}
+```
+
+`runInBackground(f)` starts when the section appears. `backgroundJob(f)` waits for
+`start()`, which also passes on what the function takes after the task:
+
+```cpp
+void Export(BackgroundTask<int>& task, std::string file) {
+    for (int part = 1; part <= 100 && task.running(); ++part) {
+        writePart(file, part);
+        task.publish(part);
+    }
+}
+
+static Element ExportButton() {
+    const auto exporting = backgroundJob(Export);
+    return Column(Text(std::format("{} % done", exporting.value())),
+                  Button("Export", [exporting] { exporting.start("route.csv"); },
+                         {.enabled = !exporting.running()}));
+}
+```
+
+- **`value()`** is the newest published value, without a copy, in a section and in a
+  button's action. The UI thread takes over each new one between two frames. Before
+  the first one it is `T{}`.
+- **`publish(value)`** copies the value, or moves it with `std::move`. Of several in one
+  frame only the newest is shown, so publish a large value less often.
+- **The end:** when the section leaves the screen or the window closes, the work is
+  asked to end and the UI thread waits for it. `waitFor()` then returns at once. Work that
+  calls neither `waitFor()` nor `running()` holds up the window until it is done.
+- **What it may use:** the work ends before anything that the section stored above it is
+  destroyed, so a lambda may capture that by reference. It is another thread, so
+  what both use needs a lock or a `SharedState`.
+- **Arguments** are copied for the thread. `std::string_view`, `const char*` and `T&` do not
+  compile.
+- **An exception** in the work goes to the error handler, and the work has ended.
+- `start()` while the work runs does nothing. `stop()` asks it to end.
+
 ## Data from other threads
 
 A `State` belongs to the UI thread. A `SharedState` may be written and read on
@@ -1013,9 +1072,8 @@ int main() {
   handlers, effects and other threads get the newest.
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
   write in between, which `total = total + 1` would.
-- **Background jobs:** `watchAcrossThreads(v)` makes one inside a composable. A
-  thread started by a button reports back through its copy, which may outlive
-  the window.
+- **Inside a composable**, `watchAcrossThreads(v)` makes one. For work that belongs to
+  the screen, [work in the background](#work-in-the-background) needs no thread of your own.
 - **Large values** are copied when read and written; share them with a
   `SharedState<std::shared_ptr<const T>>`.
 
@@ -1140,6 +1198,7 @@ enclosing frame has returned.
 | `mutableStateOf`           | `mutableStateOf`, `watch`                       |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
+| `produceState`             | `runInBackground(f)` (on a thread of its own)   |
 | slot table / groups        | `Group` per composable call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
