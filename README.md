@@ -868,6 +868,8 @@ angle.update([&](PlotSeries& s) {
   A point can have a shape, to tell kinds of points apart:
   `.shape = MarkerShape::Cross` (or `Square`, `Diamond`, `Triangle`; `Circle`
   by default).
+  A marker that is not always there has `.visible`, as a series does:
+  `{.y = 30, .label = "Limit", .visible = showLimit}`.
   With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
   their labels in a strip above the plot, clear of the lines.
 - **Comparing runs:** `group` on a series puts the group's name once in the
