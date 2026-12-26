@@ -191,7 +191,7 @@ void test_text_field_keeps_typing() {
     // Editing keys stay the field's own.
     s.comp.handleText("xy");
     CHECK(s.press(Key::Backspace));
-    CHECK(text.get() == "x");
+    CHECK(text.value() == "x");
     std::printf("ok: a focused text field keeps typed keys\n");
 }
 
@@ -224,7 +224,7 @@ void test_order() {
     Scene s(elementRoot([&, innerUses]() -> Element {
         return Column(Modifier{}.onKey(handler("root ", false)),
                       Box(Modifier{}.onKey(handler("first ", false)), Text("a")),
-                      Box(Modifier{}.onKey(handler("box ", innerUses.get())),
+                      Box(Modifier{}.onKey(handler("box ", innerUses.value())),
                           Button("b", Modifier{}.clickable([] {})
                                           .onKey(handler("button ", false)))),
                       Box(Modifier{}.onKey(handler("last ", false)), Text("c")));
@@ -267,7 +267,7 @@ void test_tab_and_escape() {
     Scene s(elementRoot([&, escapeShortcut]() -> Element {
         Modifier m;
         m.onKey([&](const KeyEvent& e) { return takeTab && e.key == Key::Tab; });
-        if (escapeShortcut.get()) m.shortcut(Key::Escape, [&] { ++escapes; });
+        if (escapeShortcut.value()) m.shortcut(Key::Escape, [&] { ++escapes; });
         return Column(m, Button("a", Modifier{}.clickable([] {})),
                       Button("b", Modifier{}.clickable([] {})));
     }));
@@ -295,14 +295,14 @@ void test_state_and_recomposition() {
     State<int> speed = mutableStateOf(1);
     State<bool> playing = mutableStateOf(false);
     Scene s(elementRoot([speed, playing]() -> Element {
-        const int sp = speed.get();
+        const int sp = speed.value();
         return Column(Modifier{}
-                          .shortcut(Char{' '}, [playing] { playing = !playing.get(); })
+                          .shortcut(Char{' '}, [playing] { playing = !playing.value(); })
                           // Captures this composition's value: a stale
                           // handler would keep doubling 1.
                           .shortcut(Char{'+'}, [speed, sp] { speed = sp * 2; })
                           .shortcut(Char{'-'}, [speed, sp] { speed = sp > 1 ? sp / 2 : 1; }),
-                      Text(playing.get() ? "playing" : "paused"),
+                      Text(playing.value() ? "playing" : "paused"),
                       Text(std::to_string(sp) + "x"));
     }));
     CHECK(s.frame() == "idle");
@@ -321,7 +321,7 @@ void test_removed_and_added() {
     int count = 0;
     State<bool> shown = mutableStateOf(true);
     Scene s(elementRoot([&, shown]() -> Element {
-        return Column(If(shown.get(), [&count] {
+        return Column(If(shown.value(), [&count] {
                           return Box(Modifier{}.shortcut(Char{'k'}, [&count] { ++count; }), Text("k"));
                       }),
                       Text("x"));

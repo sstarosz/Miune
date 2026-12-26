@@ -82,7 +82,7 @@ static void test_write_recomposes_readers() {
     Composer comp(elementRoot([&]() -> Element {
         return Column(Section([&] {
                           ++runs;
-                          seen = value;
+                          seen = value.copy();
                           return Text(std::to_string(seen));
                       }),
                       Section([&] {
@@ -97,7 +97,7 @@ static void test_write_recomposes_readers() {
         for (int i = 0; i < 1000; ++i) value = i;
         value.update([](int& v) { v += 1; });
     }).join();
-    CHECK(value.get() == 1000);      // the newest, at once
+    CHECK(value.copy() == 1000);      // the newest, at once
     CHECK(!comp.needsRepaint());     // but nothing happens between frames
     CHECK(comp.runPosted());
     CHECK(comp.needsRepaint());
@@ -113,11 +113,11 @@ static void test_one_value_per_frame() {
     const auto data = sharedStateOf(std::vector<int>{1, 2, 3});
     std::size_t composed = 0, drawn = 0;
     Composer comp(elementRoot([&]() -> Element {
-        composed = data.get().size();
+        composed = data.copy().size();
         return DrawArea(Modifier{}.size(50, 50).clickable([&] {
             data.update([](std::vector<int>& v) { v.push_back(0); });
-            data = std::vector<int>(data.get().size() + 1);   // reads its own write
-        }), [&](DrawScope&) { drawn = data.get().size(); });
+            data = std::vector<int>(data.copy().size() + 1);   // reads its own write
+        }), [&](DrawScope&) { drawn = data.copy().size(); });
     }));
     struct NoCanvas : Canvas {
         bool init(void*) override { return true; }
@@ -144,7 +144,7 @@ static void test_one_value_per_frame() {
 
     comp.handleMouseDown(10, 10);
     comp.handleMouseUp(10, 10);
-    CHECK(data.get().size() == 2);
+    CHECK(data.copy().size() == 2);
     comp.runPosted();
     comp.update();
     comp.draw(canvas);
@@ -158,7 +158,7 @@ static void test_hidden_reader_sleeps() {
     int seen = -1;
     Composer comp(elementRoot([&]() -> Element {
         return Column(If(visible, [&]() -> Element {
-            seen = value;
+            seen = value.copy();
             return Text("x");
         }));
     }));
@@ -187,7 +187,7 @@ static void test_outlives_composer() {
     int seen = 0;
     for (int round = 0; round < 3; ++round) {
         Composer comp(elementRoot([&]() -> Element {
-            seen = value;
+            seen = value.copy();
             return Text("x");
         }));
         comp.update();
@@ -195,7 +195,7 @@ static void test_outlives_composer() {
         value = 6 + round;   // still waiting when the Composer goes
     }
     value = 100;
-    CHECK(value.get() == 100);
+    CHECK(value.copy() == 100);
 }
 
 // A State used as an effect key restarts the effect; so does a SharedState.
@@ -204,7 +204,7 @@ static void test_effect_key() {
     std::vector<int> started;
     Composer comp(elementRoot([&]() -> Element {
         LaunchedEffect(job, [&]() -> Effect {
-            started.push_back(job);
+            started.push_back(job.copy());
             co_await delay(1000);
         });
         return Text("x");
@@ -238,10 +238,10 @@ static void test_threads() {
                 std::atomic<bool> awake{false};
                 int seen = 0;
                 Composer comp(elementRoot([&]() -> Element {
-                    const int n = total;
+                    const int n = total.copy();
                     if (n < seen) bad = true;   // never goes back
                     seen = n;
-                    const std::string s = text;
+                    const std::string s = text.copy();
                     if (s != std::string(40, s[0])) bad = true;   // never half written
                     return Text(s);
                 }));
@@ -295,7 +295,7 @@ static void test_last_copy_dropped_elsewhere() {
                 const std::lock_guard lock(mutex);
                 mine = current;
             }
-            seen = mine + 0 * again;
+            seen = mine.copy() + 0 * again;
             return Text("x");
         }));
         for (int i = 0; i < 2000 || dropped < 1000; ++i) {

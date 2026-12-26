@@ -98,7 +98,7 @@ static Element CounterApp() {
 |-----------------|------------|-------|
 | `mutableStateOf(0)` | `mutableStateOf(0)` | same name; C++ returns a `State<T>` handle (implicit read, assignment write) |
 | `var x by remember { mutableStateOf(0) }` | `auto x = watch(0)` | slot survives recomposition |
-| `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
+| `x` read / `x = 5` write | `x` or `x.value()` / `x = 5` or `x.set(5)` | reads/writes via the `State<T>` handle |
 | `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
 | automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |

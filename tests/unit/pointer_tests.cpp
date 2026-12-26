@@ -394,7 +394,7 @@ static void test_recomposition_while_dragging() {
         CHECK(s.comp.needsRepaint());
         CHECK(s.comp.update());
     }
-    CHECK(x.get() == 15.f);
+    CHECK(x.value() == 15.f);
     CHECK(builds == 4);
     std::printf("ok: dragging survives recomposition\n");
 }

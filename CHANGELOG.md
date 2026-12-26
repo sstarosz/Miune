@@ -20,6 +20,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
+  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
+  with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
+  a step of another thread, does not compile.
 - **`If` takes only functions:** `If(open, Details)` or `If(open, [] { return Text("Open"); })`. A
   ready element, as in `If(ship, Text(ship->name))`, was built also when it was not shown, which
   crashed without a ship. It no longer compiles.
@@ -227,6 +231,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
+  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
+  with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
+  a step of another thread, does not compile.
 - **C++23:** Miune now needs C++23 (`cxx_std_23` on `Miune::core`), so a
   project that uses it is compiled as C++23 too. CI builds with MSVC and GCC.
 - **Version:** `main` carries the next version with a pre-release marker:

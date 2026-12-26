@@ -264,7 +264,7 @@ inline Element sidePanel(bool open,
         auto shown = watch(open ? 1.f : 0.f);
         LaunchedEffect(open, [shown, open]() -> Effect {
             const float target = open ? 1.f : 0.f;
-            const float start = shown.get();
+            const float start = shown.value();
             if (start == target) co_return;
             const long long t0 = co_await withFrameMillis();
             for (float f = 0.f; f < 1.f;) {
@@ -273,7 +273,7 @@ inline Element sidePanel(bool open,
                 shown = start + (target - start) * f;
             }
         });
-        return sidePanelNow(open, shown.get(), setOpen, o, content, m);
+        return sidePanelNow(open, shown.value(), setOpen, o, content, m);
     }));
 }
 
@@ -295,7 +295,7 @@ inline Element SidePanel(State<bool> open,
                          std::function<Element()> content,
                          Modifier m = {}) {
     return detail::sidePanel(
-        open.get(),
+        open.value(),
         [open](bool v) { open = v; },
         std::move(options),
         std::move(content),

@@ -320,12 +320,12 @@ const Choice mine = choice.copy();               // a copy to keep
 - **A reference** from `value()` or `const Track& now = track;` is good until the next write.
 - **`auto now = count;`** is a second handle to the same state, not its value. Write
   `const int now = count;` for the value.
-- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`, `+=` or `++`: another
-  thread may write it at any moment, so `view.value()` does not compile. A copy of a small value
-  costs little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
+- **A `SharedState`** is read only with `copy()`, and written with `=`, `set` and `update`.
+  Another thread may write it at any moment, so `view.value()`, `if (view)` and `view + 1` do
+  not compile. A copy of a small value costs little; keep a large one in a
+  `SharedState<std::shared_ptr<const T>>`.
 - **Another thread** that writes a `State` on the screen gets a `std::logic_error`. A value that
   other threads write is a `SharedState`, or `watchAcrossThreads()`.
-- The older forms (`*count`, `count.get()`, `count->set(5)`) still work.
 
 ## Sections
 
@@ -554,9 +554,9 @@ root of a screen and it works in the whole window:
 static Element Player(State<bool> playing, State<double> speed) {
     return Column(Modifier{}
                       .fillMaxWidth().fillMaxHeight()
-                      .shortcut(Key::Space, [playing] { playing = !playing.get(); })
-                      .shortcut(Char{'+'}, [speed] { speed = speed.get() * 2; })
-                      .shortcut(Char{'-'}, [speed] { speed = speed.get() / 2; })
+                      .shortcut(Key::Space, [playing] { playing = !playing; })
+                      .shortcut(Char{'+'}, [speed] { speed = speed * 2; })
+                      .shortcut(Char{'-'}, [speed] { speed = speed / 2; })
                       .shortcut(Key::S, Mods::Ctrl, [] { /* save */ })
                       .shortcut(Key::F5, [] { /* reload */ }),
                   Text(playing ? "Playing" : "Paused"));
@@ -894,7 +894,7 @@ x, with labeled axes, a grid and a legend:
 
 ```cpp
 static Element Rudder(SharedState<PlotSeries> angle, SharedState<PlotSeries> order) {
-    return LinePlot({angle.get(), order.get()},
+    return LinePlot({angle.copy(), order.copy()},
                     Modifier{}.fillMaxWidth().height(160),
                     {.window = 60, .minY = -35, .maxY = 35,
                      .xTitle = "Time (s)", .yTitle = "Angle (°)"});
@@ -924,11 +924,9 @@ angle.update([&](PlotSeries& s) {
 
   ```cpp
   auto shown = watch(std::vector<bool>{true, true});
-  series[1].visible = shown.get()[1];
+  series[1].visible = shown.value()[1];
   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
-      auto v = shown.get();
-      v[i] = on;
-      shown = v;
+      shown.update([&](std::vector<bool>& all) { all[i] = on; });
   }});
   ```
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
@@ -1143,7 +1141,7 @@ any thread, and a write wakes the window:
 
 ```cpp
 static Element Speed(SharedState<float> knots) {
-    return Text("Speed: " + std::to_string(knots.get()));
+    return Text("Speed: {:.1f}", knots.copy());
 }
 
 int main() {
@@ -1163,7 +1161,7 @@ int main() {
 - **One value per frame:** a section and its `onDraw` see the same one. Event
   handlers, effects and other threads get the newest.
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
-  write in between, which `total = total + 1` would.
+  write in between. `total = total + 1` would, so it does not compile.
 - **Inside a section**, `watchAcrossThreads(v)` makes one. For work that belongs to
   the screen, [a section thread](#threads-that-belong-to-a-section) needs no lock and no join.
 - **Large values** are copied when read and written; share them with a
@@ -1268,9 +1266,9 @@ int main() {
         Column(s, Modifier{}.fillMaxWidth().padding(24), [](ComposeScope& c) {
             Text(c, "Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold});
             Button(c, "Click me", Modifier{}.clickable([] {
-                count->set(count->get() + 1);
+                ++count;
             }));
-            if (count->get() > 3)   // conditional content
+            if (count > 3)   // conditional content
                 Text(c, "More than three clicks!", Font{"Segoe UI", 14}, Colors::success);
         });
     };

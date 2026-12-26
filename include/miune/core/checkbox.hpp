@@ -129,7 +129,7 @@ inline Element Checkbox(State<bool> checked,
                         CheckboxOptions options = {},
                         Modifier m = {}) {
     return Checkbox(
-        checked.get(),
+        checked.value(),
         label,
         [checked](bool on) { checked = on; },
         options,

@@ -21,8 +21,8 @@ int main() {
     }));
     comp.update();
     comp.runEffects(10);
-    const bool ok = ticks.get() == 1;
+    const bool ok = ticks.value() == 1;
     std::printf("%s: effect launched from another translation unit (ticks=%d)\n",
-                ok ? "ok" : "FAIL", ticks.get());
+                ok ? "ok" : "FAIL", ticks.value());
     return ok ? 0 : 1;
 }

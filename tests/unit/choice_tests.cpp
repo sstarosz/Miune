@@ -100,17 +100,17 @@ void test_segmented_buttons() {
     }));
     CHECK(s.comp.rootNode()->bounds.h == 26);
     s.click(150, 10);
-    CHECK(sel.get() == 1);
+    CHECK(sel.value() == 1);
     s.click(299, 25);
-    CHECK(sel.get() == 2);
+    CHECK(sel.value() == 2);
     s.click(150, 40); // below it
-    CHECK(sel.get() == 2);
+    CHECK(sel.value() == 2);
     // Pressed on one, released on another or outside: no choice.
     s.comp.handleMouseDown(10, 10);
     s.comp.handleMouseUp(150, 10);
     s.comp.handleMouseDown(10, 10);
     s.comp.handleMouseUp(10, 100);
-    CHECK(sel.get() == 2);
+    CHECK(sel.value() == 2);
     std::printf("ok: segmented buttons take clicks\n");
 }
 
@@ -121,11 +121,11 @@ void test_radio_group() {
     }));
     CHECK(s.comp.rootNode()->bounds.h == 20 + 3 * 26);
     s.click(60, 10 + 26 + 5); // the label counts too
-    CHECK(sel.get() == 1);
+    CHECK(sel.value() == 1);
     s.click(15, 10 + 2 * 26 + 5);
-    CHECK(sel.get() == 2);
+    CHECK(sel.value() == 2);
     s.click(15, 5); // the padding
-    CHECK(sel.get() == 2);
+    CHECK(sel.value() == 2);
     std::printf("ok: radio group takes clicks\n");
 }
 
@@ -139,9 +139,9 @@ void test_keyboard() {
                                : Dropdown(sel, o);
         }));
         s.comp.handleKeyDown(Key::Down); // not focused
-        CHECK(sel.get() == -1);
+        CHECK(sel.value() == -1);
         s.comp.handleKeyDown(Key::Tab);
-        CHECK(s.comp.focusedNode() == s.comp.rootNode() && sel.get() == -1);
+        CHECK(s.comp.focusedNode() == s.comp.rootNode() && sel.value() == -1);
         const std::pair<Key, int> steps[] = {{Key::Down, 0},
                                              {Key::Right, 1},
                                              {Key::Down, 2},
@@ -152,7 +152,7 @@ void test_keyboard() {
                                              {Key::End, 2}};
         for (auto [key, expected] : steps) {
             s.comp.handleKeyDown(key);
-            CHECK(sel.get() == expected);
+            CHECK(sel.value() == expected);
         }
     }
     std::printf("ok: keyboard selects\n");
@@ -179,12 +179,12 @@ void test_dropdown_mouse() {
     CHECK(s.frame() == " a under a b c"); // the list on top
     CHECK(s.dirty().bottom() >= 28 + 3 * 26 + 8);
     s.click(50, 40 + 26); // "b", over the button
-    CHECK(f.sel.get() == 1 && f.clicks.get() == 0);
+    CHECK(f.sel.value() == 1 && f.clicks.value() == 0);
     CHECK(s.comp.popupNode() == nullptr);
     CHECK(s.frame() == " b under");
     CHECK(s.dirty().bottom() >= 28 + 3 * 26 + 8); // what was under the list
     s.click(50, 40);                              // the button again
-    CHECK(f.clicks.get() == 1);
+    CHECK(f.clicks.value() == 1);
     std::printf("ok: dropdown with the mouse\n");
 }
 
@@ -193,25 +193,25 @@ void test_dropdown_closes() {
     Scene& s = f.s;
     s.click(50, 10);
     s.click(50, 10); // on the box: closes, and does not open again
-    CHECK(s.comp.popupNode() == nullptr && f.sel.get() == 0);
+    CHECK(s.comp.popupNode() == nullptr && f.sel.value() == 0);
     s.click(50, 10);
     s.click(300, 200); // beside it
-    CHECK(s.comp.popupNode() == nullptr && f.sel.get() == 0);
+    CHECK(s.comp.popupNode() == nullptr && f.sel.value() == 0);
     s.click(50, 10);
     s.comp.handleMouseDown(50, 10 + 60, PointerButton::Right); // in the list: nothing
     s.comp.handleMouseUp(50, 10 + 60, PointerButton::Right);
-    CHECK(s.comp.popupNode() != nullptr && f.sel.get() == 0);
+    CHECK(s.comp.popupNode() != nullptr && f.sel.value() == 0);
     s.comp.handleKeyDown(Key::Escape); // the list first, the focus stays
     CHECK(s.comp.popupNode() == nullptr && s.comp.focusedNode() != nullptr);
     s.comp.handleKeyDown(Key::Enter);
     CHECK(s.comp.popupNode() != nullptr);
     s.comp.handleKeyDown(Key::Tab); // on to the button
-    CHECK(s.comp.popupNode() == nullptr && f.sel.get() == 0);
+    CHECK(s.comp.popupNode() == nullptr && f.sel.value() == 0);
     // A press in the list that is released outside of it.
     s.click(50, 10);
     s.comp.handleMouseDown(50, 66);
     s.comp.handleMouseUp(300, 66);
-    CHECK(s.comp.popupNode() != nullptr && f.sel.get() == 0);
+    CHECK(s.comp.popupNode() != nullptr && f.sel.value() == 0);
     std::printf("ok: what closes a dropdown\n");
 }
 
@@ -224,12 +224,12 @@ void test_dropdown_keyboard() {
     CHECK(s.comp.popupNode() != nullptr);
     s.comp.handleKeyDown(Key::Down);
     s.comp.handleKeyDown(Key::Down);
-    CHECK(f.sel.get() == 0); // only marked
+    CHECK(f.sel.value() == 0); // only marked
     f.clicks = 5;            // a recomposition in between
     s.frame();
     s.comp.handleKeyDown(Key::Enter);
-    CHECK(f.sel.get() == 2 && s.comp.popupNode() == nullptr);
-    CHECK(f.clicks.get() == 5);
+    CHECK(f.sel.value() == 2 && s.comp.popupNode() == nullptr);
+    CHECK(f.clicks.value() == 5);
     std::printf("ok: dropdown with the keyboard\n");
 }
 
@@ -275,9 +275,9 @@ void test_long_list() {
     s.comp.handleMouseMove(60, 1000);
     s.comp.handleMouseUp(60, 100);
     CHECK(s.frame() == " 50 92 93 94 95 96 97 98 99");
-    CHECK(s.comp.popupNode() != nullptr && sel.get() == 50);
+    CHECK(s.comp.popupNode() != nullptr && sel.value() == 50);
     s.click(50, 40);
-    CHECK(sel.get() == 92);
+    CHECK(sel.value() == 92);
     std::printf("ok: a long list scrolls\n");
 }
 
@@ -294,7 +294,7 @@ void test_placement() {
     s.click(5, 110);
     CHECK(s.frame() == " 0 0 1 2");
     s.click(20, 98 - 4 - 5); // the last row, above the box
-    CHECK(sel.get() == 2);
+    CHECK(sel.value() == 2);
     Scene tiny(elementRoot([sel]() -> Element { return Dropdown(sel, numbers(30)); }), 12, 9);
     tiny.click(5, 5);
     tiny.frame();
@@ -312,7 +312,7 @@ void test_changes_while_open() {
     n = 2;
     CHECK(s.frame() == " t 0 1");     // 4 is no option any more
     s.comp.handleKeyDown(Key::Enter); // nothing marked
-    CHECK(sel.get() == 4 && s.comp.popupNode() == nullptr);
+    CHECK(sel.value() == 4 && s.comp.popupNode() == nullptr);
     s.comp.handleKeyDown(Key::Enter);
     s.frame();
     s.dirty();
@@ -321,7 +321,7 @@ void test_changes_while_open() {
     CHECK(s.comp.popupNode() == nullptr);
     s.comp.handleKeyDown(Key::Enter); // no options: nothing to open
     s.comp.handleKeyDown(Key::Down);
-    CHECK(s.comp.popupNode() == nullptr && sel.get() == 4);
+    CHECK(s.comp.popupNode() == nullptr && sel.value() == 4);
     n = 3;
     s.frame();
     s.click(10, 20);
@@ -357,7 +357,7 @@ void test_controlled() {
     std::vector<int> asked;
     Scene s(elementRoot([&asked, current]() -> Element {
         return Column(Dropdown(
-            current.get(),
+            current.value(),
             {"a", "b", "c"},
             [&asked](int i) { asked.push_back(i); },
             Modifier{}.width(100)));
@@ -413,15 +413,15 @@ void test_tab_row() {
     const Node* row = s.comp.rootNode();
     CHECK(row->bounds.w == 400 && row->bounds.h == 34);
     s.click(60, 10);
-    CHECK(page.get() == Page::dynamics);
+    CHECK(page.value() == Page::dynamics);
     s.click(150, 33);
-    CHECK(page.get() == Page::log);
+    CHECK(page.value() == Page::log);
     s.click(300, 10); // the row past the last tab
-    CHECK(page.get() == Page::log);
+    CHECK(page.value() == Page::log);
     s.comp.handleKeyDown(Key::Home);
-    CHECK(page.get() == Page::map);
+    CHECK(page.value() == Page::map);
     s.comp.handleKeyDown(Key::Right);
-    CHECK(page.get() == Page::dynamics);
+    CHECK(page.value() == Page::dynamics);
     CHECK(s.frame() == " Map Dynamics Log");
     std::printf("ok: tab row takes clicks and keys\n");
 }
@@ -451,7 +451,7 @@ void test_tabs() {
     CHECK(g_mapBuilds == 1);
     CHECK(drawn.w == 0); // not built
     CHECK(s.clickText("Dynamics"));
-    CHECK(page.get() == Page::dynamics);
+    CHECK(page.value() == Page::dynamics);
     s.frame();
     CHECK(!s.canvas.findText("the map"));
     CHECK(drawn.w == 400 && drawn.h == 300 - 34);
@@ -468,7 +468,7 @@ void test_tabs_controlled() {
     State<std::string> shown = mutableStateOf(std::string("b")); // the app's
     test::Scene s(elementRoot([&]() -> Element {
                       return Tabs(
-                          shown.get(),
+                          shown.value(),
                           [&](std::string v) { shown = std::move(v); },
                           Tab(std::string("a"), "First", [] { return Text("first view"); }),
                           Tab(std::string("b"), "Second", [] { return Text("second view"); }));
@@ -477,7 +477,7 @@ void test_tabs_controlled() {
                   300);
     CHECK(s.canvas.findText("second view"));
     CHECK(s.clickText("First"));
-    CHECK(shown.get() == "a");
+    CHECK(shown.value() == "a");
     s.frame();
     CHECK(s.canvas.findText("first view"));
     CHECK(!s.canvas.findText("second view"));
@@ -497,9 +497,9 @@ void test_typed_options() {
                                 Option(Scale::fastest, "max"));
     }));
     s.click(250, 10);
-    CHECK(scale.get() == Scale::fastest);
+    CHECK(scale.value() == Scale::fastest);
     s.comp.handleKeyDown(Key::Home);
-    CHECK(scale.get() == Scale::real);
+    CHECK(scale.value() == Scale::real);
     // A value not among the options selects none: the arrows start from the first.
     State<int> n = mutableStateOf(7);
     Scene none(elementRoot([n]() -> Element {
@@ -507,7 +507,7 @@ void test_typed_options() {
     }));
     none.comp.handleKeyDown(Key::Tab);
     none.comp.handleKeyDown(Key::End);
-    CHECK(n.get() == 2);
+    CHECK(n.value() == 2);
     std::printf("ok: typed options write their values\n");
 }
 
@@ -526,7 +526,7 @@ void test_choice_from_a_list() {
     CHECK(s.frame() == "idle");
     s.comp.handleKeyDown(Key::Tab);
     s.comp.handleKeyDown(Key::End);
-    CHECK(id.get() == 30);
+    CHECK(id.value() == 30);
     CHECK(s.frame() == " Charlie");
     // The items are the values themselves.
     const std::vector<std::string> units = {"m/s", "km/h", "kn"};
@@ -536,7 +536,7 @@ void test_choice_from_a_list() {
                                 Modifier{}.width(300));
     }));
     u.click(150, 10);
-    CHECK(unit.get() == "km/h");
+    CHECK(unit.value() == "km/h");
     // Controlled: the app keeps the value and is told about a choice.
     std::vector<int> asked;
     Scene c(elementRoot([&asked, &items]() -> Element {

@@ -204,7 +204,7 @@ void keyTests(Compositor& compositor) {
     App app(Modifier{}.size(320, 260), elementRoot([text]() -> Element {
                 {
                     std::lock_guard lock(g_keyMutex);
-                    g_field = text.get();
+                    g_field = text.value();
                 }
                 return Column(Modifier{}
                                   .fillMaxWidth()
@@ -282,7 +282,7 @@ void loopTests(Compositor& compositor) {
                 });
                 return DrawArea(Modifier{}.fillMaxWidth().fillMaxHeight().background(kRed),
                                 [value](DrawScope&) {
-                                    g_value = value;
+                                    g_value = value.copy();
                                     ++g_painted;
                                 });
             }));

@@ -181,7 +181,7 @@ Element SectionCard(CardDataPtr s, int idx) {
         // order shuffled by the fuzzer (positional + key validation).
         ScrollColumn(
             Modifier{}.key("items-" + std::to_string(idx)).fillMaxWidth().height(48),
-            ForEach(s->items.get(), [s](const Item& it) -> Element {
+            ForEach(s->items.value(), [s](const Item& it) -> Element {
                 return Text(
                     it.label, currentTheme().captionFont,
                     currentTheme().textSecondary,
@@ -305,7 +305,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         } else if (act < 36 && !sections.empty()) {
             // Shuffle a random section's keyed item list.
             CardDataPtr s = sections[rng.range(0, sectionCount)];
-            std::vector<Item> items = s->items.get();
+            std::vector<Item> items = s->items.value();
             if (items.size() >= 2) {
                 const int a = rng.range(0, static_cast<int>(items.size()));
                 const int b = rng.range(0, static_cast<int>(items.size()));

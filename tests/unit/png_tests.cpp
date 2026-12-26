@@ -582,7 +582,7 @@ void test_image_recomposes() {
     const Bitmap a = solid(10, 10), b = solid(20, 10);
     State<bool> second = mutableStateOf(false);
     ImageScene s(elementRoot([a, b, second]() -> Element {
-        return Image(second.get() ? b : a);
+        return Image(second.value() ? b : a);
     }));
     CHECK(s.cv.draws.at(0).id == a.contentId());
     second = true;

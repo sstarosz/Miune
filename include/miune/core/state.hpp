@@ -91,8 +91,6 @@ public:
         notifyChanged();
     }
 
-    const T& operator*() const { return get(); }
-
 private:
     int currentGroupId() const;
     T value_;
@@ -147,8 +145,6 @@ public:
     // its value with it, so it gives a copy.
     operator const T&() const& { return inner_->get(); }
     operator T() const&& { return inner_->get(); }
-    T get() const { return inner_->get(); }
-    T operator*() const { return inner_->get(); }
 
     // ---- write ----
     State& operator=(const T& v) {
@@ -194,9 +190,6 @@ public:
     }
     void set(const T& v) const { inner_->set(v); }
     void set(T&& v) const { inner_->set(std::move(v)); }
-
-    // Classic access to the underlying MutableState (get()/set()).
-    MutableState<T>* operator->() const { return inner_.get(); }
 
 private:
     std::shared_ptr<MutableState<T>> inner_;

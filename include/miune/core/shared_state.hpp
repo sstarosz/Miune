@@ -19,7 +19,7 @@ namespace miune { inline namespace v1 {
 // wakes the window, which recomposes what read the value:
 //
 //   static Element Speed(SharedState<float> knots) {
-//       return Text(std::to_string(knots.get()));
+//       return Text(std::to_string(knots.copy()));
 //   }
 //   // on a worker thread:
 //   knots = sensor.read();
@@ -40,20 +40,15 @@ public:
     SharedState(const SharedState&) = default;
     SharedState& operator=(const SharedState&) = default;
 
-    // The newest value. Only a section and onDraw get the one that belongs
-    // to the frame they are part of, the same at every read.
-    T get() const {
+    // A copy of the newest value. A section and onDraw get the one that belongs to the
+    // frame they are part of, the same at every read. Nothing looks at the value without
+    // a copy, because another thread may write it at any moment.
+    [[nodiscard]] T copy() const {
         Composer* c = detail::tlsCurrentComposer;
         if (c && c->activeGroupId() >= 0) return data_->shownBy(*c)->get();
         const std::lock_guard lock(data_->mutex);
         return data_->value;
     }
-    operator T() const { return get(); }
-    T operator*() const { return get(); }
-
-    // A copy of the value, the same as get(). There is no value() to look at it
-    // without a copy: another thread may write it at any moment.
-    [[nodiscard]] T copy() const { return get(); }
 
     // As with State, what is const is the handle, not the value.
     void set(T v) const {
