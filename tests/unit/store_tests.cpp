@@ -213,6 +213,65 @@ void test_close() {
     CHECK(log == "o");
 }
 
+Element Note() {
+    const auto pages = watch(100);
+    return Text("note " + std::to_string(pages.value()));
+}
+
+Element Counter() {
+    const auto count = watch(0);
+    return Button("count " + std::to_string(count.value()),
+                  Modifier{}.clickable([count] { count = count + 1; }));
+}
+
+Element Sized(int size) {
+    const auto kept = watch(size);
+    return Text("size " + std::to_string(kept.value()));
+}
+
+Element Named(int number) {
+    const auto kept = watch(number * 10);
+    return Text("name " + std::to_string(kept.value()));
+}
+
+// A part that comes and goes takes nothing from the ones after it.
+void test_a_hidden_part_keeps_its_place() {
+    const auto shown = mutableStateOf(true);
+    test::Scene scene(
+        elementRoot([shown] { return Column(If(shown.value(), Note), Counter, Element::none()); }));
+    scene.clickText("count 0");
+    scene.frame();
+    CHECK(scene.canvas.findText("count 1") != nullptr);
+
+    shown = false;
+    scene.frame();
+    CHECK(scene.canvas.findText("note 100") == nullptr);
+    CHECK(scene.canvas.findText("count 1") != nullptr);
+
+    shown = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("note 100") != nullptr);
+    CHECK(scene.canvas.findText("count 1") != nullptr);
+}
+
+// Two sections that take turns at one place do not share what they keep.
+void test_sections_that_take_turns() {
+    const auto first = mutableStateOf(true);
+    test::Scene scene(elementRoot([first] {
+        return Column(If(first.value(), Note, Counter),
+                      first.value() ? Composable(Sized, 1) : Composable(Named, 2),
+                      If(first.value(), [] { return Sized(3); }, [] { return Sized(4); }));
+    }));
+    CHECK(scene.canvas.findText("note 100") != nullptr);
+    CHECK(scene.canvas.findText("size 1") != nullptr);
+    CHECK(scene.canvas.findText("size 3") != nullptr);
+    first = false;
+    scene.frame();
+    CHECK(scene.canvas.findText("count 0") != nullptr);
+    CHECK(scene.canvas.findText("name 20") != nullptr);
+    CHECK(scene.canvas.findText("size 4") != nullptr);
+}
+
 void test_across_threads() {
     std::optional<SharedState<int>> shared;
     test::Scene scene(elementRoot([&shared] {
@@ -236,6 +295,8 @@ int main() {
     test_destroyed_in_reverse_order();
     test_inner_parts_go_first();
     test_close();
+    test_a_hidden_part_keeps_its_place();
+    test_sections_that_take_turns();
     test_across_threads();
     std::printf("Store tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
