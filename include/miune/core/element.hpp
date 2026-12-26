@@ -29,12 +29,12 @@
 //
 // The Element tree is *materialized* into the engine's slot tables by
 // materialize(), which reuses the exact same emit / scopedContent /
-// composable machinery as the classic API — so targeted recomposition,
+// section machinery as the classic API — so targeted recomposition,
 // watch(), and dependency tracking behave identically. State reads happen
 // while the tree is built (inside the owning group's run), so dependencies
 // are recorded exactly like before.
 //
-// Capture rule: Composable(fn) and clickable(...) callbacks may capture state
+// Capture rule: Section(fn) and clickable(...) callbacks may capture state
 // by value (shared_ptr); capturing enclosing frames by reference is unsafe
 // because groups can recompose independently, after the enclosing function
 // has returned.
@@ -60,7 +60,7 @@ namespace miune { inline namespace v1 {
 
 // ---------------------------------------------------------------------------
 // Element — one piece of UI: a leaf widget, a container with children, a
-// deferred composable group, or nothing. Move-only; owns its nodes.
+// deferred section group, or nothing. Move-only; owns its nodes.
 // ---------------------------------------------------------------------------
 class Element {
 public:
@@ -69,7 +69,7 @@ public:
     // Leaf or container widget (already constructed with a Modifier).
     Element(std::unique_ptr<Node> node) : node_(std::move(node)) {}
 
-    // Deferred composable: the callable is run inside its own group when the
+    // Deferred section: the callable is run inside its own group when the
     // tree is materialized, creating a recomposition boundary.
     Element(std::function<Element()> fn) : section_{fn.target_type()}, fn_(std::move(fn)) {
         if (const auto* function = fn_.target<Element (*)()>()) {
@@ -89,10 +89,10 @@ public:
     static Element none() { return Element(); }
 
     bool isEmpty() const { return !node_ && !fn_; }
-    bool isComposable() const { return fn_ != nullptr; }
+    bool isSection() const { return fn_ != nullptr; }
 
     std::unique_ptr<Node>& node() { return node_; }
-    std::function<Element()>& composableFn() { return fn_; }
+    std::function<Element()>& sectionFn() { return fn_; }
     const detail::SectionId& section() const { return section_; }
 
     std::vector<Element> children;  // children of a container node
@@ -194,8 +194,8 @@ inline Element Spacer(Modifier m = {}) {
 //   })
 //
 // It has no size of its own, so give it one through the Modifier. onDraw runs
-// on every repaint, after the composable has returned: capture by value.
-// States and currentTheme() read in it belong to the composable that built the
+// on every repaint, after the section has returned: capture by value.
+// States and currentTheme() read in it belong to the section that built the
 // element, so a write recomposes that section and draws again. Do not write
 // state or call watch() or store() in onDraw.
 inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
@@ -251,10 +251,10 @@ inline Element Slider(State<float> value, Modifier m = {},
 // ---------------------------------------------------------------------------
 namespace detail {
 // True when T is a zero-argument callable whose result converts to Element
-// and T itself is not an Element — i.e. a "section" function that should be
+// and T itself is not an Element — i.e. a section that should be
 // deferred into its own recomposition group.
 template <typename T>
-struct isComposableCallable {
+struct isSectionCallable {
 private:
     template <typename U>
     static auto probe(int) -> decltype(std::declval<U&>()(), std::true_type{});
@@ -267,14 +267,14 @@ public:
 };
 
 // Convert a single child into an appendable item: an Element moves in, a
-// zero-argument function returning Element becomes a deferred composable
-// (so bare section names work, `TelemetryRow,` == `Composable(TelemetryRow)`),
+// zero-argument function returning Element becomes a deferred section
+// (so bare section names work, `TelemetryRow,` == `Section(TelemetryRow)`),
 // and a vector of Elements (e.g. from For/ForEach) passes through to be
 // flattened by appendChildren.
 //
 //   Column(Modifier{}.padding(16),
 //          Text("Hello"),
-//          TelemetryRow,     // == Composable(TelemetryRow)
+//          TelemetryRow,     // == Section(TelemetryRow)
 //          For(4, ...),      // expands into several children
 //          CounterCard)
 inline Element asElement(Element&& e) { return std::move(e); }
@@ -283,7 +283,7 @@ inline std::vector<Element> asElement(std::vector<Element>&& v) { return std::mo
 
 template <typename F,
           typename std::enable_if<
-              isComposableCallable<typename std::decay<F>::type>::value, int>::type = 0>
+              isSectionCallable<typename std::decay<F>::type>::value, int>::type = 0>
 inline Element asElement(F&& f) {
     return Element(std::function<Element()>(std::forward<F>(f)));
 }
@@ -426,7 +426,7 @@ inline Element ScrollRow(First&& first, Rest&&... rest) {
 // state kept by this call site, so scrolling recomposes just the list
 // window. The factory takes the item index and returns an Element sized to
 // itemHeight (e.g. a Box with .height(itemHeight) or content that fits).
-// Build inside a composable (like WithTheme).
+// Build inside a section (like WithTheme).
 namespace detail {
 // Forward declaration — materialize() converts an Element tree into slot
 // entries. The LazyColumn factory wrappers emit each item through it so the
@@ -515,7 +515,7 @@ inline std::vector<Element> ForEach(Range&& range, F&& factory) {
 }
 
 namespace detail {
-// C++11-safe index sequence (unpacks Composable(fn, args...) arguments).
+// C++11-safe index sequence (unpacks Section(fn, args...) arguments).
 template <std::size_t... Is>
 struct index_seq {};
 template <std::size_t N, std::size_t... Is>
@@ -532,34 +532,34 @@ inline Element callWithArgs(Tuple& args, F& fn, index_seq<Is...>) {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// Composable — explicit recomposition boundary. Usually unnecessary: a
+// Section — explicit recomposition boundary. Usually unnecessary: a
 // zero-argument function returning Element placed in a child list is
-// auto-wrapped the same way (so `TelemetryRow,` == `Composable(TelemetryRow)`).
+// auto-wrapped the same way (so `TelemetryRow,` == `Section(TelemetryRow)`).
 // Keep it for conditional sections, where both ternary branches must be
 // Element:
 //
-//   show ? Composable(Section) : Element::none()
+//   show ? Section(Details) : Element::none()
 //
 // For sections that take state (or any arguments), use the argument form —
 // fn and its args are captured by value (State handles are cheap copies that
 // share the same storage) and the call is deferred into its own group:
 //
-//   Composable(TelemetryRow, passes, groups, nodes)
+//   Section(TelemetryRow, passes, groups, nodes)
 // ---------------------------------------------------------------------------
 template <typename F>
-inline Element Composable(F&& fn) {
+inline Element Section(F&& fn) {
     static_assert(std::is_convertible<decltype(std::declval<F&>()()), Element>::value,
-                  "Composable(fn): fn must be callable with no arguments and "
+                  "Section(fn): fn must be callable with no arguments and "
                   "return Element");
     return Element(std::function<Element()>(std::forward<F>(fn)));
 }
 
 template <typename F, typename... Args>
-inline Element Composable(F&& fn, Args&&... args) {
+inline Element Section(F&& fn, Args&&... args) {
     static_assert(
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
-        "Composable(fn, args...): fn must return Element");
+        "Section(fn, args...): fn must return Element");
     const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
     return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),
@@ -587,10 +587,10 @@ inline void materialize(ComposeScope& s, Element& e) {
         s.leaveEmpty();
         return;
     }
-    if (e.isComposable()) {
+    if (e.isSection()) {
         // Recomposition boundary: run fn inside its own group.
-        auto fn = std::move(e.composableFn());
-        s.composable([fn = std::move(fn)](ComposeScope& is) {
+        auto fn = std::move(e.sectionFn());
+        s.section([fn = std::move(fn)](ComposeScope& is) {
             Element inner = fn();
             materialize(is, inner);
         }, e.section());
@@ -639,7 +639,7 @@ inline void materialize(ComposeScope& s, Element& e) {
 
 } // namespace detail
 
-// Adapts a root composable `Element F()` to the engine's RootFn. Pass it as
+// Adapts a root section `Element F()` to the engine's RootFn. Pass it as
 // AppConfig::root:
 //
 //   cfg.root = elementRoot(MainScreen);
@@ -677,14 +677,14 @@ inline Composer::RootFn elementRoot(F&& rootFn, Args&&... args) {
 // Element form — adapts a pre-built or already-deferred Element as the root:
 //
 //   cfg.root = elementRoot(MainScreen());           // pre-built tree
-//   cfg.root = elementRoot(Composable(MainScreen)); // deferred group
+//   cfg.root = elementRoot(Section(MainScreen)); // deferred group
 //
-// A deferred element (function name / Composable) is re-run each pass so the
+// A deferred element (function name / Section) is re-run each pass so the
 // root group can recompose; a pre-built tree runs once — its dynamic content
 // lives in deferred child groups, so the root itself never recomposes.
 inline Composer::RootFn elementRoot(Element root) {
-    if (root.isComposable()) {
-        auto fn = std::move(root.composableFn());
+    if (root.isSection()) {
+        auto fn = std::move(root.sectionFn());
         return [fn = std::move(fn)](ComposeScope& s) {
             Element e = fn();
             detail::materialize(s, e);

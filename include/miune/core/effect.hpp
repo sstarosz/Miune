@@ -15,13 +15,13 @@
 //       t = ns;
 //   });
 //
-// Semantics match Compose: the block runs when the composable enters
+// Semantics match Compose: the block runs when the section enters
 // composition, is cancelled and restarted when the key changes (State keys
 // are read by value and subscribed, so a changed key recomposes the effect
-// group), and is cancelled when the composable leaves composition.
+// group), and is cancelled when the section leaves composition.
 //
 // LaunchedEffect is a statement, not a widget: call it at the top of any
-// composable (before the return). The host loop drives the scheduler: App
+// section (before the return). The host loop drives the scheduler: App
 // calls Composer::runEffects() before each frame and when the next effect is
 // due (Composer::nextEffectDeadlineMs()), or on every tick of a fixed
 // AppConfig::timerIntervalMs.
@@ -212,9 +212,9 @@ inline FrameAwaiter withFrameNanos() { return {nullptr, true}; }
 inline FrameAwaiter withFrameMillis() { return {nullptr, false}; }
 
 // ---------------------------------------------------------------------------
-// LaunchedEffect — runs a side-effect coroutine while the enclosing composable
+// LaunchedEffect — runs a side-effect coroutine while the enclosing section
 // is in composition. Restarts when the key changes; cancels when the
-// composable leaves composition. Usage (a statement inside any composable):
+// section leaves composition. Usage (a statement inside any section):
 //
 //   static auto ProgressCard(State<float> progress) {
 //       LaunchedEffect(0, [progress]() -> Effect {

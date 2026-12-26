@@ -167,12 +167,12 @@ static void test_targeted_recomposition() {
     Composer comp([&](ComposeScope& s) {
         ++rootRuns;
         Column(s, [&] {
-            s.composable([&] {
+            s.section([&] {
                 ++aRuns;
                 a->get();
                 Text(s, "A");
             });
-            s.composable([&] {
+            s.section([&] {
                 ++bRuns;
                 b->get();
                 Text(s, "B");
@@ -232,7 +232,7 @@ static void test_conditional_composition() {
 
     Composer comp([&](ComposeScope& s) {
         if (show->get()) {
-            s.composable([&] {
+            s.section([&] {
                 ++visibleRuns;
                 Text(s, "X");
             });

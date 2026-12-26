@@ -186,7 +186,7 @@ static Element Screen(State<bool> dark) {
             Spacer(Modifier{}.weight(1)),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))),
         Spacer(Modifier{}.size(0, 16)),
-        Composable(Plot, amplitude),
+        Section(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
         Text("Drag to pan, wheel to zoom, double click to reset", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 4)),
@@ -198,7 +198,7 @@ static Element Screen(State<bool> dark) {
 
 static Element DrawingApp() {
     auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(), Composable(Screen, dark));
+    return WithTheme(dark ? Theme::Dark() : Theme::Light(), Section(Screen, dark));
 }
 
 int main(int argc, char** argv) {

@@ -381,7 +381,7 @@ static void test_state_read_in_on_draw() {
     std::printf("ok: a State read in onDraw repaints its section\n");
 }
 
-static void test_values_captured_by_composable() {
+static void test_values_captured_by_section() {
     State<int> level = mutableStateOf(10);
     Scene s(elementRoot([level]() -> Element {
         const int w = level;
@@ -504,7 +504,7 @@ int main() {
     test_polygon_and_mesh();
     test_strokes();
     test_state_read_in_on_draw();
-    test_values_captured_by_composable();
+    test_values_captured_by_section();
     test_theme_in_on_draw();
     test_throwing_on_draw();
     test_scrolled();

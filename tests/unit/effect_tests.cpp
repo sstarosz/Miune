@@ -4,7 +4,7 @@
 //   - delay() fires only after the deadline (driven by Composer::runEffects)
 //   - State keys are compared by value and subscribe the effect group
 //   - key changes cancel and restart the coroutine
-//   - removing a composable from the tree cancels its effect
+//   - removing a section from the tree cancels its effect
 //   - withFrameNanos() resumes on the next frame
 //   - effects that complete synchronously are cleaned up safely
 
@@ -95,7 +95,7 @@ static void test_key_restart() {
     CHECK((int)runs == 2);
 }
 
-// Removing the composable from the tree cancels its effect: a pending delay
+// Removing the section from the tree cancels its effect: a pending delay
 // must never fire afterwards.
 static void test_cancel_on_remove() {
     State<bool> show = mutableStateOf(true);
@@ -174,8 +174,8 @@ static void test_frame_waiter_millis() {
     CHECK(t == 5678LL);                  // milliseconds, not * 1000000
 }
 
-// A state read AFTER a LaunchedEffect in the same composable must still be
-// tracked: writing it recomposes the composable. (Regression: the nested
+// A state read AFTER a LaunchedEffect in the same section must still be
+// tracked: writing it recomposes the section. (Regression: the nested
 // effect group's runGroupBody used to null the TLS composer, so later reads
 // in the enclosing group were never recorded.)
 static void test_read_after_effect_recomposes() {

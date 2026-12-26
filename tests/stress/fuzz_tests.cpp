@@ -122,7 +122,7 @@ struct Item {
     std::string label;
 };
 
-struct Section {
+struct CardData {
     State<bool> extra;                     // conditional block on/off
     State<int> counter;                    // +1 button / item clicks
     State<bool> sw;                        // switch
@@ -133,13 +133,13 @@ struct Section {
     State<std::string> notes;              // typed into the TextArea
     State<int> choice;                     // shared by the choice widgets
 };
-using SectionPtr = std::shared_ptr<Section>;
+using CardDataPtr = std::shared_ptr<CardData>;
 
 // Incremented by every fresh kept object; the fuzzer asserts the values
 // rendered by always-present cards never change (no group recreation).
 int g_sentinelCounter = 0;
 
-Element SectionCard(SectionPtr s, int idx) {
+Element SectionCard(CardDataPtr s, int idx) {
     LaunchedEffect(idx, [s, idx]() mutable -> Effect {
         while (true) {
             co_await delay(37 + idx * 7);
@@ -208,7 +208,7 @@ Element SectionCard(SectionPtr s, int idx) {
     );
 }
 
-Element MainScreen(State<bool> dark, std::vector<SectionPtr> sections) {
+Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
     std::vector<Element> kids;
     kids.push_back(Row(
         Modifier{}.fillMaxWidth(),
@@ -217,7 +217,7 @@ Element MainScreen(State<bool> dark, std::vector<SectionPtr> sections) {
         Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))));
     kids.push_back(Spacer(Modifier{}.size(0, 8)));
     for (size_t i = 0; i < sections.size(); ++i) {
-        kids.push_back(Composable(SectionCard, sections[i], static_cast<int>(i)));
+        kids.push_back(Section(SectionCard, sections[i], static_cast<int>(i)));
         kids.push_back(Spacer(Modifier{}.size(0, 8)));
     }
     // A LAZY list at the root: only the visible window is composed, and
@@ -250,9 +250,9 @@ Element MainScreen(State<bool> dark, std::vector<SectionPtr> sections) {
         std::move(kids));
 }
 
-Element FuzzApp(State<bool> dark, std::vector<SectionPtr> sections) {
+Element FuzzApp(State<bool> dark, std::vector<CardDataPtr> sections) {
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Composable(MainScreen, dark, sections));
+                     Section(MainScreen, dark, sections));
 }
 
 // ---------------------------------------------------------------------------
@@ -262,9 +262,9 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
     g_sentinelCounter = 0;
     Rng rng(seed);
 
-    std::vector<SectionPtr> sections;
+    std::vector<CardDataPtr> sections;
     for (int i = 0; i < sectionCount; ++i) {
-        auto s = std::make_shared<Section>();
+        auto s = std::make_shared<CardData>();
         std::vector<Item> items;
         for (int j = 0; j < 3; ++j) {
             items.push_back(Item{j, "i" + std::to_string(i) + "-" + std::to_string(j)});
@@ -300,11 +300,11 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         const int act = rng.range(0, 100);
         if (act < 18 && !sections.empty()) {
             // Flip a random section's conditional block.
-            SectionPtr s = sections[rng.range(0, sectionCount)];
+            CardDataPtr s = sections[rng.range(0, sectionCount)];
             s->extra = !s->extra;
         } else if (act < 36 && !sections.empty()) {
             // Shuffle a random section's keyed item list.
-            SectionPtr s = sections[rng.range(0, sectionCount)];
+            CardDataPtr s = sections[rng.range(0, sectionCount)];
             std::vector<Item> items = s->items.get();
             if (items.size() >= 2) {
                 const int a = rng.range(0, static_cast<int>(items.size()));
@@ -340,7 +340,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
                 const int cy = t->bounds.y + t->bounds.h / 2;
                 comp.handleMouseDown(cx, cy);
                 if (!sections.empty() && rng.chance(70)) {
-                    SectionPtr s = sections[rng.range(0, sectionCount)];
+                    CardDataPtr s = sections[rng.range(0, sectionCount)];
                     s->extra = !s->extra;   // may destroy the pressed node
                 }
                 comp.update();

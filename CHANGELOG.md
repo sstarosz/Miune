@@ -20,6 +20,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Section:** a function that returns an `Element` is now called a section everywhere, and
+  `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
@@ -32,9 +34,15 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
-- **Mistakes that are errors now:** a `watch()` or `store()` in an `if`, in an action or for a
-  global, and a `State` on the screen that another thread writes. They gave wrong values or
-  a crash; now each one throws a `std::logic_error` that says what to write instead.
+- **Section threads:** `startSectionThread(f)` starts a thread that belongs to a section, and
+  `prepareSectionThread(f)` makes one that waits for `startThread()`. The function publishes
+  values, and the section reads the newest with `value()`, without a copy. The thread ends with
+  the section at the latest. Its exceptions go to the error handler, and so does an end that
+  holds up the window for more than 100 ms.
+- **Mistakes that are errors now:** a `watch()`, `store()` or `startSectionThread()` in an `if`,
+  in an action or for a global, and a `State` on the screen that another thread writes. They
+  gave wrong values or a crash; now each one throws a `std::logic_error` that says what to write
+  instead.
 - **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
   and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.

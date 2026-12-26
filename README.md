@@ -11,7 +11,7 @@ Vulkan).
 
 Build UI by *composing* small functions instead of mutating a widget tree.
 State is observable: when a MutableState you read changes, **only the
-composables that read it are re-run** (recomposition), the emitted nodes are
+sections that read it are re-run** (recomposition), the emitted nodes are
 reconciled, and the window repaints — but only if something actually changed,
 so an idle window costs **zero** GPU work.
 
@@ -30,16 +30,16 @@ so an idle window costs **zero** GPU work.
 - **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
   `State<T>` handle that acts as its value: `count` reads it, `count = count + 1`
   or `count += 1` writes it. Reads
-  inside a composable register dependencies; writes invalidate exactly those
+  inside a section register dependencies; writes invalidate exactly those
   groups.
 - **Targeted recomposition** — a state write re-runs only the groups that
   read it; parents and siblings are untouched (verified by tests).
-- **Grouped composition** — every section function is its own recomposition
+- **Grouped composition** — every section is its own recomposition
   boundary; `store` keeps an object in it.
 - **Reconciliation** — nodes are matched positionally (+ optional
   `Modifier.key(...)`) and reused across recomposition, preserving
   interaction state (hover/pressed).
-- **Conditional content** — `if`/loops inside composables work; groups that
+- **Conditional content** — `if`/loops inside sections work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `hoverBackground`, `onHover`, `pointerInput`, `onKey`, `shortcut`,
@@ -125,6 +125,9 @@ so an idle window costs **zero** GPU work.
   keyboard editing (typing, backspace/delete, arrows, home/end, UTF-8 aware,
   selection, auto-scrolling caret, click-to-place), and word-wrapping text
   areas that scroll vertically.
+- **Section threads** — `startSectionThread(f)` starts a thread that ends with its section,
+  `prepareSectionThread(f)` one that waits for `startThread()`; the section shows what
+  the thread publishes.
 - **Threads** — `SharedState<T>` can be written on any thread and wakes the
   window; `App::post(fn)` runs a function on the UI thread.
 - **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
@@ -200,7 +203,7 @@ Everything is built from plain expressions: widgets are functions that return an
 #include <miune/miune.hpp>
 using namespace miune;
 
-static Element ClickCounter() {   // a section = its own recomposition boundary
+static Element ClickCounter() {   // a section: redraws on its own
     auto count = watch(0);
     return Column(
         Text("Clicked {} times", count),
@@ -224,23 +227,22 @@ static Element Screen() {
 int main() {
     return App(
         Modifier{}.title("My App").size(640, 480),   // window config on a Modifier
-        Screen                                        // root composable
+        Screen                                        // root section
     ).run();
 }
 ```
 
 Window config (title/size/timer) lives on a `Modifier`; the root is any
-composable (function name, lambda, pre-built `Element`, or adapted `RootFn`).
+section (function name, lambda, pre-built `Element`, or adapted `RootFn`).
 
 Rules of the road:
 
 - Widgets are plain functions returning `Element`; containers take their
   children as arguments.
-- A **zero-argument function returning `Element`** placed in a child list is
-  automatically wrapped into a recomposition boundary — state read inside it
-  recomposes only that group. So `ClickCounter,` == `Composable(ClickCounter)`.
-  `Composable(fn)` is still available where a ternary needs an `Element` on
-  both sides, e.g. `show ? Composable(Section) : Element::none()`.
+- A function without arguments, placed by its name in a child list, is a
+  [section](#sections). So `ClickCounter,` == `Section(ClickCounter)`.
+  `Section(fn)` is still available where a ternary needs an `Element` on
+  both sides, e.g. `show ? Section(Details) : Element::none()`.
 - Conditional content is `If(cond, then, else)` — the `else` branch is
   optional (`If(cond, A)` shows nothing when false), and branches may be
   section functions (`If(show, ClickCounter)`).
@@ -259,12 +261,12 @@ Rules of the road:
       while (true) { co_await delay(50); progress = progress + 0.01f; }
   });
   ```
-- **State scoping** — per-section UI state lives in the composable via
+- **State scoping** — UI state lives in its section via
   `watch(...)` (e.g. a counter's value). With effects inside the
   composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
   nothing left to share — `main()` is just config + root. If code outside
   the composition must write UI state, declare that state in `main()` and pass
-  it in with `Composable(fn, args...)` — `State` copies share the same
+  it in with `Section(fn, args...)` — `State` copies share the same
   storage, so reads and writes propagate both ways. On another thread, use a
   [`SharedState`](#data-from-other-threads). A keyed
   store (`state(key<...>("name"))`) is also available for state shared across
@@ -273,7 +275,7 @@ Rules of the road:
   factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
   value (State handles are cheap copies that share the same storage). No
   `mutable` needed: a captured `State` can be written.
-- `elementRoot` reuses the exact `emit`/`scopedContent`/`composable` machinery,
+- `elementRoot` reuses the exact `emit`/`scopedContent`/`section` machinery,
   so targeted recomposition, `store`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
   an argument form — `cfg.root = elementRoot(MainScreen, passes, groups, ...)`
@@ -323,9 +325,47 @@ const Choice mine = choice.copy();               // a copy to keep
   other threads write is a `SharedState`, or `watchAcrossThreads()`.
 - The older forms (`*count`, `count.get()`, `count->set(5)`) still work.
 
+## Sections
+
+A **section** is a function that returns an `Element`. Everything you write yourself, from a
+row to a whole screen, is one.
+
+- Sections can contain other sections.
+- Each section has its own state.
+- A section redraws when a state it reads changes.
+- A section can redraw without redrawing its parent. The sections inside it redraw with it, and
+  keep their state.
+- [Threads](#threads-that-belong-to-a-section) belong to the section that makes them.
+- Everything a section keeps lives until the section is removed.
+- Calling a function directly keeps you in the current section.
+
+```cpp
+Element Counter() {
+    const auto count = watch(0);
+    return Button("+1", [count] { ++count; });
+}
+
+Element Greeting(std::string name) { return Text("Hello {}", name); }
+
+Element Screen() {
+    return Column(Counter,                      // no arguments: place it by name
+                  Section(Greeting, "world"));  // with arguments
+}
+```
+
+`Counter` and `Greeting` are sections inside `Screen`, so a click runs only `Counter` again. Written
+as `Column(Counter())`, it is a plain function call: the button and its `count` belong to
+`Screen`, and each click runs the whole `Screen` again.
+
+A state can be passed to a section inside. A change then redraws the sections that read it, and
+not the one that made it, unless that one reads it too.
+
+To *redraw* is to run the function again. The sections inside run again too, also when nothing
+changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a section thread.
+
 ## What a section keeps
 
-A section function runs again on each change. Four functions keep something from one
+A section runs again on each change. Four functions keep something from one
 run to the next, and each name says what happens to it:
 
 ```cpp
@@ -361,7 +401,7 @@ the theme wraps the app root; everything below reads it:
 static Element MiuneApp() {
     auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Composable(MainScreen, dark));   // the whole screen
+                     Section(MainScreen, dark));   // the whole screen
 }
 ```
 
@@ -378,11 +418,11 @@ colors apart from them: `Text("Live data", currentTheme().titleFont)`.
 
 ## Error handling
 
-User code that throws — inside a `LaunchedEffect` body, a composable body, or
+User code that throws — inside a `LaunchedEffect` body, a section body, or
 a `clickable(...)` or `pointerInput(...)` handler — is caught by the engine instead
 of crashing the app. The error is reported through `AppConfig::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
-throwing composable leaves the last committed tree on screen and is retried on
+throwing section leaves the last committed tree on screen and is retried on
 the next frame; a throwing effect is cancelled and never resumed; a throwing
 click handler only skips that click.
 
@@ -1016,6 +1056,80 @@ made, inverted.
 Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
 ```
 
+## Threads that belong to a section
+
+`startSectionThread(f)` starts a thread that runs `f` and shows its result in the section. The
+app needs no lock, no join and no `SharedState` for it:
+
+```cpp
+void Measure(WorkerThread<Reading>& worker) {
+    Reading reading;
+    while (worker.waitFor(1ms)) {   // false when the section leaves the screen
+        addSample(reading);
+        worker.publish(reading);
+    }
+}
+
+static Element Live() {
+    const auto reading = startSectionThread(Measure);
+    return Column(Text("{:.1f} °C", reading.value().celsius),
+                  Button("Save", [reading] { save(reading.value()); }));
+}
+```
+
+It starts one thread when the section appears, not on each redraw. `prepareSectionThread(f)`
+starts none until `startThread()`, which also passes on what `f` takes after the worker:
+
+```cpp
+void Export(WorkerThread<int>& worker, std::string file) {
+    for (int part = 1; part <= 100 && worker.running(); ++part) {
+        writePart(file, part);
+        worker.publish(part);
+    }
+}
+
+static Element ExportButton() {
+    const auto exporting = prepareSectionThread(Export);
+    return Column(Text("{} % done", exporting.value()),
+                  Button("Export", [exporting] { exporting.startThread("route.csv"); },
+                         {.enabled = !exporting.running()}));
+}
+```
+
+**When the thread ends**
+
+- When its function returns.
+- When its section leaves the screen, such as in an `If` or a `LazyColumn` row that is scrolled
+  away, or when the window closes. The function is asked to return, and the UI thread waits for it.
+- Not when the window is covered or minimized, and not when the section is scrolled out of view
+  in a `ScrollColumn`.
+
+**What blocks**
+
+- Nothing in the section does: `startSectionThread()`, `startThread()`, `requestStop()` and
+  `value()` return at once.
+- `worker.waitFor()` blocks only the thread that calls it, and returns early when it should end.
+- The window stands still while it waits for a function to return at the end. A function that
+  calls neither `waitFor()` nor `running()` makes that long, and a wait of more than 100 ms goes to
+  the error handler.
+
+**Good to know**
+
+- **`value()`** is the newest published value, without a copy, in a section and in a
+  button's action. The UI thread takes over each new one between two frames. Before
+  the first one it is `T{}`.
+- **`publish(value)`** copies the value, or moves it with `std::move`. Of several in one
+  frame only the newest is shown, so publish a large value less often.
+- **What it may use:** the thread ends before anything that the section stored above it is
+  destroyed, so a lambda may capture that by reference. What both threads use needs a
+  lock or a `SharedState`.
+- **Arguments** are copied for the thread. `std::string_view`, `const char*` and `T&` do not
+  compile.
+- **An exception** in the function goes to the error handler, and the thread has ended.
+- `startThread()` while the thread runs does nothing. `requestStop()` asks it to end.
+- Each one is a real thread of the system. For many small jobs, use one
+  thread that does them in turn.
+
 ## Data from other threads
 
 A `State` belongs to the UI thread. A `SharedState` may be written and read on
@@ -1040,13 +1154,12 @@ int main() {
 - **Only the newest value** is shown, once per frame. A thread may write as
   often as it likes without work piling up, and a value that nothing
   on the screen reads does not wake it.
-- **One value per frame:** a composable and its `onDraw` see the same one. Event
+- **One value per frame:** a section and its `onDraw` see the same one. Event
   handlers, effects and other threads get the newest.
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
   write in between, which `total = total + 1` would.
-- **Background jobs:** `watchAcrossThreads(v)` makes one inside a composable. A
-  thread started by a button reports back through its copy, which may outlive
-  the window.
+- **Inside a section**, `watchAcrossThreads(v)` makes one. For work that belongs to
+  the screen, [a section thread](#threads-that-belong-to-a-section) needs no lock and no join.
 - **Large values** are copied when read and written; share them with a
   `SharedState<std::shared_ptr<const T>>`.
 
@@ -1159,7 +1272,7 @@ int main() {
 }
 ```
 
-Composable lambdas should **capture state by value** (the handles share their
+Section lambdas should **capture state by value** (the handles share their
 storage) and take the scope as a parameter: they may be invoked after the
 enclosing frame has returned.
 
@@ -1167,11 +1280,12 @@ enclosing frame has returned.
 
 | Jetpack Compose            | Miune                                         |
 |----------------------------|-------------------------------------------------|
-| `@Composable fun`          | function returning `Element`                    |
+| `@Composable fun`          | section: a function returning `Element`         |
 | `mutableStateOf`           | `mutableStateOf`, `watch`                       |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
-| slot table / groups        | `Group` per composable call site                |
+| `produceState`             | `startSectionThread(f)` (on a thread of its own) |
+| slot table / groups        | `Group` per section call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
 | `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |

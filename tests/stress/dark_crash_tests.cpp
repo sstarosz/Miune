@@ -17,7 +17,7 @@
 //
 // The file also hosts the app-behavior regression tests that grew out of that
 // work: a pressed node removed by reconciliation must not leave a dangling
-// interaction pointer, and a throwing composable must be contained by the
+// interaction pointer, and a throwing section must be contained by the
 // engine's error boundary instead of killing the host loop.
 
 #include <cstdio>
@@ -174,17 +174,17 @@ static void test_pressed_node_removed() {
 }
 
 // ---------------------------------------------------------------------------
-// Error boundary: a composable that throws must not escape update() (which
+// Error boundary: a section that throws must not escape update() (which
 // would kill the host message loop). The error is reported through the error
 // handler, the previous committed tree stays on screen, and the group
 // recovers once the throwing condition clears.
 // ---------------------------------------------------------------------------
-static void test_composable_error_boundary() {
+static void test_section_error_boundary() {
     HeadlessCanvas cv;
     State<int> mode = mutableStateOf(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([mode]() -> Element {
-        if (mode == 1) throw std::runtime_error("boom-in-composable");
+        if (mode == 1) throw std::runtime_error("boom-in-section");
         return Column(Text("fine"));
     }));
     comp.setErrorHandler([&errors](const std::string& m) { errors.push_back(m); });
@@ -196,7 +196,7 @@ static void test_composable_error_boundary() {
     mode = 1;
     comp.update();                        // must NOT throw; error reported
     CHECK(errors.size() >= 1);
-    CHECK(errors[0].find("boom-in-composable") != std::string::npos);
+    CHECK(errors[0].find("boom-in-section") != std::string::npos);
     CHECK(comp.rootNode() != nullptr);    // previous tree still intact
     mode = 0;
     comp.update();                        // recovers
@@ -208,7 +208,7 @@ static void test_composable_error_boundary() {
 
 int main() {
     test_pressed_node_removed();
-    test_composable_error_boundary();
+    test_section_error_boundary();
     if (g_runner.failed > 0) {
         std::printf("Robustness regression tests: %d passed, %d failed\n",
                     g_runner.passed, g_runner.failed);

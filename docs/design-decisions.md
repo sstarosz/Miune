@@ -55,3 +55,60 @@ no `+=` and no `++`, and it never hands out a reference to its value.
 **What it gives up**
 
 - A large value is copied for each read. A `SharedState<std::shared_ptr<const T>>` avoids it.
+
+## A function that builds a part of the UI is a section
+
+**Decision:** a function that returns an `Element` is called a section, in the docs, in error
+messages and in the API: `Section(fn, args...)` places one that takes arguments.
+
+**Why**
+
+- It is what you say when you point at the screen: "look at this section", "this section is
+  broken". `Column(Section(Thermometer, celsius))` reads like what is shown.
+- One idea has one word. "Kept as long as the section is on the screen" is clear only when it
+  is clear what a section is.
+- "Widget" stays the word for what Miune provides, such as `Button` and `Slider`.
+
+**What it gives up**
+
+- In other UI tools a section is a visible group with a heading. A `Section` here draws nothing
+  of its own, and a visible titled group needs another name, such as `Panel`.
+- A single button or a whole screen is a section too, which is a wide use of the word.
+
+**Not chosen**
+
+- Component: the usual word in UI frameworks, but very generic. Many projects use it for a
+  part of the logic, not of the UI.
+- Composable: a word from one framework, and an adjective.
+
+## A thread for the UI belongs to a section
+
+**Decision:** an app runs slow or endless functions with `startSectionThread(f)` or
+`prepareSectionThread(f)`, not with a thread of its own. The section owns the thread. The function
+publishes values, and the UI thread takes each one over between two frames.
+
+The names say what it costs and how long it lasts: a thread starts, and it is the section's.
+
+**Why**
+
+- `std::thread` in the place of `std::jthread` compiles, and ends the program when it is
+  destroyed. An exception in either ends the program too.
+- Only the UI thread changes the value that the screen shows, so `value()` can look at it
+  without a copy or a lock, also in a button's action.
+
+**What it gives up**
+
+- `publish(value)` copies the value for each call, also when no frame shows it.
+- The UI thread waits for the function when the section leaves the screen. One that never
+  asks whether to return holds up the window. After 100 ms the error handler is told.
+- Input that changes while the thread runs, such as a pause button, still needs a
+  `SharedState`.
+
+**Not chosen**
+
+- `runInBackground` and `backgroundJob`: they hide that a thread starts.
+- `threadWhileShown`: it sounds as if a minimized window ends the thread. It does not.
+- `startThreadOnce`: "once" does not say when the thread ends.
+- A plain `start()`: it stands in a button's action, far from the line that prepares the thread.
+- Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
+- `std::execution`: it is C++26, and Miune is C++23.
