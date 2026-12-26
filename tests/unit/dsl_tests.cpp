@@ -948,8 +948,8 @@ static void test_theme_toggle_with_effect() {
                     n = n + 1;
                 }
             });
-            return Column(Modifier{}, Text("card", currentTheme().label),
-                          Text("n=" + std::to_string(n), currentTheme().label));
+            return Column(Modifier{}, Text("card", currentTheme().labelFont),
+                          Text("n=" + std::to_string(n), currentTheme().labelFont));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -1001,8 +1001,8 @@ static void test_theme_demo_stress() {
                     n = n + 1;
                 }
             });
-            return Column(Modifier{}, Text("card", currentTheme().label),
-                          Text("n=" + std::to_string(n), currentTheme().label));
+            return Column(Modifier{}, Text("card", currentTheme().labelFont),
+                          Text("n=" + std::to_string(n), currentTheme().labelFont));
         });
     }));
     comp.setMeasureCanvas(&cv);

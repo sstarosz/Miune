@@ -197,14 +197,14 @@ inline Element sidePanelBar(const SidePanelOptions& o, bool open, std::function<
                         // Toward the content closes it; away from it opens it.
                         const bool pointsRight = open != atLeft;
                         const char* chevron = pointsRight ? "\xE2\x80\xBA" : "\xE2\x80\xB9";
-                        const Size cs = d.measureText(chevron, t.title);
-                        d.drawText(chevron, t.title, t.textSecondary, (d.width() - cs.w) / 2, 6);
+                        const Size cs = d.measureText(chevron, t.titleFont);
+                        d.drawText(chevron, t.titleFont, t.textSecondary, (d.width() - cs.w) / 2, 6);
                         if (title.empty()) return;
-                        const Size ts = d.measureText(title, t.label);
+                        const Size ts = d.measureText(title, t.labelFont);
                         const Point pivot{w / 2.f, 44.f};
                         d.pushTransform(Affine2D::rotate(90.f, pivot));
                         d.drawText(title,
-                                   t.label,
+                                   t.labelFont,
                                    t.text,
                                    static_cast<int>(pivot.x),
                                    static_cast<int>(pivot.y - static_cast<float>(ts.h) / 2.f));
@@ -240,7 +240,7 @@ inline Element sidePanelNow(bool open,
             Modifier{}.key("side panel").background(t.surface).border(t.border),
             o.title.empty()
                 ? Element::none()
-                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title, t.label, t.text)),
+                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title, t.labelFont, t.text)),
             Box(Modifier{}.fillMaxWidth().weight(1).padding(12, 4, 12, 12),
                 Element(std::move(content)))));
     }

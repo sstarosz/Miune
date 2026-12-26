@@ -1277,7 +1277,7 @@ inline void Composer::hideTooltip() {
 inline void Composer::showTooltip() {
     if (!tipNode_ || !tipNode_->mod.tooltip_) return;
     const Modifier::TooltipSpec& tip = *tipNode_->mod.tooltip_;
-    const Font& font = tip.theme.caption;
+    const Font& font = tip.theme.captionFont;
     constexpr int kPadX = 8, kPadY = 5;
     // Word wrap at kTooltipMaxWidth; a newline in the text breaks too.
     tipLines_.clear();
@@ -1323,7 +1323,7 @@ inline void Composer::showTooltip() {
 inline void Composer::drawTooltip(Canvas& cv) {
     if (!tipShown_ || !tipNode_ || !tipNode_->mod.tooltip_) return;
     const Theme& theme = tipNode_->mod.tooltip_->theme;
-    const Font& font = theme.caption;
+    const Font& font = theme.captionFont;
     cv.fillRoundedRect(tipRect_, 4.f, theme.text.withAlpha(235));
     const int lineH = cv.measureText("Ag", font).h;
     int y = tipRect_.y + 5;

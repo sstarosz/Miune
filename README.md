@@ -357,6 +357,9 @@ dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the
 groups that read themed defaults. Explicit colors/fonts always win over theme
 defaults. The demo shows a live dark-mode switch.
 
+A theme has four fonts, `titleFont`, `bodyFont`, `labelFont` and `captionFont`, and its text
+colors apart from them: `Text("Live data", currentTheme().titleFont)`.
+
 ## Error handling
 
 User code that throws — inside a `LaunchedEffect` body, a composable body, or

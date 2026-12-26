@@ -71,7 +71,7 @@ Element PlotWithSettings(SidePanelMode mode, bool open) {
                    auto window = watch(60.0);
                    auto row = [&t](const char* label, Element value) {
                        return Row(Modifier{}.fillMaxWidth().padding(0, 4),
-                                  Text(label, t.body, t.textSecondary,
+                                  Text(label, t.bodyFont, t.textSecondary,
                                        Modifier{}.width(100).padding(0, 5, 0, 0)),
                                   std::move(value));
                    };
@@ -95,8 +95,8 @@ Element Card(std::string title, std::string line, Color color) {
                                d.fillRoundedRect(RectF{10.f, h - 26.f, 40.f, 16.f}, 4.f, color);
                            }),
                   Spacer(Modifier{}.height(8)),
-                  Text(title, t.label, t.text),
-                  Text(line, t.caption, t.textSecondary));
+                  Text(title, t.labelFont, t.text),
+                  Text(line, t.captionFont, t.textSecondary));
 }
 
 enum class Page { map, dynamics, log };
@@ -277,7 +277,7 @@ std::vector<Scene> Scenes() {
              return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                         Column(Modifier{}.width(140),
                                Text("Trial 3"),
-                               Text("Zig-zag 10/10", t.caption, t.textSecondary)),
+                               Text("Zig-zag 10/10", t.captionFont, t.textSecondary)),
                         Box(Modifier{}.weight(1).fillMaxHeight(),
                             LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
                                      Modifier{}.fillMaxWidth().fillMaxHeight()),
@@ -293,7 +293,7 @@ std::vector<Scene> Scenes() {
              auto length = watch(110.0);
              auto row = [&t](const char* label, Element field) {
                  return Row(Modifier{}.fillMaxWidth().padding(0, 4),
-                            Text(label, t.body, t.textSecondary, Modifier{}.width(130).padding(0, 5, 0, 0)),
+                            Text(label, t.bodyFont, t.textSecondary, Modifier{}.width(130).padding(0, 5, 0, 0)),
                             std::move(field));
              };
              return Column(Modifier{}.fillMaxWidth(),
@@ -346,7 +346,7 @@ std::vector<Scene> Scenes() {
              auto model = watch(false);
              auto smooth = watch(false);
              return Column(Modifier{}.fillMaxWidth(),
-                           Text("Runs to show", t.label, t.text, Modifier{}.padding(0, 0, 0, 6)),
+                           Text("Runs to show", t.labelFont, t.text, Modifier{}.padding(0, 0, 0, 6)),
                            Checkbox(trial1, "Trial 1, zig-zag 10/10"),
                            Checkbox(trial2, "Trial 2, zig-zag 20/20"),
                            Checkbox(model, "Model"),

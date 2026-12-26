@@ -97,7 +97,7 @@ private:
 // ---------------------------------------------------------------------------
 // Leaf widget builders — plain expressions, no scope.
 // ---------------------------------------------------------------------------
-inline Element Text(std::string_view text, Font font = currentTheme().body,
+inline Element Text(std::string_view text, Font font = currentTheme().bodyFont,
                     Color color = currentTheme().text, Modifier m = {}) {
     return Element(std::make_unique<TextNode>(std::move(m), std::string(text),
                                               std::move(font), color));
@@ -106,7 +106,7 @@ inline Element Text(std::string_view text, Font font = currentTheme().body,
 inline Element Button(std::string_view label, Modifier m = {},
                       Color bg = currentTheme().primary,
                       Color fg = currentTheme().onPrimary,
-                      Font font = currentTheme().label) {
+                      Font font = currentTheme().labelFont) {
     return Element(std::make_unique<ButtonNode>(std::move(m), std::string(label),
                                                 bg, fg, std::move(font)));
 }
@@ -140,7 +140,7 @@ inline Element Button(std::string_view label, std::function<void()> onClick,
                      : look == ButtonStyle::Secondary ? t.text
                                                       : t.primary;
     if (options.enabled && onClick) m.clickable(std::move(onClick));
-    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.label);
+    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.labelFont);
     if (look == ButtonStyle::Secondary) node->line = t.border;
     node->enabled = options.enabled;
     return Element(std::move(node));

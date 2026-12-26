@@ -257,7 +257,7 @@ static Element DarkCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Dark card", currentTheme().label),
+        Text("Dark card", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 8)),
         Button("Go")
     );

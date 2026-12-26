@@ -73,7 +73,7 @@ static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> win
 }
 
 static Element Count(SharedState<Signal> signal) {
-    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().caption,
+    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().captionFont,
                 currentTheme().textSecondary);
 }
 
@@ -107,7 +107,7 @@ static Element Controls(SharedState<bool> paused) {
             }).detach();
         })),
         Spacer(Modifier{}.size(12, 0)),
-        Text(job.get(), currentTheme().body, currentTheme().textSecondary,
+        Text(job.get(), currentTheme().bodyFont, currentTheme().textSecondary,
              Modifier{}.align(Modifier::Align::Center)));
 }
 
@@ -121,9 +121,9 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                       .shortcut(Char{'1'}, [window] { window = 0; })
                       .shortcut(Char{'2'}, [window] { window = 1; })
                       .shortcut(Char{'5'}, [window] { window = 2; }),
-                  Text("Live data", currentTheme().title),
+                  Text("Live data", currentTheme().titleFont),
                   Composable(Count, signal),
-                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
+                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().captionFont,
                        currentTheme().textSecondary),
                   Spacer(Modifier{}.size(0, 12)),
                   Composable(View, lines, window),
