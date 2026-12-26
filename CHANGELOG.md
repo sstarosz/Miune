@@ -27,10 +27,11 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
-- **Work in the background:** `runInBackground(f)` runs a function on a thread of its own while
-  a section is on the screen, and `backgroundJob(f)` runs it on `start()`. The function
-  publishes values, and the section reads the newest with `value()`, without a copy. The thread
-  ends with the section, and its exceptions go to the error handler.
+- **Section threads:** `startSectionThread(f)` starts a thread that belongs to a section, and
+  `prepareSectionThread(f)` makes one that waits for `startThread()`. The function publishes
+  values, and the section reads the newest with `value()`, without a copy. The thread ends with
+  the section at the latest. Its exceptions go to the error handler, and so does an end that
+  holds up the window for more than 100 ms.
 - **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
   and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.
@@ -53,6 +54,13 @@ While the version is 0.x, a minor release may break the API.
 - **Words for a state:** `value()` looks at a `State` without a copy, `update(fn)` changes it
   in place, and `copy()` makes a copy; `set(v)` writes, as before. A `SharedState` has
   `set`, `update` and `copy`, but no `value()`, since another thread may write it.
+- **A `State` acts as its value:** `count += 1`, `-=`, `++` and `--` change it, and
+  `std::format("{}", count)` prints it. `const Track& now = track;` no longer copies the value.
+- **Hidden plot markers:** `{.y = 30, .label = "Limit", .visible = showLimit}` shows a marker
+  only when it should, as `visible` does for a series.
+- **`Title` and values in a `Text`:** `Title("Device")` is a heading in the theme's title font.
+  `Text("{:.1f} °C", celsius)` puts values into a text as `std::format` does, checked by the
+  compiler.
 - **Self-contained examples:** each example is one `main.cpp`, with its UI and its window
   host together; `examples/demo/demo_ui.hpp` is gone. `examples/README.md` shows a
   picture of each, which `--screenshot FILE` draws with no window.

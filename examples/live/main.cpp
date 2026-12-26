@@ -3,7 +3,7 @@
 // A worker thread measures a made-up signal a thousand times a second and
 // publishes it through a SharedState. Writing it is all that the worker does
 // about the UI: the window wakes up, and a LinePlot shows the newest seconds
-// once per frame. The button starts a slow job in the background, and shows how far
+// once per frame. The button starts a slow job on a thread of its own, and shows how far
 // it is.
 
 #include <atomic>
@@ -85,22 +85,22 @@ static Element View(State<int> lines, State<int> window) {
         SegmentedButtons(window, {"1 s", "2 s", "5 s"}));
 }
 
-static void SlowJob(BackgroundTask<std::string>& task) {
+static void SlowJob(WorkerThread<std::string>& worker) {
     for (int percent = 0; percent < 100; ++percent) {
-        task.publish(std::to_string(percent) + "% done");
-        if (!task.waitFor(std::chrono::milliseconds(30))) return;
+        worker.publish(std::to_string(percent) + "% done");
+        if (!worker.waitFor(std::chrono::milliseconds(30))) return;
     }
-    task.publish("Job finished");
+    worker.publish("Job finished");
 }
 
 static Element Controls(SharedState<bool> paused) {
-    const auto job = backgroundJob(SlowJob);
+    const auto job = prepareSectionThread(SlowJob);
     return Row(
         Modifier{}.fillMaxWidth(),
         Button(paused ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused = !paused; })),
         Spacer(Modifier{}.size(12, 0)),
         Button(job.running() ? "Working..." : "Start a slow job",
-               Modifier{}.clickable([job] { job.start(); })),
+               Modifier{}.clickable([job] { job.startThread(); })),
         Spacer(Modifier{}.size(12, 0)),
         Text(job.value().empty() ? "No job yet" : job.value(), currentTheme().body,
              currentTheme().textSecondary, Modifier{}.align(Modifier::Align::Center)));
@@ -116,7 +116,7 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                       .shortcut(Char{'1'}, [window] { window = 0; })
                       .shortcut(Char{'2'}, [window] { window = 1; })
                       .shortcut(Char{'5'}, [window] { window = 2; }),
-                  Text("Live data", currentTheme().title),
+                  Title("Live data"),
                   Composable(Count, signal),
                   Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
                        currentTheme().textSecondary),

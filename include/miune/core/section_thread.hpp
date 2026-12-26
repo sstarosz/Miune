@@ -1,16 +1,19 @@
-// Miune - work in the background: a function on a thread of its own, which belongs to
-// a part of the screen and shows its result there.
+// Miune - a thread that belongs to a section: it runs a function next to the UI thread,
+// shows its result in the section, and ends with the section at the latest.
 //
-//   void Measure(BackgroundTask<Reading>& task) {
+//   void Measure(WorkerThread<Reading>& worker) {
 //       Reading reading;
-//       while (task.waitFor(1ms)) {   // false when the part leaves the screen
+//       while (worker.waitFor(1ms)) {   // false when the section leaves the screen
 //           addSample(reading);
-//           task.publish(reading);
+//           worker.publish(reading);
 //       }
 //   }
 //
-//   const auto reading = runInBackground(Measure);   // starts and stops with the part
-//   const auto exporting = backgroundJob(Export);    // waits for exporting.start()
+//   const auto reading = startSectionThread(Measure);     // starts a thread now
+//   const auto exporting = prepareSectionThread(Export);  // exporting.startThread() starts it
+//
+// None of these calls blocks. The UI thread waits only when the section leaves the
+// screen, until the function has returned.
 //
 // The UI thread takes over each published value between two frames. So value()
 // looks at it without a copy or a lock, also in a button's action.
@@ -51,17 +54,17 @@ struct Handover {
 };
 
 template <typename T, typename... Args>
-class BackgroundWorker;
+class ThreadOwner;
 
 } // namespace detail
 
-// What a function in the background gets: publish() for its results, waitFor() and
-// running() to know when to stop.
+// The thread, seen from the function that runs on it: publish() for its results,
+// waitFor() and running() to know when to return.
 template <typename T>
-class BackgroundTask {
+class WorkerThread {
 public:
-    BackgroundTask(const BackgroundTask&) = delete;
-    BackgroundTask& operator=(const BackgroundTask&) = delete;
+    WorkerThread(const WorkerThread&) = delete;
+    WorkerThread& operator=(const WorkerThread&) = delete;
 
     // Shows value on the screen. Of several in one frame, only the newest is shown.
     void publish(T value) {
@@ -82,10 +85,11 @@ public:
         });
     }
 
-    // False once the work should end.
+    // False once the function should return.
     [[nodiscard]] bool running() const { return !m_stop.stop_requested(); }
 
-    // Waits for this time, but no longer than the work should run. Returns running().
+    // Blocks this thread, not the UI, for this time or until the function should return.
+    // Returns running().
     template <typename Rep, typename Period>
     [[nodiscard]] bool waitFor(std::chrono::duration<Rep, Period> time) {
         std::unique_lock lock(m_mutex);
@@ -95,9 +99,9 @@ public:
 
 private:
     template <typename, typename...>
-    friend class detail::BackgroundWorker;
+    friend class detail::ThreadOwner;
 
-    BackgroundTask(std::stop_token stop, std::shared_ptr<detail::Handover<T>> handover)
+    WorkerThread(std::stop_token stop, std::shared_ptr<detail::Handover<T>> handover)
         : m_stop(std::move(stop)), m_handover(std::move(handover)) {}
 
     std::stop_token m_stop;
@@ -108,18 +112,39 @@ private:
 
 namespace detail {
 
-// The thread and what it runs. The part of the screen keeps it.
+// The thread and what it runs. The section keeps it.
 template <typename T, typename... Args>
-class BackgroundWorker {
+class ThreadOwner {
 public:
-    using Work = std::function<void(BackgroundTask<T>&, Args...)>;
+    using Work = std::function<void(WorkerThread<T>&, Args...)>;
 
-    BackgroundWorker(Composer& composer, Work work)
+    ThreadOwner(Composer& composer, Work work)
         : m_composer(&composer), m_work(std::move(work)) {
         m_handover->ui = composer.postQueue();
     }
 
-    void start(std::decay_t<Args>... args) {
+    ThreadOwner(const ThreadOwner&) = delete;
+    ThreadOwner& operator=(const ThreadOwner&) = delete;
+
+    // Asks the function to return, and waits until it has.
+    ~ThreadOwner() {
+        if (!m_thread.joinable()) {
+            return;
+        }
+        const auto asked = std::chrono::steady_clock::now();
+        m_thread.request_stop();
+        m_thread.join();
+        const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - asked);
+        if (waited > longestWait) {
+            m_composer->reportError(
+                "miune: the window stood still for " + std::to_string(waited.count()) +
+                " ms, until a section thread returned. Check worker.running() more often in its "
+                "function, and wait with worker.waitFor().");
+        }
+    }
+
+    void startThread(std::decay_t<Args>... args) {
         if (m_running.value()) {
             return;
         }
@@ -127,10 +152,10 @@ public:
         m_thread = std::jthread([this, ... args = std::move(args)](std::stop_token stop) mutable {
             std::string error;
             try {
-                BackgroundTask<T> task(std::move(stop), m_handover);
-                m_work(task, std::forward<Args>(args)...);
+                WorkerThread<T> worker(std::move(stop), m_handover);
+                m_work(worker, std::forward<Args>(args)...);
             } catch (...) {
-                error = "background work threw: " + describeException(std::current_exception());
+                error = "a section thread threw: " + describeException(std::current_exception());
             }
             m_handover->ui->post(
                 [running = m_running, composer = m_composer, error = std::move(error)] {
@@ -141,58 +166,61 @@ public:
                 });
         });
     }
-    void stop() { m_thread.request_stop(); }
+    void requestStop() { m_thread.request_stop(); }
 
     const State<T>& shown() const { return m_handover->shown; }
     const State<bool>& running() const { return m_running; }
 
 private:
+    static constexpr std::chrono::milliseconds longestWait{100};
+
     Composer* m_composer;
     Work m_work;
     std::shared_ptr<Handover<T>> m_handover = std::make_shared<Handover<T>>();
     State<bool> m_running;
-    std::jthread m_thread; // the last member: it ends before the others go
+    std::jthread m_thread;
 };
 
 } // namespace detail
 
-// Work in the background, seen from the screen. A copy means the same work, so
-// capture it by value. The work belongs to the part of the screen that made it, and
-// ends with it; a handle that lives longer keeps only the last value.
+// The thread, seen from the section. A copy means the same thread, so capture it by
+// value. The thread ends with the section that made it; a SectionThread that lives
+// longer keeps only the last value.
 //
 // Only for the UI thread, like a State.
 template <typename T, typename... Args>
-class Background {
+class SectionThread {
 public:
-    explicit Background(const std::shared_ptr<detail::BackgroundWorker<T, Args...>>& worker)
+    explicit SectionThread(const std::shared_ptr<detail::ThreadOwner<T, Args...>>& worker)
         : m_worker(worker), m_shown(worker->shown()), m_running(worker->running()) {}
 
     // The newest published value, T{} before the first one. Good until the next frame.
     [[nodiscard]] const T& value() const { return m_shown.value(); }
     [[nodiscard]] bool running() const { return m_running.value(); }
 
-    // Runs the work with these arguments, copied for the thread. Does nothing while
-    // it is running.
-    void start(std::decay_t<Args>... args) const {
+    // Starts a thread that runs the function with these arguments, copied for it, and
+    // returns at once. Does nothing while it is running.
+    void startThread(std::decay_t<Args>... args) const {
         const Composer* composer = detail::tlsCurrentComposer;
         if (composer && composer->activeGroupId() >= 0) {
-            throw std::logic_error("miune: start() while a section is built would run the work "
-                                   "again and again. Call it in an action, or use "
-                                   "runInBackground().");
+            throw std::logic_error("miune: startThread() while a section is built would start a "
+                                   "thread again and again. Call it in an action, or use "
+                                   "startSectionThread().");
         }
         if (const auto worker = m_worker.lock()) {
-            worker->start(std::move(args)...);
+            worker->startThread(std::move(args)...);
         }
     }
-    // Asks the work to end. running() stays true until it has.
-    void stop() const {
+    // Asks the function to return, and does not wait for it. running() stays true until
+    // it has.
+    void requestStop() const {
         if (const auto worker = m_worker.lock()) {
-            worker->stop();
+            worker->requestStop();
         }
     }
 
 private:
-    std::weak_ptr<detail::BackgroundWorker<T, Args...>> m_worker;
+    std::weak_ptr<detail::ThreadOwner<T, Args...>> m_worker;
     State<T> m_shown;
     State<bool> m_running;
 };
@@ -200,11 +228,11 @@ private:
 namespace detail {
 
 template <typename Work>
-struct BackgroundTypes {
+struct SectionThreadTypes {
     static constexpr bool valid = false;
 };
 template <typename T, typename... Args>
-struct BackgroundTypes<std::function<void(BackgroundTask<T>&, Args...)>> {
+struct SectionThreadTypes<std::function<void(WorkerThread<T>&, Args...)>> {
     static constexpr bool valid = true;
     static constexpr bool noArguments = sizeof...(Args) == 0;
     static constexpr bool ownsArguments = (!borrowsData<std::decay_t<Args>> && ...);
@@ -212,28 +240,28 @@ struct BackgroundTypes<std::function<void(BackgroundTask<T>&, Args...)>> {
         ((std::is_lvalue_reference_v<Args> && !std::is_const_v<std::remove_reference_t<Args>>) ||
          ...);
     static constexpr bool ownsResult = !borrowsData<T>;
-    using Worker = BackgroundWorker<T, Args...>;
-    using Handle = Background<T, Args...>;
+    using Worker = ThreadOwner<T, Args...>;
+    using Handle = SectionThread<T, Args...>;
 };
 
 template <typename F>
 concept KnownFunction = requires(F work) { std::function{std::move(work)}; };
 
 template <typename F>
-consteval auto backgroundTypes() {
+consteval auto sectionThreadTypes() {
     if constexpr (KnownFunction<F>) {
-        return BackgroundTypes<decltype(std::function{std::declval<F>()})>{};
+        return SectionThreadTypes<decltype(std::function{std::declval<F>()})>{};
     } else {
-        return BackgroundTypes<void>{};
+        return SectionThreadTypes<void>{};
     }
 }
 
 template <typename F>
-constexpr void checkBackgroundWork() {
-    using Types = decltype(backgroundTypes<F>());
+constexpr void checkThreadWork() {
+    using Types = decltype(sectionThreadTypes<F>());
     static_assert(Types::valid,
-                  "miune: work in the background is a function that returns nothing and takes "
-                  "BackgroundTask<Result>& first: void Measure(BackgroundTask<Reading>& task).");
+                  "miune: a section thread runs a function that returns nothing and takes "
+                  "WorkerThread<Result>& first: void Measure(WorkerThread<Reading>& worker).");
     if constexpr (Types::valid) {
         static_assert(Types::ownsArguments && Types::ownsResult,
                       "miune: this type only points at data that something else owns, which may be "
@@ -241,20 +269,20 @@ constexpr void checkBackgroundWork() {
                       "std::string.");
         static_assert(!Types::sharesArguments,
                       "miune: the thread gets its own copy of each argument. Take it by value or "
-                      "as const&, and show results with task.publish().");
+                      "as const&, and show results with worker.publish().");
     }
 }
 
 // The worker of this place in the section, made on the first run.
 template <typename F>
 auto& keepWorker(F&& work, bool start) {
-    using Worker = typename decltype(backgroundTypes<std::decay_t<F>>())::Worker;
+    using Worker = typename decltype(sectionThreadTypes<std::decay_t<F>>())::Worker;
     Composer& composer = *tlsCurrentComposer;
     return composer.keep<std::shared_ptr<Worker>>([&] {
         auto worker = std::make_shared<Worker>(composer, std::forward<F>(work));
-        if constexpr (requires { worker->start(); }) {
+        if constexpr (requires { worker->startThread(); }) {
             if (start) {
-                worker->start();
+                worker->startThread();
             }
         }
         return worker;
@@ -263,26 +291,27 @@ auto& keepWorker(F&& work, bool start) {
 
 } // namespace detail
 
-// Runs work on a thread of its own for as long as the part is on the screen. When it
-// leaves, the work is asked to end, and the UI thread waits until it has.
+// Starts a thread when the section appears, and runs work on it. When the section leaves
+// the screen, work is asked to return, and the UI thread waits until it has. A covered or
+// minimized window does not end it.
 template <typename F>
-[[nodiscard]] auto runInBackground(F&& work) {
-    using Types = decltype(detail::backgroundTypes<std::decay_t<F>>());
-    detail::checkBackgroundWork<std::decay_t<F>>();
+[[nodiscard]] auto startSectionThread(F&& work) {
+    using Types = decltype(detail::sectionThreadTypes<std::decay_t<F>>());
+    detail::checkThreadWork<std::decay_t<F>>();
     if constexpr (Types::valid) {
         static_assert(Types::noArguments,
-                      "miune: runInBackground starts the work itself and has no arguments for it. "
-                      "Use backgroundJob() and start(arguments).");
+                      "miune: startSectionThread starts the thread itself and has no arguments "
+                      "for it. Use prepareSectionThread() and startThread(arguments).");
         return typename Types::Handle(detail::keepWorker(std::forward<F>(work), true));
     }
 }
 
-// Work that waits for start(), such as in a button's action. It can run again after it
-// has ended, and ends with the part of the screen.
+// Makes a section thread without starting it. startThread() does that, such as in a
+// button's action, and again after it has ended. It ends with the section.
 template <typename F>
-[[nodiscard]] auto backgroundJob(F&& work) {
-    using Types = decltype(detail::backgroundTypes<std::decay_t<F>>());
-    detail::checkBackgroundWork<std::decay_t<F>>();
+[[nodiscard]] auto prepareSectionThread(F&& work) {
+    using Types = decltype(detail::sectionThreadTypes<std::decay_t<F>>());
+    detail::checkThreadWork<std::decay_t<F>>();
     if constexpr (Types::valid) {
         return typename Types::Handle(detail::keepWorker(std::forward<F>(work), false));
     }

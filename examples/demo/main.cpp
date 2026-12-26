@@ -44,7 +44,7 @@ static Element CounterCard() {
             Modifier{}.fillMaxWidth(),
             Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; })),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count += 1; })),
             Spacer(Modifier{}.size(8, 0)),
             Button("Reset", Modifier{}.weight(1).clickable([count] { count = 0; }),
                    currentTheme().danger)
@@ -268,7 +268,7 @@ static Element MainScreen(State<bool> dark) {
         Row(
             Modifier{}.fillMaxWidth(),
             Column(
-                Text("Miune", currentTheme().title),
+                Title("Miune"),
                 Spacer(Modifier{}.size(0, 4)),
                 Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
                      currentTheme().body, currentTheme().textSecondary)

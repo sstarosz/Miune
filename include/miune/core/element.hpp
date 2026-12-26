@@ -42,6 +42,7 @@
 #pragma once
 
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -101,6 +102,27 @@ inline Element Text(std::string_view text, Font font = currentTheme().body,
                     Color color = currentTheme().text, Modifier m = {}) {
     return Element(std::make_unique<TextNode>(std::move(m), std::string(text),
                                               std::move(font), color));
+}
+
+// A text with values in it, as in std::format; a wrong format does not compile:
+//
+//   Text("{:.1f} °C at {} V", now.celsius, now.volts)
+//
+// With no values the text is shown as it is, braces too.
+template <typename First, typename... Rest>
+    requires std::formattable<std::remove_cvref_t<First>, char>
+inline Element Text(std::format_string<First, Rest...> text, First&& first, Rest&&... rest) {
+    return Text(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
+}
+
+// A heading, in the title font of the theme:   Title("Device")
+inline Element Title(std::string_view text, Modifier m = {}) {
+    return Text(text, currentTheme().title, currentTheme().text, std::move(m));
+}
+template <typename First, typename... Rest>
+    requires std::formattable<std::remove_cvref_t<First>, char>
+inline Element Title(std::format_string<First, Rest...> text, First&& first, Rest&&... rest) {
+    return Title(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
 }
 
 inline Element Button(std::string_view label, Modifier m = {},

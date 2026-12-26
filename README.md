@@ -28,8 +28,8 @@ so an idle window costs **zero** GPU work.
   }
   ```
 - **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
-  `State<T>` handle: reads are implicit (`g_passes`), writes are assignment
-  (`count = count + 1`), and classic `->get()` / `->set()` still work. Reads
+  `State<T>` handle that acts as its value: `count` reads it, `count = count + 1`
+  or `count += 1` writes it. Reads
   inside a composable register dependencies; writes invalidate exactly those
   groups.
 - **Targeted recomposition** — a state write re-runs only the groups that
@@ -125,9 +125,9 @@ so an idle window costs **zero** GPU work.
   keyboard editing (typing, backspace/delete, arrows, home/end, UTF-8 aware,
   selection, auto-scrolling caret, click-to-place), and word-wrapping text
   areas that scroll vertically.
-- **Work in the background** — `runInBackground(f)` runs a function on a thread of its
-  own while a section is on the screen, `backgroundJob(f)` on `start()`; the section
-  shows what it publishes.
+- **Section threads** — `startSectionThread(f)` starts a thread that ends with its section,
+  `prepareSectionThread(f)` one that waits for `startThread()`; the section shows what
+  the thread publishes.
 - **Threads** — `SharedState<T>` can be written on any thread and wakes the
   window; `App::post(fn)` runs a function on the UI thread.
 - **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
@@ -206,7 +206,7 @@ using namespace miune;
 static Element ClickCounter() {   // a section = its own recomposition boundary
     auto count = watch(0);
     return Column(
-        Text("Clicked " + std::to_string(count) + " times"),
+        Text("Clicked {} times", count),
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
@@ -284,23 +284,45 @@ Rules of the road:
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 
-## Reading and changing a state
-
-A `State` has a word for each thing done with it:
+## Text and headings
 
 ```cpp
-Text(std::to_string(count.value()));             // looks at the value, no copy
-count.set(count.value() + 1);                    // writes a new value
+Column(Title("Device"),                                         // the theme's title font
+       Text("Connected"),                                       // the theme's body font
+       Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
+       Text("Too hot", currentTheme().body, Colors::danger));   // another font or color
+```
+
+The compiler checks the format: a wrong or a missing value does not compile. A text with no
+values after it is shown as it is, so `Text(name)` is safe for a name with braces in it.
+
+## Reading and changing a state
+
+A `State` acts as the value in it:
+
+```cpp
+Text("Clicked {} times", count);                 // reads it
+count = count + 1;                               // writes it, and redraws who read it
+count += 1;                                      // the same; -=, ++ and -- work too
+const Track& now = track;                        // looks at a large value, no copy
+```
+
+Each of these has a word too, for a member of the value or where a word is clearer:
+
+```cpp
+Text(track.value().name);                        // looks at the value, no copy
+choice.set(Choice{.speed = 4});                  // writes a new value
 choice.update([](Choice& c) { c.speed = 5; });   // changes a part, in place
 const Choice mine = choice.copy();               // a copy to keep
 ```
 
-- **`value()`** returns a `const T&`, good until the next write. Take it as
-  `const Choice& now = choice.value();`: without the `&` it is a copy.
-- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`: another thread may
-  write it at any moment, so `view.value()` does not compile. A copy of a small value costs
-  little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
-- The older forms (`count = 5`, `*count`, `count.get()`, the implicit read) still work.
+- **A reference** from `value()` or `const Track& now = track;` is good until the next write.
+- **`auto now = count;`** is a second handle to the same state, not its value. Write
+  `const int now = count;` for the value.
+- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`, `+=` or `++`: another
+  thread may write it at any moment, so `view.value()` does not compile. A copy of a small value
+  costs little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
+- The older forms (`*count`, `count.get()`, `count->set(5)`) still work.
 
 ## What a section keeps
 
@@ -871,6 +893,8 @@ angle.update([&](PlotSeries& s) {
   A point can have a shape, to tell kinds of points apart:
   `.shape = MarkerShape::Cross` (or `Square`, `Diamond`, `Triangle`; `Circle`
   by default).
+  A marker that is not always there has `.visible`, as a series does:
+  `{.y = 30, .label = "Limit", .visible = showLimit}`.
   With many vertical markers, `markerLabels = PlotMarkerLabels::Above` puts
   their labels in a strip above the plot, clear of the lines.
 - **Comparing runs:** `group` on a series puts the group's name once in the
@@ -988,61 +1012,79 @@ made, inverted.
 Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
 ```
 
-## Work in the background
+## Threads that belong to a section
 
-A function can run on a thread of its own and show its result on the screen. The
-app needs no thread, no lock and no `SharedState` for it:
+`startSectionThread(f)` starts a thread that runs `f` and shows its result in the section. The
+app needs no lock, no join and no `SharedState` for it:
 
 ```cpp
-void Measure(BackgroundTask<Reading>& task) {
+void Measure(WorkerThread<Reading>& worker) {
     Reading reading;
-    while (task.waitFor(1ms)) {   // false when the screen goes
+    while (worker.waitFor(1ms)) {   // false when the section leaves the screen
         addSample(reading);
-        task.publish(reading);
+        worker.publish(reading);
     }
 }
 
 static Element Live() {
-    const auto reading = runInBackground(Measure);
-    return Column(Text(std::format("{:.1f} °C", reading.value().celsius)),
+    const auto reading = startSectionThread(Measure);
+    return Column(Text("{:.1f} °C", reading.value().celsius),
                   Button("Save", [reading] { save(reading.value()); }));
 }
 ```
 
-`runInBackground(f)` starts when the section appears. `backgroundJob(f)` waits for
-`start()`, which also passes on what the function takes after the task:
+It starts one thread when the section appears, not on each redraw. `prepareSectionThread(f)`
+starts none until `startThread()`, which also passes on what `f` takes after the worker:
 
 ```cpp
-void Export(BackgroundTask<int>& task, std::string file) {
-    for (int part = 1; part <= 100 && task.running(); ++part) {
+void Export(WorkerThread<int>& worker, std::string file) {
+    for (int part = 1; part <= 100 && worker.running(); ++part) {
         writePart(file, part);
-        task.publish(part);
+        worker.publish(part);
     }
 }
 
 static Element ExportButton() {
-    const auto exporting = backgroundJob(Export);
-    return Column(Text(std::format("{} % done", exporting.value())),
-                  Button("Export", [exporting] { exporting.start("route.csv"); },
+    const auto exporting = prepareSectionThread(Export);
+    return Column(Text("{} % done", exporting.value()),
+                  Button("Export", [exporting] { exporting.startThread("route.csv"); },
                          {.enabled = !exporting.running()}));
 }
 ```
+
+**When the thread ends**
+
+- When its function returns.
+- When its section leaves the screen, such as in an `If` or a `LazyColumn` row that is scrolled
+  away, or when the window closes. The function is asked to return, and the UI thread waits for it.
+- Not when the window is covered or minimized, and not when the section is scrolled out of view
+  in a `ScrollColumn`.
+
+**What blocks**
+
+- Nothing in the section does: `startSectionThread()`, `startThread()`, `requestStop()` and
+  `value()` return at once.
+- `worker.waitFor()` blocks only the thread that calls it, and returns early when it should end.
+- The window stands still while it waits for a function to return at the end. A function that
+  calls neither `waitFor()` nor `running()` makes that long, and a wait of more than 100 ms goes to
+  the error handler.
+
+**Good to know**
 
 - **`value()`** is the newest published value, without a copy, in a section and in a
   button's action. The UI thread takes over each new one between two frames. Before
   the first one it is `T{}`.
 - **`publish(value)`** copies the value, or moves it with `std::move`. Of several in one
   frame only the newest is shown, so publish a large value less often.
-- **The end:** when the section leaves the screen or the window closes, the work is
-  asked to end and the UI thread waits for it. `waitFor()` then returns at once. Work that
-  calls neither `waitFor()` nor `running()` holds up the window until it is done.
-- **What it may use:** the work ends before anything that the section stored above it is
-  destroyed, so a lambda may capture that by reference. It is another thread, so
-  what both use needs a lock or a `SharedState`.
+- **What it may use:** the thread ends before anything that the section stored above it is
+  destroyed, so a lambda may capture that by reference. What both threads use needs a
+  lock or a `SharedState`.
 - **Arguments** are copied for the thread. `std::string_view`, `const char*` and `T&` do not
   compile.
-- **An exception** in the work goes to the error handler, and the work has ended.
-- `start()` while the work runs does nothing. `stop()` asks it to end.
+- **An exception** in the function goes to the error handler, and the thread has ended.
+- `startThread()` while the thread runs does nothing. `requestStop()` asks it to end.
+- Each one is a real thread of the system. For many small jobs, use one
+  thread that does them in turn.
 
 ## Data from other threads
 
@@ -1073,7 +1115,7 @@ int main() {
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
   write in between, which `total = total + 1` would.
 - **Inside a composable**, `watchAcrossThreads(v)` makes one. For work that belongs to
-  the screen, [work in the background](#work-in-the-background) needs no thread of your own.
+  the screen, [a section thread](#threads-that-belong-to-a-section) needs no lock and no join.
 - **Large values** are copied when read and written; share them with a
   `SharedState<std::shared_ptr<const T>>`.
 
@@ -1198,7 +1240,7 @@ enclosing frame has returned.
 | `mutableStateOf`           | `mutableStateOf`, `watch`                       |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
-| `produceState`             | `runInBackground(f)` (on a thread of its own)   |
+| `produceState`             | `startSectionThread(f)` (on a thread of its own) |
 | slot table / groups        | `Group` per composable call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
