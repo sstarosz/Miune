@@ -224,29 +224,41 @@ struct Modifier {
     int padBottom() const { return padding_ ? padding_->bottom : 0; }
 };
 
-// Measures a node's *content* (inner) against the constraints shrunk by the
-// modifier's padding, then applies size/fill constraints and clamps.
+// The width (height) an element has for its content: the size the modifier gives
+// it, or else what the parent offers, less the padding. Never more than the
+// parent offers. Constraints::kUnbounded when there is no limit.
+inline int contentRoomW(const Modifier& m, const Constraints& c) {
+    int w = c.maxW;
+    if (m.size_ && m.size_->w >= 0) w = m.size_->w;
+    if (m.fillMaxWidth_ && c.hasBoundedWidth()) {
+        w = static_cast<int>(static_cast<float>(c.maxW) * m.fillFraction_);
+    }
+    if (w >= Constraints::kUnbounded) {
+        return Constraints::kUnbounded;
+    }
+    return std::max(0, c.clampW(w) - m.padLeft() - m.padRight());
+}
+inline int contentRoomH(const Modifier& m, const Constraints& c) {
+    int h = c.maxH;
+    if (m.size_ && m.size_->h >= 0) h = m.size_->h;
+    if (m.fillMaxHeight_ && c.hasBoundedHeight()) h = c.maxH;
+    if (h >= Constraints::kUnbounded) {
+        return Constraints::kUnbounded;
+    }
+    return std::max(0, c.clampH(h) - m.padTop() - m.padBottom());
+}
+
+// Measures a node's *content* (inner) against the room it has inside the
+// modifier's size and padding, then applies size/fill constraints and clamps.
 // The inner callable takes the content Constraints and returns its Size.
 template <typename F>
 inline Size measureWithModifier(const Modifier& m, const Constraints& c, F&& inner) {
     const int pl = m.padLeft(), pt = m.padTop(), pr = m.padRight(), pb = m.padBottom();
-    auto shrink = [](int v, int pad) {
-        return v == Constraints::kUnbounded ? v : std::max(0, v - pad);
-    };
-    Constraints ic = c;
-    ic.minW = std::max(0, c.minW - pl - pr);
-    ic.maxW = shrink(c.maxW, pl + pr);
-    ic.minH = std::max(0, c.minH - pt - pb);
-    ic.maxH = shrink(c.maxH, pt + pb);
-    // A fixed size is the room inside, so that a child can fill it.
-    if (m.size_ && m.size_->w >= 0) {
-        ic.maxW = std::max(0, m.size_->w - pl - pr);
-        ic.minW = std::min(ic.minW, ic.maxW);
-    }
-    if (m.size_ && m.size_->h >= 0) {
-        ic.maxH = std::max(0, m.size_->h - pt - pb);
-        ic.minH = std::min(ic.minH, ic.maxH);
-    }
+    Constraints ic;
+    ic.maxW = contentRoomW(m, c);
+    ic.minW = std::clamp(c.minW - pl - pr, 0, ic.maxW);
+    ic.maxH = contentRoomH(m, c);
+    ic.minH = std::clamp(c.minH - pt - pb, 0, ic.maxH);
 
     Size s = inner(ic);
     int w = s.w + pl + pr;

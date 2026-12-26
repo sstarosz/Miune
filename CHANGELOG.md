@@ -11,6 +11,9 @@ While the version is 0.x, a minor release may break the API.
 
 - **Demo:** the cards have a gap between them; they touched each other.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
+- **Children stay inside their parent:** a child that fills a parent with
+  `fillMaxWidth(0.5f)`, or with a size larger than the room it is in, ended up larger than
+  that parent. The items of a `LazyColumn` with a width of its own did too.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
