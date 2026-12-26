@@ -44,7 +44,7 @@ static Element CounterCard() {
             Modifier{}.fillMaxWidth(),
             Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; })),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count += 1; })),
             Spacer(Modifier{}.size(8, 0)),
             Button("Reset", Modifier{}.weight(1).clickable([count] { count = 0; }),
                    currentTheme().danger)

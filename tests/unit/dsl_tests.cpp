@@ -1035,6 +1035,7 @@ template <typename V>
 concept TextTakes = requires(const V& value) { Text("{}", value); };
 static_assert(TextTakes<int>);
 static_assert(TextTakes<std::string>);
+static_assert(TextTakes<State<int>>);
 static_assert(TextTakes<Font>); // the font of the text, not a value in it
 static_assert(!TextTakes<NotPrintable>);
 
@@ -1043,6 +1044,7 @@ static void test_title_and_format() {
         const std::string name = "{Miune}";
         return Column(Title("Device"), Title("Device {}", 3), Text("{:.1f} °C at {} V", 21.46, 12),
                       Text(name), Text("{} {}", name, true),
+                      Text("{} times", watch(4)),
                       Text("{}", Font{"Segoe UI", 30}));
     }));
     const auto* title = scene.canvas.findText("Device");
@@ -1053,6 +1055,7 @@ static void test_title_and_format() {
     CHECK(text != nullptr && text->font == Theme{}.body);
     CHECK(scene.canvas.findText("{Miune}") != nullptr);
     CHECK(scene.canvas.findText("{Miune} true") != nullptr);
+    CHECK(scene.canvas.findText("4 times") != nullptr);
     const auto* plain = scene.canvas.findText("{}");
     CHECK(plain != nullptr && plain->font == (Font{"Segoe UI", 30}));
     std::printf("ok: Title, and a Text with values in it\n");
