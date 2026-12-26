@@ -120,7 +120,7 @@ public:
     }
 
     void start(std::decay_t<Args>... args) {
-        if (m_running->get()) {
+        if (m_running.value()) {
             return;
         }
         m_running.set(true);
@@ -168,8 +168,8 @@ public:
         : m_worker(worker), m_shown(worker->shown()), m_running(worker->running()) {}
 
     // The newest published value, T{} before the first one. Good until the next frame.
-    [[nodiscard]] const T& value() const { return m_shown->get(); }
-    [[nodiscard]] bool running() const { return m_running->get(); }
+    [[nodiscard]] const T& value() const { return m_shown.value(); }
+    [[nodiscard]] bool running() const { return m_running.value(); }
 
     // Runs the work with these arguments, copied for the thread. Does nothing while
     // it is running.

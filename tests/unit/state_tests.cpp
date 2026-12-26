@@ -1,0 +1,157 @@
+// Miune - tests for reading and changing a state with words: value(), set(),
+// update() and copy().
+
+#include <cstdio>
+#include <string>
+#include <thread>
+#include <type_traits>
+#include <vector>
+
+#include "miune/core/element.hpp"
+#include "miune/core/shared_state.hpp"
+#include "miune/core/state.hpp"
+#include "miune/core/store.hpp"
+#include "miune/testing/recording_canvas.hpp"
+
+using namespace miune;
+
+namespace {
+
+struct TestRunner {
+    int passed = 0, failed = 0;
+    void check(bool ok, const char* expression, const char* file, int line) {
+        if (ok) {
+            ++passed;
+        } else {
+            ++failed;
+            std::printf("FAILED: %s (%s:%d)\n", expression, file, line);
+        }
+    }
+};
+
+TestRunner g_runner;
+
+#define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
+
+// Counts its copies.
+struct Track {
+    Track() = default;
+    Track(const Track& other) : points(other.points) { ++copies; }
+    Track& operator=(const Track& other) {
+        points = other.points;
+        ++copies;
+        return *this;
+    }
+    Track(Track&&) = default;
+    Track& operator=(Track&&) = default;
+
+    std::vector<int> points;
+    static inline int copies = 0;
+};
+
+static_assert(std::is_same_v<decltype(State<Track>().value()), const Track&>);
+static_assert(std::is_same_v<decltype(State<Track>().copy()), Track>);
+static_assert(std::is_same_v<decltype(SharedState<Track>().copy()), Track>);
+
+// Another thread may write a SharedState at any moment, so it hands out no
+// reference to its value.
+template <typename S>
+concept HasValue = requires(const S& state) { state.value(); };
+static_assert(HasValue<State<Track>>);
+static_assert(!HasValue<SharedState<Track>>);
+
+void test_value_does_not_copy() {
+    const auto track = mutableStateOf(Track{});
+    Track::copies = 0;
+    const Track& first = track.value();
+    const Track& second = track.value();
+    CHECK(&first == &second);
+    CHECK(Track::copies == 0);
+
+    const Track mine = track.copy();
+    CHECK(Track::copies == 1);
+    CHECK(&mine != &first);
+}
+
+void test_update_changes_in_place_and_redraws() {
+    int runs = 0;
+    Track::copies = 0;
+    test::Scene scene(elementRoot([&runs] {
+        ++runs;
+        const auto track = watch(Track{});
+        return Button(std::to_string(track.value().points.size()) + " points",
+                      Modifier{}.clickable([track] {
+                          track.update([](Track& changed) { changed.points.push_back(7); });
+                      }));
+    }));
+    Track::copies = 0;
+    scene.clickText("0 points");
+    scene.frame();
+    CHECK(scene.canvas.findText("1 points") != nullptr);
+    CHECK(runs == 2);
+    CHECK(Track::copies == 0);
+}
+
+void test_set() {
+    const auto count = mutableStateOf(1);
+    count.set(count.value() + 1);
+    CHECK(count.value() == 2);
+}
+
+// While a section is built, a state that other threads write stays the same.
+void test_shared_copy_in_a_section() {
+    const SharedState<int> count(5);
+    int first = 0, second = 0;
+    test::Scene scene(elementRoot([&] {
+        first = count.copy();
+        std::thread([count] { count.set(6); }).join();
+        second = count.copy();
+        return Text(std::to_string(second));
+    }));
+    CHECK(first == 5);
+    CHECK(second == 5);
+    CHECK(count.copy() == 6);
+}
+
+// A write on another thread redraws the section that read a copy.
+void test_shared_copy_redraws() {
+    const SharedState<Track> track;
+    test::Scene scene(elementRoot(
+        [track] { return Text(std::to_string(track.copy().points.size()) + " points"); }));
+    CHECK(scene.canvas.findText("0 points") != nullptr);
+    std::thread([track] { track.update([](Track& changed) { changed.points.push_back(4); }); })
+        .join();
+    scene.frame();
+    CHECK(scene.canvas.findText("1 points") != nullptr);
+    CHECK(scene.errors.empty());
+}
+
+// An action and another thread get the newest value.
+void test_shared_copy_elsewhere() {
+    const SharedState<int> count(5);
+    int inAction = 0;
+    test::Scene scene(elementRoot([&] {
+        return Button("read", Modifier{}.clickable([&] { inAction = count.copy(); }));
+    }));
+    count.set(6);
+    scene.clickText("read");
+    CHECK(inAction == 6);
+
+    int onThread = 0;
+    std::thread([count, &onThread] { onThread = count.copy(); }).join();
+    CHECK(onThread == 6);
+    CHECK(scene.errors.empty());
+}
+
+} // namespace
+
+int main() {
+    test_value_does_not_copy();
+    test_update_changes_in_place_and_redraws();
+    test_set();
+    test_shared_copy_in_a_section();
+    test_shared_copy_redraws();
+    test_shared_copy_elsewhere();
+    std::printf("State tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
+    return g_runner.failed == 0 ? 0 : 1;
+}
