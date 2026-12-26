@@ -5,6 +5,7 @@
 // codepoint and encode/decode single characters.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -32,18 +33,22 @@ inline size_t utf8PrevBoundary(const std::string& s, size_t pos) {
     return pos == 0 ? 0 : pos - 1;
 }
 
-// Byte index of the codepoint boundary AT/after pos (s.size() if none).
+// Byte index of the codepoint boundary AFTER pos (s.size() if none). pos itself
+// may be inside a sequence. Always past pos, also in text that is not UTF-8.
 inline size_t utf8NextBoundary(const std::string& s, size_t pos) {
     if (pos >= s.size()) return s.size();
     if (utf8IsContinuation(static_cast<uint8_t>(s[pos]))) {
-        // pos is inside a sequence — move to its start, then past it.
-        while (pos > 0 && pos < s.size() &&
-               utf8IsContinuation(static_cast<uint8_t>(s[pos]))) {
-            --pos;
-        }
-        return pos + utf8SeqLen(s, pos);
+        while (pos < s.size() && utf8IsContinuation(static_cast<uint8_t>(s[pos]))) ++pos;
+        return pos;
     }
-    return pos + utf8SeqLen(s, pos);
+    return std::min(pos + utf8SeqLen(s, pos), s.size());
+}
+
+// The last codepoint boundary that is not past pos.
+inline size_t utf8Floor(const std::string& s, size_t pos) {
+    if (pos >= s.size()) return s.size();
+    while (pos > 0 && utf8IsContinuation(static_cast<uint8_t>(s[pos]))) --pos;
+    return pos;
 }
 
 // Append a Unicode codepoint as UTF-8.

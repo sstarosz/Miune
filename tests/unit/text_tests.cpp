@@ -20,6 +20,7 @@
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/widgets.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -843,6 +844,68 @@ static void test_textarea_backspace_joins_lines() {
     std::printf("ok: TextArea Backspace joins lines\n");
 }
 
+// The byte index where a wrapped line ends is also where the next one starts:
+// the caret is on the line it was moved to, and never stays there for good.
+static void test_textarea_moves_over_wrapped_lines() {
+    // 5 characters to a line: "aaa ", "bbb ", "ccc".
+    State<std::string> value = mutableStateOf(std::string("aaa bbb ccc"));
+    test::Scene scene(elementRoot([value]() -> Element {
+        return TextArea(value, Modifier{}.width(5 * 7 + 2 * TextAreaNode::kPadH));
+    }));
+    const auto area = [&] {
+        return static_cast<const TextAreaNode*>(scene.nodes(NodeKind::TextArea).front());
+    };
+    const auto isAt = [&](int line, int caret) {
+        scene.frame();
+        return area()->caretLine() == line && area()->caret == caret;
+    };
+    const auto press = [&](Key key, Mods mods = Mods::None) {
+        scene.composer.handleKeyDown(key, mods);
+    };
+    const int left = area()->bounds.x + TextAreaNode::kPadH;
+    const int top = area()->bounds.y + TextAreaNode::kPadV + 7;
+    CHECK(area()->lines.size() == 3);
+
+    scene.click(left, top);
+    CHECK(isAt(0, 0));
+    press(Key::Down);
+    CHECK(isAt(1, 4));
+    press(Key::Down);
+    CHECK(isAt(2, 8));
+    press(Key::Up);
+    CHECK(isAt(1, 4));
+    press(Key::End);
+    CHECK(isAt(1, 8));
+    press(Key::End); // again: stays
+    CHECK(isAt(1, 8));
+    press(Key::Home);
+    CHECK(isAt(1, 4));
+    press(Key::Up);
+    press(Key::End);
+    CHECK(isAt(0, 4));
+    press(Key::Down); // along the line ends
+    CHECK(isAt(1, 8));
+    press(Key::Right);
+    press(Key::Left);
+    CHECK(isAt(2, 8));
+
+    scene.click(left, top + 14); // the start of the second line
+    CHECK(isAt(1, 4));
+    scene.click(left + 5 * 7, top); // past the end of the first
+    CHECK(isAt(0, 4));
+    scene.composer.handleText("x"); // "aaa ", "xbbb ", "ccc"
+    CHECK(value.get() == "aaa xbbb ccc" && isAt(1, 5));
+
+    press(Key::Home);
+    press(Key::Down, Mods::Shift); // selects the whole line
+    CHECK(isAt(2, 9) && area()->selStart() == 4 && area()->selEnd() == 9);
+
+    value = std::string("a"); // a click before the next layout
+    scene.click(left + 5 * 7, top + 28);
+    CHECK(area()->caret == 1);
+    std::printf("ok: TextArea moves the caret over wrapped lines\n");
+}
+
 // A height-constrained TextArea scrolls to keep the caret visible.
 static void test_textarea_scroll() {
     HeadlessCanvas cv;
@@ -885,6 +948,86 @@ static void test_textarea_scroll() {
     std::printf("ok: TextArea scrolls to keep the caret visible\n");
 }
 
+// The app replaces the text while part of it is selected: the caret and the
+// selection shrink to the new text, on whole characters.
+template <typename FieldNode>
+static void replaceSelected(NodeKind kind, auto&& field) {
+    const auto selectedThenReplaced = [&](const std::string& replacement, auto&& then) {
+        State<std::string> value = mutableStateOf(std::string());
+        test::Scene scene(elementRoot([&field, value]() -> Element { return field(value); }));
+        const auto node = [&] {
+            return static_cast<const FieldNode*>(scene.nodes(kind).front());
+        };
+        scene.composer.handleKeyDown(Key::Tab);
+        scene.composer.handleText("hello");
+        scene.composer.handleKeyDown(Key::Home);
+        for (int i = 0; i < 4; ++i) {
+            scene.composer.handleKeyDown(Key::Right);
+        }
+        scene.composer.handleKeyDown(Key::Home, Mods::Shift);
+        scene.composer.handleKeyDown(Key::Right, Mods::Shift);
+        scene.frame();
+        CHECK(node()->selStart() == 1 && node()->selEnd() == 4);
+        value = replacement;
+        then(scene, node, value);
+    };
+    // The next thing that happens is a letter, a key, a frame or a drag.
+    selectedThenReplaced("", [](auto& scene, auto&&, const State<std::string>& value) {
+        scene.composer.handleText("x");
+        CHECK(value.get() == "x");
+    });
+    selectedThenReplaced("", [](auto& scene, auto&&, const State<std::string>& value) {
+        scene.composer.handleKeyDown(Key::Backspace);
+        CHECK(value.get().empty());
+    });
+    selectedThenReplaced("abc", [](auto& scene, auto&& node, const State<std::string>& value) {
+        scene.frame();
+        CHECK(node()->selStart() == 1 && node()->selEnd() == 3);
+        scene.composer.handleText("x");
+        CHECK(value.get() == "ax");
+    });
+    // Two bytes: a selection from 1 would begin in the middle of the letter.
+    selectedThenReplaced("\xC4\x85", [](auto& scene, auto&& node, const State<std::string>& value) {
+        scene.frame();
+        CHECK(node()->selStart() == 0 && node()->selEnd() == 2);
+        scene.composer.handleText("x");
+        CHECK(value.get() == "x");
+    });
+    selectedThenReplaced("\xC4\x85", [](auto& scene, auto&& node, const State<std::string>& value) {
+        scene.composer.handleKeyDown(Key::Left, Mods::Shift);
+        CHECK(node()->caret == 0);
+        scene.composer.handleText("x");
+        CHECK(value.get() == "x");
+    });
+}
+
+static void test_text_replaced_while_selected() {
+    replaceSelected<TextFieldNode>(NodeKind::TextField,
+                                   [](State<std::string> value) { return TextField(value); });
+    replaceSelected<TextAreaNode>(NodeKind::TextArea,
+                                  [](State<std::string> value) { return TextArea(value); });
+    std::printf("ok: the selection shrinks to a text the app replaces\n");
+}
+
+// Text that is not UTF-8, such as one cut off in the middle of its last
+// character, is still edited within its bytes.
+static void test_text_that_is_not_utf8() {
+    const std::string cut = "a\xC4";
+    CHECK(utf8NextBoundary(cut, 1) == cut.size());
+    CHECK(utf8NextBoundary("\x80\x80z", 1) == 2); // onwards, never back to 1
+    CHECK(utf8Floor("a\xC4\x85z", 2) == 1);
+    CHECK(utf8Floor("a\xC4\x85z", 3) == 3);
+    CHECK(utf8Floor("a\xC4\x85z", 9) == 4);
+    State<std::string> value = mutableStateOf(cut);
+    test::Scene scene(elementRoot([value]() -> Element { return TextField(value); }));
+    scene.composer.handleKeyDown(Key::Tab);
+    scene.composer.handleKeyDown(Key::Home);
+    scene.composer.handleKeyDown(Key::Right);
+    scene.composer.handleKeyDown(Key::Delete);
+    CHECK(value.get() == "a");
+    std::printf("ok: text that is not UTF-8 is edited within its bytes\n");
+}
+
 int main() {
     test_typing_updates_state_and_caret();
     test_edit_keys();
@@ -904,9 +1047,12 @@ int main() {
     test_textarea_enter();
     test_textarea_up_down();
     test_textarea_home_end();
+    test_textarea_moves_over_wrapped_lines();
     test_textarea_click_and_drag_lines();
     test_textarea_backspace_joins_lines();
     test_textarea_scroll();
+    test_text_replaced_while_selected();
+    test_text_that_is_not_utf8();
     std::printf("Text tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

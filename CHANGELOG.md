@@ -14,6 +14,12 @@ While the version is 0.x, a minor release may break the API.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+- **A text replaced while it is selected:** when the app writes a shorter text to a `TextField` or
+  `TextArea`, the caret and the selection shrink to it. The next letter ended the program.
+  Text that is not UTF-8 no longer ends or stops it either.
+- **Moving over wrapped lines in a TextArea:** Down stopped at the start of a wrapped line and a
+  click there put the caret on the line above. A click right after the app wrote a shorter
+  text read past its end.
 
 ### Changed
 
