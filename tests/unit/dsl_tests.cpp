@@ -22,6 +22,7 @@
 #include "miune/core/state.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -1026,6 +1027,38 @@ static void test_theme_demo_stress() {
 }
 
 // ---------------------------------------------------------------------------
+// Title, and a Text with values in it
+// ---------------------------------------------------------------------------
+// A value that std::format cannot print is no value for a Text.
+struct NotPrintable {};
+template <typename V>
+concept TextTakes = requires(const V& value) { Text("{}", value); };
+static_assert(TextTakes<int>);
+static_assert(TextTakes<std::string>);
+static_assert(TextTakes<Font>); // the font of the text, not a value in it
+static_assert(!TextTakes<NotPrintable>);
+
+static void test_title_and_format() {
+    test::Scene scene(elementRoot([] {
+        const std::string name = "{Miune}";
+        return Column(Title("Device"), Title("Device {}", 3), Text("{:.1f} °C at {} V", 21.46, 12),
+                      Text(name), Text("{} {}", name, true),
+                      Text("{}", Font{"Segoe UI", 30}));
+    }));
+    const auto* title = scene.canvas.findText("Device");
+    CHECK(title != nullptr && title->font == Theme{}.title);
+    const auto* numbered = scene.canvas.findText("Device 3");
+    CHECK(numbered != nullptr && numbered->font == Theme{}.title);
+    const auto* text = scene.canvas.findText("21.5 °C at 12 V");
+    CHECK(text != nullptr && text->font == Theme{}.body);
+    CHECK(scene.canvas.findText("{Miune}") != nullptr);
+    CHECK(scene.canvas.findText("{Miune} true") != nullptr);
+    const auto* plain = scene.canvas.findText("{}");
+    CHECK(plain != nullptr && plain->font == (Font{"Segoe UI", 30}));
+    std::printf("ok: Title, and a Text with values in it\n");
+}
+
+// ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
 int main() {
@@ -1057,6 +1090,7 @@ int main() {
     test_dsl_theme_toggle_then_isolated_recompose();
     test_theme_toggle_with_effect();
     test_theme_demo_stress();
+    test_title_and_format();
 
     std::printf("\nDSL tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);

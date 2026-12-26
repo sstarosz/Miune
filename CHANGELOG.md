@@ -49,6 +49,9 @@ While the version is 0.x, a minor release may break the API.
 - **Words for a state:** `value()` looks at a `State` without a copy, `update(fn)` changes it
   in place, and `copy()` makes a copy; `set(v)` writes, as before. A `SharedState` has
   `set`, `update` and `copy`, but no `value()`, since another thread may write it.
+- **`Title` and values in a `Text`:** `Title("Device")` is a heading in the theme's title font.
+  `Text("{:.1f} °C", celsius)` puts values into a text as `std::format` does, checked by the
+  compiler.
 - **Self-contained examples:** each example is one `main.cpp`, with its UI and its window
   host together; `examples/demo/demo_ui.hpp` is gone. `examples/README.md` shows a
   picture of each, which `--screenshot FILE` draws with no window.

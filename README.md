@@ -203,7 +203,7 @@ using namespace miune;
 static Element ClickCounter() {   // a section = its own recomposition boundary
     auto count = watch(0);
     return Column(
-        Text("Clicked " + std::to_string(count) + " times"),
+        Text("Clicked {} times", count.value()),
         Spacer(Modifier{}.size(0, 8)),
         Row(
             Modifier{}.fillMaxWidth(),
@@ -280,6 +280,18 @@ Rules of the road:
   — so `main()` needs no lambda wrapper for the root.
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
+
+## Text and headings
+
+```cpp
+Column(Title("Device"),                                         // the theme's title font
+       Text("Connected"),                                       // the theme's body font
+       Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
+       Text("Too hot", currentTheme().body, Colors::danger));   // another font or color
+```
+
+The compiler checks the format: a wrong or a missing value does not compile. A text with no
+values after it is shown as it is, so `Text(name)` is safe for a name with braces in it.
 
 ## Reading and changing a state
 
