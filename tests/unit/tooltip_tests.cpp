@@ -124,7 +124,8 @@ void test_wraps_and_stays_inside() {
 void test_element_goes_away() {
     State<bool> shown = mutableStateOf(true);
     Scene s(elementRoot([shown]() -> Element {
-                return Column(If(shown.get(), Box(Modifier{}.height(40).tooltip("tip"), Text("a"))),
+                return Column(If(shown.get(),
+                                 [] { return Box(Modifier{}.height(40).tooltip("tip"), Text("a")); }),
                               Text("b"));
             }),
             400,

@@ -127,6 +127,27 @@ void test_what_a_section_keeps_goes_with_it() {
     CHECK(shows(scene, "inside 0"));
 }
 
+// Only the branch that is shown is built.
+void test_if_builds_only_what_it_shows() {
+    struct Ship {
+        std::string name;
+    };
+    const Ship ferry{"Lobo Marinho"};
+    const auto selected = mutableStateOf<const Ship*>(nullptr);
+    test::Scene scene(elementRoot([selected] {
+        const Ship* ship = selected.value();
+        return Column(If(ship != nullptr, [ship] { return Text(ship->name); },
+                         [] { return Text("no ship"); }));
+    }));
+    scene.frame();
+    CHECK(shows(scene, "no ship"));
+    selected = &ferry;
+    scene.frame();
+    CHECK(shows(scene, "Lobo Marinho"));
+    CHECK(!shows(scene, "no ship"));
+    CHECK(scene.errors.empty());
+}
+
 void test_a_call_stays_in_the_section_around_it() {
     test::Scene scene(elementRoot(OuterWithCall));
     scene.frame();
@@ -143,6 +164,7 @@ int main() {
     test_a_change_runs_the_section_and_those_inside();
     test_a_change_runs_the_section_that_reads();
     test_what_a_section_keeps_goes_with_it();
+    test_if_builds_only_what_it_shows();
     test_a_call_stays_in_the_section_around_it();
     std::printf("Section tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

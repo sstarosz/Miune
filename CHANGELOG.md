@@ -20,6 +20,11 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **`If` takes only functions:** `If(open, Details)` or `If(open, [] { return Text("Open"); })`. A
+  ready element, as in `If(ship, Text(ship->name))`, was built also when it was not shown, which
+  crashed without a ship. It no longer compiles.
+- **Arguments of a section:** `Section(fn, args...)` does not compile when `fn` takes a `T&`. It
+  changed a copy, and the change was lost.
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now

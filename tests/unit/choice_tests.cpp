@@ -305,7 +305,7 @@ void test_placement() {
 void test_changes_while_open() {
     State<int> n = mutableStateOf(5), sel = mutableStateOf(4);
     Scene s(elementRoot([n, sel]() -> Element {
-        return Column(Text("t"), If(n >= 0, Dropdown(sel, numbers(n))));
+        return Column(Text("t"), If(n >= 0, [sel, n] { return Dropdown(sel, numbers(n)); }));
     }));
     s.click(10, 20);
     CHECK(s.frame() == " t 4 0 1 2 3 4");

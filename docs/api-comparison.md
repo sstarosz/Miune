@@ -82,10 +82,11 @@ static Element CounterApp() {
             Spacer(Modifier{}.weight(1)),
             Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))),
 
-        If(enabled,
-           Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
-                         .cornerRadius(10).padding(12),
-               Text("Bonus visible!", Font{"Segoe UI", 14}, Colors::success))));
+        If(enabled, [] {
+            return Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
+                                 .cornerRadius(10).padding(12),
+                       Text("Bonus visible!", Font{"Segoe UI", 14}, Colors::success));
+        }));
 }
 ```
 

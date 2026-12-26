@@ -405,7 +405,7 @@ static void test_removed_while_dragging() {
     Scene s(elementRoot([&, show]() -> Element {
         return Column(
             Modifier{}.size(100, 100),
-            If(show, Box(Modifier{}.size(100, 50).pointerInput(record(log)))),
+            If(show, [&log] { return Box(Modifier{}.size(100, 50).pointerInput(record(log))); }),
             Text("x"));
     }));
     s.comp.handleMouseMove(5, 5);

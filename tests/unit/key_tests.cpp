@@ -321,8 +321,9 @@ void test_removed_and_added() {
     int count = 0;
     State<bool> shown = mutableStateOf(true);
     Scene s(elementRoot([&, shown]() -> Element {
-        return Column(If(shown.get(),
-                         Box(Modifier{}.shortcut(Char{'k'}, [&] { ++count; }), Text("k"))),
+        return Column(If(shown.get(), [&count] {
+                          return Box(Modifier{}.shortcut(Char{'k'}, [&count] { ++count; }), Text("k"));
+                      }),
                       Text("x"));
     }));
     CHECK(s.type('k'));

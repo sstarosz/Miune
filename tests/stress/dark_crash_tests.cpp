@@ -144,8 +144,8 @@ static void test_pressed_node_removed() {
     Composer comp(elementRoot([show, clicks]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth(),
-            If(show, Button("go", Modifier{}.clickable(
-                           [clicks]() mutable { clicks = clicks + 1; }))),
+            If(show, [clicks] { return Button("go", Modifier{}.clickable(
+                           [clicks]() mutable { clicks = clicks + 1; })); }),
             Text("tail"));
     }));
     comp.setMeasureCanvas(&cv);

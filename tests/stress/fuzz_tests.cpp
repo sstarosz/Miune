@@ -175,7 +175,7 @@ Element SectionCard(CardDataPtr s, int idx) {
                       .background(Colors::success.withAlpha(30)).cornerRadius(6)
                       .padding(6)
                       .clickable([s]() mutable { s->counter = s->counter + 10; }),
-            If(s->extra, Text("extra block of card " + std::to_string(idx)))
+            If(s->extra, [idx] { return Text("extra block of card " + std::to_string(idx)); })
         ),
         // Fixed-position container: keyed leaf items in a scrollable viewport,
         // order shuffled by the fuzzer (positional + key validation).
@@ -198,7 +198,7 @@ Element SectionCard(CardDataPtr s, int idx) {
             // Its options change, and one goes away, while the list is open.
             Dropdown(s->choice, std::vector<std::string>(s->extra ? 20 : 2, "option")),
             Box(Modifier{}.key("pick-" + std::to_string(idx)),
-                If(s->extra, Dropdown(s->choice, {"x", "y", "z"})))),
+                If(s->extra, [s] { return Dropdown(s->choice, {"x", "y", "z"}); }))),
         Box(
             Modifier{}.key("bar-" + std::to_string(idx)).fillMaxWidth().height(6)
                       .background(Colors::trackOff).cornerRadius(3),

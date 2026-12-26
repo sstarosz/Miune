@@ -20,7 +20,7 @@
 //           Modifier{}.fillMaxWidth().padding(16),
 //           Text("Hello", Font{"Segoe UI", 24, FontWeight::Bold}, Colors::primary),
 //           TelemetryRow,                            // auto recomposition boundary
-//           If(show, Spacer(Modifier{}.size(0, 8))),  // conditional content
+//           If(show, Details),                        // conditional content
 //           For(4, [](int) -> Element { return Text("row"); })  // loops
 //       );
 //   }
@@ -288,6 +288,13 @@ inline Element asElement(F&& f) {
     return Element(std::function<Element()>(std::forward<F>(f)));
 }
 
+template <typename Branch>
+constexpr void checkBranch() {
+    static_assert(isSectionCallable<std::decay_t<Branch>>::value,
+                  "miune: If takes functions, so that only the branch it shows is built. Give the "
+                  "name of a section, or a lambda: If(ready, [] { return Text(\"Ready\"); }).");
+}
+
 // True when First is a Modifier or a ComposeScope — keeps the children-only
 // container forms below from colliding with the Modifier forms, or with the
 // classic API's Column(s, ...) / Row(s, ...) / Box(s, ...) (ComposeScope&
@@ -474,21 +481,26 @@ inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
 }
 
 // ---------------------------------------------------------------------------
-// If — conditional content. Branches may be Elements or section functions
-// (auto-wrapped). With two arguments the "else" branch is nothing.
+// If - content that is there only sometimes. Each branch is a section, given as its
+// function, and only the one that is shown is built. So a branch may use what exists
+// only when the condition holds:
 //
-//   If(enabled, Spacer(...))            // show / hide
-//   If(enabled, Box(...), Text("off"))  // if / else
-//   If(show, TelemetryRow)              // conditional section (auto group)
+//   If(ship != nullptr, [ship] { return Text(ship->name); })   // show or hide
+//   If(connected, LiveData, ConnectButton)                     // one or the other
+//
+// A branch runs after the function around it has returned: capture by value.
 // ---------------------------------------------------------------------------
-template <typename T, typename F>
-inline Element If(bool cond, T&& then, F&& els) {
-    return cond ? detail::asElement(std::forward<T>(then))
-                : detail::asElement(std::forward<F>(els));
+template <typename Then, typename Else>
+inline Element If(bool condition, Then&& then, Else&& otherwise) {
+    detail::checkBranch<Then>();
+    detail::checkBranch<Else>();
+    return condition ? detail::asElement(std::forward<Then>(then))
+                     : detail::asElement(std::forward<Else>(otherwise));
 }
-template <typename T>
-inline Element If(bool cond, T&& then) {
-    return cond ? detail::asElement(std::forward<T>(then)) : Element::none();
+template <typename Then>
+inline Element If(bool condition, Then&& then) {
+    detail::checkBranch<Then>();
+    return condition ? detail::asElement(std::forward<Then>(then)) : Element::none();
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +572,10 @@ inline Element Section(F&& fn, Args&&... args) {
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
         "Section(fn, args...): fn must return Element");
+    static_assert(std::is_invocable_v<F&, const std::decay_t<Args>&...>,
+                  "miune: a section gets its own copy of each argument, so a change through T& "
+                  "would be lost. Take the argument by value or as const T&. To change something "
+                  "of the caller, pass a State.");
     const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
     return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),

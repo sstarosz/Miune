@@ -178,7 +178,7 @@ static void test_removed_content_damages_old_bounds() {
     Composer comp(elementRoot([show]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth().padding(16),
-            If(show, Box(Modifier{}.size(120, 60).background(Colors::primary))),
+            If(show, [] { return Box(Modifier{}.size(120, 60).background(Colors::primary)); }),
             Button("go", Modifier{}.clickable([show]() mutable { show = !show; })));
     }));
     comp.setMeasureCanvas(&cv);
