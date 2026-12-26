@@ -14,6 +14,8 @@ While the version is 0.x, a minor release may break the API.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+- **Covered scrollbars take no press:** a press on an element over a scrollbar, such as an open
+  `SidePanel`, or where a list is scrolled out of an outer one, moved the hidden scrollbar.
 
 ### Changed
 
