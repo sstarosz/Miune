@@ -9,6 +9,7 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Demo:** the cards have a gap between them; they touched each other.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
   end and the items after it moved up.
