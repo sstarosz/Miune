@@ -51,6 +51,8 @@ While the version is 0.x, a minor release may break the API.
   `set`, `update` and `copy`, but no `value()`, since another thread may write it.
 - **A `State` acts as its value:** `count += 1`, `-=`, `++` and `--` change it, and
   `std::format("{}", count)` prints it. `const Track& now = track;` no longer copies the value.
+- **Hidden plot markers:** `{.y = 30, .label = "Limit", .visible = showLimit}` shows a marker
+  only when it should, as `visible` does for a series.
 - **Self-contained examples:** each example is one `main.cpp`, with its UI and its window
   host together; `examples/demo/demo_ui.hpp` is gone. `examples/README.md` shows a
   picture of each, which `--screenshot FILE` draws with no window.

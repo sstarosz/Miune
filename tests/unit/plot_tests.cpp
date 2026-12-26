@@ -409,6 +409,10 @@ void test_markers() {
         CHECK(labels[0].rect.y <= two[0].y + 1.f); // at the top
     }
     CHECK(markers({{.x = 40}}).size() == 1); // the third, in the text color
+
+    // A hidden one is not drawn, and the others stay.
+    CHECK(markers({{.x = 50, .visible = false}}).empty());
+    CHECK(markers({{.x = 50, .visible = false}, {.x = 60}}).size() == 1);
     // A label at the right end goes left of its line.
     std::vector<test::DrawCall> end;
     const auto last = markers({{.x = 100, .label = "end", .color = red}}, red, &end);
