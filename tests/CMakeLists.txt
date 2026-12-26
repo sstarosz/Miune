@@ -96,6 +96,13 @@ endif()
 if(TARGET miune_app)
   # Draws into a picture in memory: no window.
   miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::app)
+
+  # How long realistic screens take. The test runs a few rounds, to see that it
+  # works and that a screen at rest does no work; the times are not checked.
+  add_executable(miune_benchmark benchmark/benchmark.cpp)
+  target_link_libraries(miune_benchmark PRIVATE Miune::app miune_warnings)
+  target_include_directories(miune_benchmark PRIVATE stress)
+  add_test(NAME benchmark_quick COMMAND miune_benchmark --quick)
 endif()
 
 # tests/consumer is NOT part of this build: it is a separate project that

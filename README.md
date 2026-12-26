@@ -177,7 +177,7 @@ Repository layout:
 ```
 include/miune/      public headers (miune.hpp umbrella, core/, backend/)
 src/backend/        win32/ (window, Direct2D canvas), wayland/ (window) and vulkan/ (Vulkan canvas)
-tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
+tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/, benchmark/
 examples/           demo/, drawing/, live/: one self-contained main.cpp each, with pictures
                     in examples/README.md
 tools/              Python dev scripts (window probe, shader embedding)
@@ -1157,6 +1157,20 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 - `MIUNE_VERSION_*` macros live in `<miune/version.hpp>`, generated from the
   CMake project version. `MIUNE_VERSION_STRING` carries the pre-release
   marker, so `main` reads "0.2.0-dev" and a release "0.2.0".
+
+### How fast a screen is
+
+`miune_benchmark` measures realistic screens (the demo, long lists, a plot with 150 000
+points, much text, a long text being edited) with no window, and prints the median time to
+rebuild, lay out and paint each, and of the frame after one ordinary change:
+
+```
+miune_benchmark                 every screen
+miune_benchmark --only plot     one of them
+```
+
+Compare runs of one machine only. The tests run it with `--quick`, which only checks that a
+screen at rest is neither laid out nor drawn again.
 
 ## Layout
 
