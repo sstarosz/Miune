@@ -11,6 +11,7 @@ While the version is 0.x, a minor release may break the API.
 
 - **NumberField keeps its value:** only an edit writes it. Moving the caret or pressing Enter
   wrote back the rounded number on show. A large number now shows all of its digits.
+- **Demo:** the cards have a gap between them; they touched each other.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it stores itself. When the window closes, everything is destroyed before
