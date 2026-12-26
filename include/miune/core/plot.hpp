@@ -810,7 +810,7 @@ inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> s
 // so that the hover veil repaints only the plot.
 inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOptions options) {
     auto data = std::make_shared<const std::vector<PlotSeries>>(std::move(series));
-    return Composable([data, m, options]() -> Element {
+    return Section([data, m, options]() -> Element {
         State<int> hovered = watch(-1);
         auto legend = std::make_shared<PlotLegend>();
         const auto at = [legend](const PointerEvent& e) -> int {
@@ -840,7 +840,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 
 // Lines over a common x axis, with labeled axes, a grid, and a legend for the
 // series that have a label. Read the data from a State or SharedState in the
-// composable, and the plot follows it:
+// section, and the plot follows it:
 //
 //   static Element Speed(SharedState<PlotSeries> speed) {
 //       return LinePlot({speed.get()}, Modifier{}.fillMaxWidth().height(160),

@@ -39,7 +39,7 @@ public:
     SharedState(const SharedState&) = default;
     SharedState& operator=(const SharedState&) = default;
 
-    // The newest value. Only a composable and onDraw get the one that belongs
+    // The newest value. Only a section and onDraw get the one that belongs
     // to the frame they are part of, the same at every read.
     T get() const {
         Composer* c = detail::tlsCurrentComposer;

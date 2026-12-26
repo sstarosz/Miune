@@ -122,15 +122,15 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                       .shortcut(Char{'2'}, [window] { window = 1; })
                       .shortcut(Char{'5'}, [window] { window = 2; }),
                   Title("Live data"),
-                  Composable(Count, signal),
+                  Section(Count, signal),
                   Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
                        currentTheme().textSecondary),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(View, lines, window),
+                  Section(View, lines, window),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(Plot, signal, lines, window),
+                  Section(Plot, signal, lines, window),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(Controls, paused));
+                  Section(Controls, paused));
 }
 
 int main(int argc, char** argv) {

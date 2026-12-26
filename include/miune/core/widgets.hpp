@@ -1,6 +1,6 @@
 // Miune — built-in widgets: Text, Button, Column, Row, Box, Spacer, Switch.
 //
-// Usage inside a composable (ComposeScope& s):
+// Usage inside a section (ComposeScope& s):
 //
 //   Column(s, Modifier{}.padding(16).fillMaxWidth(), [&] {
 //       Text(s, "Hello", Modifier{}, Font{"Segoe UI", 22, FontWeight::Bold}, Colors::text);
@@ -487,7 +487,7 @@ struct SpacerNode : Node {
 // ---------------------------------------------------------------------------
 struct DrawAreaNode : Node {
     std::function<void(DrawScope&)> onDraw;
-    int ownerGroupId;              // the composable that built this node
+    int ownerGroupId;              // the section that built this node
     Composer* composer = nullptr;  // set by measure(), which precedes draw()
 
     DrawAreaNode(Modifier m, std::function<void(DrawScope&)> onDraw_)
@@ -677,7 +677,7 @@ struct SwitchNode : Node {
 // TextFieldNode — single-line editable text.
 //
 // Controlled by a State<std::string> (the single source of truth): typing
-// writes it, external writes are reflected. The owning composable is
+// writes it, external writes are reflected. The owning section is
 // subscribed to the value when the node is built, so edits recompose exactly
 // that section. The caret is per-node interaction state and survives
 // recomposition (the node is reused by identity).
@@ -1813,7 +1813,7 @@ struct LazyColumnNode : Node {
 // Controlled by a State<float> in [min, max]: clicking/dragging the track
 // writes it, arrows nudge by one step, Home/End jump to the ends. With
 // steps > 0 the value snaps to (steps + 2) evenly spaced positions (like
-// Compose's steps). The owning composable is subscribed at build, so
+// Compose's steps). The owning section is subscribed at build, so
 // changes recompose exactly that section. Focusable for Tab traversal; a
 // focus ring is drawn around the thumb.
 // ---------------------------------------------------------------------------

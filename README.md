@@ -11,7 +11,7 @@ Vulkan).
 
 Build UI by *composing* small functions instead of mutating a widget tree.
 State is observable: when a MutableState you read changes, **only the
-composables that read it are re-run** (recomposition), the emitted nodes are
+sections that read it are re-run** (recomposition), the emitted nodes are
 reconciled, and the window repaints — but only if something actually changed,
 so an idle window costs **zero** GPU work.
 
@@ -30,16 +30,16 @@ so an idle window costs **zero** GPU work.
 - **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
   `State<T>` handle that acts as its value: `count` reads it, `count = count + 1`
   or `count += 1` writes it. Reads
-  inside a composable register dependencies; writes invalidate exactly those
+  inside a section register dependencies; writes invalidate exactly those
   groups.
 - **Targeted recomposition** — a state write re-runs only the groups that
   read it; parents and siblings are untouched (verified by tests).
-- **Grouped composition** — every section function is its own recomposition
+- **Grouped composition** — every section is its own recomposition
   boundary; `store` keeps an object in it.
 - **Reconciliation** — nodes are matched positionally (+ optional
   `Modifier.key(...)`) and reused across recomposition, preserving
   interaction state (hover/pressed).
-- **Conditional content** — `if`/loops inside composables work; groups that
+- **Conditional content** — `if`/loops inside sections work; groups that
   disappear are deactivated and their nodes released.
 - **Modifiers** — `padding`, `size`, `background`, `border`, `cornerRadius`,
   `clickable`, `hoverBackground`, `onHover`, `pointerInput`, `onKey`, `shortcut`,
@@ -224,13 +224,13 @@ static Element Screen() {
 int main() {
     return App(
         Modifier{}.title("My App").size(640, 480),   // window config on a Modifier
-        Screen                                        // root composable
+        Screen                                        // root section
     ).run();
 }
 ```
 
 Window config (title/size/timer) lives on a `Modifier`; the root is any
-composable (function name, lambda, pre-built `Element`, or adapted `RootFn`).
+section (function name, lambda, pre-built `Element`, or adapted `RootFn`).
 
 Rules of the road:
 
@@ -238,9 +238,9 @@ Rules of the road:
   children as arguments.
 - A **zero-argument function returning `Element`** placed in a child list is
   automatically wrapped into a recomposition boundary — state read inside it
-  recomposes only that group. So `ClickCounter,` == `Composable(ClickCounter)`.
-  `Composable(fn)` is still available where a ternary needs an `Element` on
-  both sides, e.g. `show ? Composable(Section) : Element::none()`.
+  recomposes only that group. So `ClickCounter,` == `Section(ClickCounter)`.
+  `Section(fn)` is still available where a ternary needs an `Element` on
+  both sides, e.g. `show ? Section(Details) : Element::none()`.
 - Conditional content is `If(cond, then, else)` — the `else` branch is
   optional (`If(cond, A)` shows nothing when false), and branches may be
   section functions (`If(show, ClickCounter)`).
@@ -259,12 +259,12 @@ Rules of the road:
       while (true) { co_await delay(50); progress = progress + 0.01f; }
   });
   ```
-- **State scoping** — per-section UI state lives in the composable via
+- **State scoping** — UI state lives in its section via
   `watch(...)` (e.g. a counter's value). With effects inside the
   composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
   nothing left to share — `main()` is just config + root. If code outside
   the composition must write UI state, declare that state in `main()` and pass
-  it in with `Composable(fn, args...)` — `State` copies share the same
+  it in with `Section(fn, args...)` — `State` copies share the same
   storage, so reads and writes propagate both ways. On another thread, use a
   [`SharedState`](#data-from-other-threads). A keyed
   store (`state(key<...>("name"))`) is also available for state shared across
@@ -273,7 +273,7 @@ Rules of the road:
   factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
   value (State handles are cheap copies that share the same storage). No
   `mutable` needed: a captured `State` can be written.
-- `elementRoot` reuses the exact `emit`/`scopedContent`/`composable` machinery,
+- `elementRoot` reuses the exact `emit`/`scopedContent`/`section` machinery,
   so targeted recomposition, `store`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
   an argument form — `cfg.root = elementRoot(MainScreen, passes, groups, ...)`
@@ -321,9 +321,32 @@ const Choice mine = choice.copy();               // a copy to keep
   costs little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
 - The older forms (`*count`, `count.get()`, `count->set(5)`) still work.
 
+## Sections
+
+A **section** is a function that returns an `Element`. Everything you write yourself, from a
+row to a whole screen, is one:
+
+```cpp
+Element Counter() {
+    const auto count = watch(0);
+    return Button("+1", [count] { ++count; });
+}
+
+Element Greeting(std::string name) { return Text("Hello {}", name); }
+
+Element Screen() {
+    return Column(Counter,                      // no arguments: place it by name
+                  Section(Greeting, "world"));  // with arguments
+}
+```
+
+Placed like this, a section has its own state and runs again on its own when that state
+changes. Called as `Counter()`, it is only a function call: its button becomes a part of `Screen`,
+its `count` belongs to `Screen`, and each click runs the whole `Screen` again.
+
 ## What a section keeps
 
-A section function runs again on each change. Four functions keep something from one
+A section runs again on each change. Four functions keep something from one
 run to the next, and each name says what happens to it:
 
 ```cpp
@@ -357,7 +380,7 @@ the theme wraps the app root; everything below reads it:
 static Element MiuneApp() {
     auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Composable(MainScreen, dark));   // the whole screen
+                     Section(MainScreen, dark));   // the whole screen
 }
 ```
 
@@ -371,11 +394,11 @@ defaults. The demo shows a live dark-mode switch.
 
 ## Error handling
 
-User code that throws — inside a `LaunchedEffect` body, a composable body, or
+User code that throws — inside a `LaunchedEffect` body, a section body, or
 a `clickable(...)` or `pointerInput(...)` handler — is caught by the engine instead
 of crashing the app. The error is reported through `AppConfig::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
-throwing composable leaves the last committed tree on screen and is retried on
+throwing section leaves the last committed tree on screen and is retried on
 the next frame; a throwing effect is cancelled and never resumed; a throwing
 click handler only skips that click.
 
@@ -1033,11 +1056,11 @@ int main() {
 - **Only the newest value** is shown, once per frame. A thread may write as
   often as it likes without work piling up, and a value that nothing
   on the screen reads does not wake it.
-- **One value per frame:** a composable and its `onDraw` see the same one. Event
+- **One value per frame:** a section and its `onDraw` see the same one. Event
   handlers, effects and other threads get the newest.
 - **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
   write in between, which `total = total + 1` would.
-- **Background jobs:** `watchAcrossThreads(v)` makes one inside a composable. A
+- **Background jobs:** `watchAcrossThreads(v)` makes one inside a section. A
   thread started by a button reports back through its copy, which may outlive
   the window.
 - **Large values** are copied when read and written; share them with a
@@ -1152,7 +1175,7 @@ int main() {
 }
 ```
 
-Composable lambdas should **capture state by value** (the handles share their
+Section lambdas should **capture state by value** (the handles share their
 storage) and take the scope as a parameter: they may be invoked after the
 enclosing frame has returned.
 
@@ -1160,11 +1183,11 @@ enclosing frame has returned.
 
 | Jetpack Compose            | Miune                                         |
 |----------------------------|-------------------------------------------------|
-| `@Composable fun`          | function returning `Element`                    |
+| `@Composable fun`          | section: a function returning `Element`         |
 | `mutableStateOf`           | `mutableStateOf`, `watch`                       |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
-| slot table / groups        | `Group` per composable call site                |
+| slot table / groups        | `Group` per section call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
 | `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |

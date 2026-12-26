@@ -185,7 +185,7 @@ void test_inner_parts_go_first() {
     };
     const auto Screen = [&log, &shown, &Panel] {
         store<Witness>(log, 'o');
-        return Column(If(shown, Panel), Composable(Panel));
+        return Column(If(shown, Panel), Section(Panel));
     };
     {
         test::Scene scene(elementRoot(Screen));

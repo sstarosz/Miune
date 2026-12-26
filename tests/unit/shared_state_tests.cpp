@@ -80,12 +80,12 @@ static void test_write_recomposes_readers() {
     SharedState<int> value(1);
     int seen = 0, runs = 0, otherRuns = 0;
     Composer comp(elementRoot([&]() -> Element {
-        return Column(Composable([&] {
+        return Column(Section([&] {
                           ++runs;
                           seen = value;
                           return Text(std::to_string(seen));
                       }),
-                      Composable([&] {
+                      Section([&] {
                           ++otherRuns;
                           return Text("other");
                       }));
@@ -107,7 +107,7 @@ static void test_write_recomposes_readers() {
     CHECK(!comp.update());
 }
 
-// A composable and the onDraw that follows see the same value, even when a
+// A section and the onDraw that follows see the same value, even when a
 // write comes in between. Handlers and effects see the newest.
 static void test_one_value_per_frame() {
     const auto data = sharedStateOf(std::vector<int>{1, 2, 3});
@@ -268,7 +268,7 @@ static void test_threads() {
     CHECK(!bad);
 }
 
-// A composable reads a SharedState that it keeps no copy of, and another thread
+// A section reads a SharedState that it keeps no copy of, and another thread
 // drops the last one while the window is busy with the readers.
 static void test_last_copy_dropped_elsewhere() {
     std::mutex mutex;

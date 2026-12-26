@@ -1,8 +1,8 @@
-// Miune — theming: color scheme + typography, readable from any composable.
+// Miune — theming: color scheme + typography, readable from any section.
 //
 // Widgets that don't receive an explicit color/font default from the theme
 // that is active where they are built (currentTheme()). Establish a theme for
-// a subtree with the WithTheme(...) composable (element.hpp):
+// a subtree with the WithTheme(...) section (element.hpp):
 //
 //   static Element Screen() {
 //       auto dark = watch(false);
@@ -15,12 +15,12 @@
 //   }
 //
 // Theme-dependent content must live in deferred sections (bare function names
-// or Composable(...)) — they are (re)built while the theme is active, so their
+// or Section(...)) — they are (re)built while the theme is active, so their
 // widget defaults resolve the right colors/fonts. Pre-built Elements are not
 // re-themed (their defaults were already resolved in the enclosing scope).
 //
 // The active theme is a State<Theme>, so reading theme-dependent defaults
-// inside a composable registers a dependency: changing the theme value
+// inside a section registers a dependency: changing the theme value
 // recomposes exactly the groups that read themed defaults.
 #pragma once
 
@@ -77,14 +77,14 @@ inline Theme Theme::Dark() {
 }
 
 namespace detail {
-// The active theme during composition. Set by the Theme(...) composable while
+// The active theme during composition. Set by the Theme(...) section while
 // a deferred child (re)composes; read by currentTheme(). Because it points to
 // a State<Theme>, theme-dependent widget defaults register a dependency — a
 // theme change recomposes exactly the groups that read themed defaults.
 inline thread_local State<Theme>* tlsThemeState = nullptr;
 } // namespace detail
 
-// The theme in effect for this composable (the light theme outside any
+// The theme in effect for this section (the light theme outside any
 // Theme(...) block). Reading it during composition registers a dependency.
 inline Theme currentTheme() {
     if (detail::tlsThemeState) return detail::tlsThemeState->get();

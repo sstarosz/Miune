@@ -12,7 +12,7 @@ equivalent, with real code from both sides. It assumes Jetpack Compose
 |---------|--------------------------|------------------|
 | UI is built from | `@Composable` functions | functions returning an `Element` |
 | Recompose trigger | a `MutableState` read inside a composable | same model: `MutableState` reads register dependencies |
-| Recomposition scope | every `@Composable` function (compiler-managed) | every section function placed by name, or `Composable(fn, args...)` |
+| Recomposition scope | every `@Composable` function (compiler-managed) | every section placed by name, or `Section(fn, args...)` |
 | State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `store<T>(args...)` / `storeResultOf(function)` |
 | Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
 | Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
@@ -100,9 +100,9 @@ static Element CounterApp() {
 | `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
 | `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
-| automatic composable boundary | `Foo` in a child list, or `Composable(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
+| automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
 | `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |
-| `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a composable is enough |
+| `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a section is enough |
 | `flow.update { it + 1 }` | `shared.update([](int& n) { ++n; })` | changes the value in place |
 | `derivedStateOf {}` | — (roadmap) | |
 | `snapshotFlow {}` | — (roadmap) | |
@@ -144,7 +144,7 @@ references in handlers or sections, they run after the function has returned.
 
 ---
 
-## 5. Widgets / composables
+## 5. Widgets / sections
 
 | Jetpack Compose | Miune |
 |-----------------|------------|

@@ -14,7 +14,7 @@
 namespace miune { inline namespace v1 {
 
 // ---------------------------------------------------------------------------
-// Sections — each one is its own recomposition boundary. Placing a bare
+// Sections — each card is its own recomposition boundary. Placing a bare
 // zero-argument function in a child list auto-wraps it into a group.
 // ---------------------------------------------------------------------------
 
@@ -150,7 +150,7 @@ inline Element ItemList() {
                     currentTheme().caption, currentTheme().primary)
            )),
         Spacer(Modifier{}.size(0, 4)),
-        Text("Each section is its own composable — clicking one recomposes only that section.",
+        Text("Each card is its own section — clicking one recomposes only that section.",
              currentTheme().caption, currentTheme().textSecondary)
     );
 }
@@ -293,7 +293,7 @@ inline Element MainScreen(State<bool> dark) {
 inline Element MiuneApp() {
     auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Composable(MainScreen, dark));
+                     Section(MainScreen, dark));
 }
 
 }} // namespace miune::v1

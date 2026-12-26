@@ -17,6 +17,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Section:** a function that returns an `Element` is now called a section everywhere, and
+  `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.

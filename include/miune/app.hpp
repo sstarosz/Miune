@@ -19,14 +19,14 @@ struct AppConfig {
     std::string title = "Miune";
     int width = 960;      // logical DIPs
     int height = 640;     // logical DIPs
-    Composer::RootFn root;                            // the root composable
+    Composer::RootFn root;                            // the root section
     // How LaunchedEffect's delay()/withFrameMillis() are driven:
     //   0  = automatic: the window wakes up when the next effect is due (at
     //        display-like rate for frame waiters), and not at all without one
     //   >0 = fixed tick: effects only advance every timerIntervalMs
     int timerIntervalMs = 0;
     Backend backend = Backend::Vulkan;
-    // Runtime error reporting (effect/composable/click-handler exceptions,
+    // Runtime error reporting (effect/section/click-handler exceptions,
     // backend failures). Default: printed to stderr.
     Composer::ErrorHandler onError;
 };
@@ -53,7 +53,7 @@ public:
     ~App();
 
     // DSL form — the window config lives on a Modifier and the second
-    // argument is the "main window" composable: a function name, a lambda, a
+    // argument is the "main window" section: a function name, a lambda, a
     // pre-built Element, or an already-adapted RootFn.
     //
     //   return App(Modifier{}.title("Hello").size(640, 480)
