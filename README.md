@@ -4,7 +4,7 @@ A **Jetpack-Compose-style declarative UI library for C++23**, with a
 native window on Windows and Linux that Vulkan draws (on Windows, Direct2D where there is no
 Vulkan).
 
-<img src="docs/images/demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
+<img src="docs/images/examples/example-demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
 
 > **Status:** 0.2 in development (`main` says 0.2.0-dev), an early release. It opens
 > windows on Windows and on Linux with Wayland. The API may change between 0.x versions.
