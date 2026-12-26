@@ -121,7 +121,7 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
                       .shortcut(Char{'1'}, [window] { window = 0; })
                       .shortcut(Char{'2'}, [window] { window = 1; })
                       .shortcut(Char{'5'}, [window] { window = 2; }),
-                  Text("Live data", currentTheme().title),
+                  Title("Live data"),
                   Composable(Count, signal),
                   Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
                        currentTheme().textSecondary),
