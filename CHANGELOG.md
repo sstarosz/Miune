@@ -24,6 +24,8 @@ While the version is 0.x, a minor release may break the API.
   without it, Direct2D draws instead and the error handler is told. An app no longer needs
   `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in
   the examples, in place of `--vulkan`.
+- **Faster text:** the Vulkan canvas keeps what it laid out, so a text that is measured or
+  drawn again costs little, and text that is out of sight is not laid out to be drawn.
 
 ### Added
 

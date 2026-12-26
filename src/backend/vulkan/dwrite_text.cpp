@@ -1,5 +1,6 @@
 // Miune — DirectWrite text shaping + glyph rasterization for the Vulkan
 // backend. See text_engine.hpp.
+#include "text_cache.hpp"
 #include "text_engine.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -71,6 +72,8 @@ struct TextEngine::Impl {
     bool systemClearType = false;   // the user's font smoothing is ClearType
     ComPtr<IDWriteRenderingParams> renderingParams;
     std::unordered_map<std::uint64_t, ComPtr<IDWriteTextFormat>> formats;
+    // Sizes only: thousands of kept DirectWrite layouts would take much memory.
+    TextCache<Size> sizes;
     // Faces seen in glyph runs, by id (the id is part of every glyph key).
     std::vector<ComPtr<IDWriteFontFace>> faces;
     std::unordered_map<IDWriteFontFace*, std::uint32_t> faceIds;
@@ -258,12 +261,14 @@ const TextRenderParams& TextEngine::params() const { return impl_->params; }
 
 Size TextEngine::measure(std::string_view text, const Font& font) {
     if (!ok() || text.empty()) return Size{0, 0};
-    auto layout = impl_->makeLayout(text, font);
-    if (!layout) return Size{0, 0};
-    DWRITE_TEXT_METRICS m{};
-    layout->GetMetrics(&m);
-    return Size{static_cast<int>(std::ceil(m.widthIncludingTrailingWhitespace)),
-                static_cast<int>(std::ceil(m.height))};
+    return impl_->sizes.at(text, font, [&] {
+        auto layout = impl_->makeLayout(text, font);
+        if (!layout) return Size{0, 0};
+        DWRITE_TEXT_METRICS m{};
+        layout->GetMetrics(&m);
+        return Size{static_cast<int>(std::ceil(m.widthIncludingTrailingWhitespace)),
+                    static_cast<int>(std::ceil(m.height))};
+    });
 }
 
 bool TextEngine::layout(std::string_view text, const Font& font, Point at, float scale,
