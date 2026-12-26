@@ -3,6 +3,7 @@
 
 #include <any>
 #include <concepts>
+#include <format>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -94,9 +95,10 @@ private:
 // by value. Reads are implicit, writes are assignment:
 //
 //   static State<int> count = mutableStateOf(0);
-//   Text(std::to_string(count));   // read  (no ->get())
-//   count = count + 1;             // write (no ->set())
-//   count->get();                  // still works (classic style)
+//   Text(std::format("{}", count));   // read
+//   const Track& now = track;         // read, no copy; good until the next write
+//   count = count + 1;                // write
+//   count += 1;                       // write
 //
 // Only for the UI thread. Other threads write a SharedState, or use App::post.
 //
@@ -131,7 +133,10 @@ public:
     }
 
     // ---- read ----
-    operator T() const { return inner_->get(); }
+    // Looks at the value, as value() does. A state that is a temporary may take
+    // its value with it, so it gives a copy.
+    operator const T&() const& { return inner_->get(); }
+    operator T() const&& { return inner_->get(); }
     T get() const { return inner_->get(); }
     T operator*() const { return inner_->get(); }
 
@@ -152,6 +157,31 @@ public:
         inner_->set(std::move(v));
         return *this;
     }
+    // Changes in place, for a value that has the same operator.
+    template <typename V>
+        requires requires(T& value, const V& by) { value += by; }
+    const State& operator+=(const V& by) const {
+        inner_->update([&by](T& value) { value += by; });
+        return *this;
+    }
+    template <typename V>
+        requires requires(T& value, const V& by) { value -= by; }
+    const State& operator-=(const V& by) const {
+        inner_->update([&by](T& value) { value -= by; });
+        return *this;
+    }
+    const State& operator++() const
+        requires requires(T& value) { ++value; }
+    {
+        inner_->update([](T& value) { ++value; });
+        return *this;
+    }
+    const State& operator--() const
+        requires requires(T& value) { --value; }
+    {
+        inner_->update([](T& value) { --value; });
+        return *this;
+    }
     void set(const T& v) const { inner_->set(v); }
     void set(T&& v) const { inner_->set(std::move(v)); }
 
@@ -164,9 +194,8 @@ private:
 
 // Creates an observable state holder, e.g.:
 //   auto count = mutableStateOf(0);
-//   count = count + 1;                 // write
-//   Text(std::to_string(count));       // read
-//   count->set(count->get() + 1);      // classic style still works
+//   count += 1;                        // write
+//   Text(std::format("{}", count));    // read
 template <typename T>
 State<T> mutableStateOf(T v) {
     return State<T>(std::make_shared<MutableState<T>>(std::move(v)));
@@ -251,3 +280,12 @@ State<T> state(std::string_view key, T initial = T{}) {
 
 } // namespace v1
 } // namespace miune
+
+// A State formats as its value: std::format("{:.1f} kn", speed).
+template <typename T>
+struct std::formatter<miune::State<T>> : std::formatter<T> {
+    template <typename Context>
+    auto format(const miune::State<T>& state, Context& context) const {
+        return std::formatter<T>::format(state.value(), context);
+    }
+};

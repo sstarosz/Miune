@@ -28,8 +28,8 @@ so an idle window costs **zero** GPU work.
   }
   ```
 - **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
-  `State<T>` handle: reads are implicit (`g_passes`), writes are assignment
-  (`count = count + 1`), and classic `->get()` / `->set()` still work. Reads
+  `State<T>` handle that acts as its value: `count` reads it, `count = count + 1`
+  or `count += 1` writes it. Reads
   inside a composable register dependencies; writes invalidate exactly those
   groups.
 - **Targeted recomposition** — a state write re-runs only the groups that
@@ -283,21 +283,31 @@ Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 
 ## Reading and changing a state
 
-A `State` has a word for each thing done with it:
+A `State` acts as the value in it:
 
 ```cpp
-Text(std::to_string(count.value()));             // looks at the value, no copy
-count.set(count.value() + 1);                    // writes a new value
+Text(std::format("Clicked {} times", count));    // reads it
+count = count + 1;                               // writes it, and redraws who read it
+count += 1;                                      // the same; -=, ++ and -- work too
+const Track& now = track;                        // looks at a large value, no copy
+```
+
+Each of these has a word too, for a member of the value or where a word is clearer:
+
+```cpp
+Text(track.value().name);                        // looks at the value, no copy
+choice.set(Choice{.speed = 4});                  // writes a new value
 choice.update([](Choice& c) { c.speed = 5; });   // changes a part, in place
 const Choice mine = choice.copy();               // a copy to keep
 ```
 
-- **`value()`** returns a `const T&`, good until the next write. Take it as
-  `const Choice& now = choice.value();`: without the `&` it is a copy.
-- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`: another thread may
-  write it at any moment, so `view.value()` does not compile. A copy of a small value costs
-  little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
-- The older forms (`count = 5`, `*count`, `count.get()`, the implicit read) still work.
+- **A reference** from `value()` or `const Track& now = track;` is good until the next write.
+- **`auto now = count;`** is a second handle to the same state, not its value. Write
+  `const int now = count;` for the value.
+- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`, `+=` or `++`: another
+  thread may write it at any moment, so `view.value()` does not compile. A copy of a small value
+  costs little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
+- The older forms (`*count`, `count.get()`, `count->set(5)`) still work.
 
 ## What a section keeps
 
