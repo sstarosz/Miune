@@ -283,20 +283,20 @@ Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 
 ## Reading and changing a state
 
-A `State` and a `SharedState` have a word for each thing done with them:
+A `State` has a word for each thing done with it:
 
 ```cpp
 Text(std::to_string(count.value()));             // looks at the value, no copy
 count.set(count.value() + 1);                    // writes a new value
 choice.update([](Choice& c) { c.speed = 5; });   // changes a part, in place
-const RunView mine = view.copy();                // a copy to keep
+const Choice mine = choice.copy();               // a copy to keep
 ```
 
 - **`value()`** returns a `const T&`, good until the next write. Take it as
-  `const RunView& run = view.value();`: without the `&` it is a copy.
-- **`SharedState::value()`** works only while a section is built or drawn, where the
-  value stays the same. In a button's action, an effect or another thread it throws
-  `std::logic_error`; use `copy()` there.
+  `const Choice& now = choice.value();`: without the `&` it is a copy.
+- **A `SharedState`** has `set`, `update` and `copy`, but no `value()`: another thread may
+  write it at any moment, so `view.value()` does not compile. A copy of a small value costs
+  little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
 - The older forms (`count = 5`, `*count`, `count.get()`, the implicit read) still work.
 
 ## What a section keeps

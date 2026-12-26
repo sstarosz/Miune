@@ -2,7 +2,6 @@
 // update() and copy().
 
 #include <cstdio>
-#include <stdexcept>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -52,8 +51,14 @@ struct Track {
 
 static_assert(std::is_same_v<decltype(State<Track>().value()), const Track&>);
 static_assert(std::is_same_v<decltype(State<Track>().copy()), Track>);
-static_assert(std::is_same_v<decltype(SharedState<Track>().value()), const Track&>);
 static_assert(std::is_same_v<decltype(SharedState<Track>().copy()), Track>);
+
+// Another thread may write a SharedState at any moment, so it hands out no
+// reference to its value.
+template <typename S>
+concept HasValue = requires(const S& state) { state.value(); };
+static_assert(HasValue<State<Track>>);
+static_assert(!HasValue<SharedState<Track>>);
 
 void test_value_does_not_copy() {
     const auto track = mutableStateOf(Track{});
@@ -93,47 +98,49 @@ void test_set() {
     CHECK(count.value() == 2);
 }
 
-// While a section is built, a state that other threads write stays the same,
-// so value() can hand out a reference to it.
-void test_shared_value_in_a_section() {
-    const SharedState<Track> track;
-    track.update([](Track& changed) { changed.points = {1, 2, 3}; });
-    const Track* seen = nullptr;
-    bool same = false;
-    Track::copies = 0;
+// While a section is built, a state that other threads write stays the same.
+void test_shared_copy_in_a_section() {
+    const SharedState<int> count(5);
+    int first = 0, second = 0;
     test::Scene scene(elementRoot([&] {
-        const Track& now = track.value();
-        same = &now == &track.value();
-        seen = &now;
-        return Text(std::to_string(now.points.size()) + " points");
+        first = count.copy();
+        std::thread([count] { count.set(6); }).join();
+        second = count.copy();
+        return Text(std::to_string(second));
     }));
-    CHECK(scene.canvas.findText("3 points") != nullptr);
-    CHECK(same);
-    CHECK(seen != nullptr);
+    CHECK(first == 5);
+    CHECK(second == 5);
+    CHECK(count.copy() == 6);
+}
 
+// A write on another thread redraws the section that read a copy.
+void test_shared_copy_redraws() {
+    const SharedState<Track> track;
+    test::Scene scene(elementRoot(
+        [track] { return Text(std::to_string(track.copy().points.size()) + " points"); }));
+    CHECK(scene.canvas.findText("0 points") != nullptr);
     std::thread([track] { track.update([](Track& changed) { changed.points.push_back(4); }); })
         .join();
     scene.frame();
-    CHECK(scene.canvas.findText("4 points") != nullptr);
+    CHECK(scene.canvas.findText("1 points") != nullptr);
     CHECK(scene.errors.empty());
 }
 
-// Outside a section another thread may write at any moment: value() refuses,
-// and copy() is the way.
-void test_shared_value_elsewhere() {
+// An action and another thread get the newest value.
+void test_shared_copy_elsewhere() {
     const SharedState<int> count(5);
-    bool refused = false;
-    try {
-        (void)count.value();
-    } catch (const std::logic_error&) {
-        refused = true;
-    }
-    CHECK(refused);
-    CHECK(count.copy() == 5);
+    int inAction = 0;
+    test::Scene scene(elementRoot([&] {
+        return Button("read", Modifier{}.clickable([&] { inAction = count.copy(); }));
+    }));
+    count.set(6);
+    scene.clickText("read");
+    CHECK(inAction == 6);
 
     int onThread = 0;
     std::thread([count, &onThread] { onThread = count.copy(); }).join();
-    CHECK(onThread == 5);
+    CHECK(onThread == 6);
+    CHECK(scene.errors.empty());
 }
 
 } // namespace
@@ -142,8 +149,9 @@ int main() {
     test_value_does_not_copy();
     test_update_changes_in_place_and_redraws();
     test_set();
-    test_shared_value_in_a_section();
-    test_shared_value_elsewhere();
+    test_shared_copy_in_a_section();
+    test_shared_copy_redraws();
+    test_shared_copy_elsewhere();
     std::printf("State tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

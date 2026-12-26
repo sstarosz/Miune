@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -51,19 +50,8 @@ public:
     operator T() const { return get(); }
     T operator*() const { return get(); }
 
-    // Looks at the value of this frame, without a copy. Only while a section is
-    // built or drawn, where the value stays the same; anywhere else another
-    // thread may write it, so this throws std::logic_error. Use copy() there.
-    [[nodiscard]] const T& value() const {
-        Composer* c = detail::tlsCurrentComposer;
-        if (!c || c->activeGroupId() < 0) {
-            throw std::logic_error(
-                "miune: value() of a state that other threads write works only while a section "
-                "is built or drawn. Use copy() here.");
-        }
-        return data_->shownBy(*c)->get();
-    }
-    // A copy of the newest value, on any thread.
+    // A copy of the value, the same as get(). There is no value() to look at it
+    // without a copy: another thread may write it at any moment.
     [[nodiscard]] T copy() const { return get(); }
 
     // As with State, what is const is the handle, not the value.
