@@ -23,7 +23,9 @@
 #include <utility>
 
 #include "../paint_frame.hpp"
+#include "fractional-scale-v1-client-protocol.h"
 #include "keyboard.hpp"
+#include "viewporter-client-protocol.h"
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
 #include "miune/backend/wayland/wayland_window.hpp"
 
@@ -98,6 +100,7 @@ private:
     void bind(wl_registry* registry, std::uint32_t name, std::string_view interface,
               std::uint32_t version);
     void configure(libdecor_configuration* configuration);
+    void setScale(float scale);
     void seatCapabilities(std::uint32_t capabilities);
     void listenToPointer();
     void listenToKeyboard();
@@ -128,8 +131,16 @@ private:
     std::unique_ptr<wl_pointer, Releases<wl_pointer_destroy>> m_pointer;
     std::unique_ptr<wl_keyboard, Releases<wl_keyboard_destroy>> m_keyboard;
     std::unique_ptr<wl_cursor_theme, Releases<wl_cursor_theme_destroy>> m_cursorTheme;
+    // Both or neither: a desktop without them enlarges the window itself.
+    std::unique_ptr<wp_viewporter, Releases<wp_viewporter_destroy>> m_viewporter;
+    std::unique_ptr<wp_fractional_scale_manager_v1,
+                    Releases<wp_fractional_scale_manager_v1_destroy>>
+        m_scales;
     std::unique_ptr<wl_surface, Releases<wl_surface_destroy>> m_cursorSurface;
+    std::unique_ptr<wp_viewport, Releases<wp_viewport_destroy>> m_cursorViewport;
     std::unique_ptr<wl_surface, Releases<wl_surface_destroy>> m_surface;
+    std::unique_ptr<wp_viewport, Releases<wp_viewport_destroy>> m_viewport;
+    std::unique_ptr<wp_fractional_scale_v1, Releases<wp_fractional_scale_v1_destroy>> m_scale;
     std::unique_ptr<libdecor, Releases<libdecor_unref>> m_decorations;
     std::unique_ptr<libdecor_frame, Releases<libdecor_frame_unref>> m_window;
     // Exists until the next frame may be drawn.
@@ -210,6 +221,17 @@ bool App::Window::open() {
                 .width = m_config.width,
                 .height = m_config.height};
 
+    if (m_viewporter && m_scales) {
+        m_viewport.reset(wp_viewporter_get_viewport(m_viewporter.get(), m_surface.get()));
+        m_scale.reset(
+            wp_fractional_scale_manager_v1_get_fractional_scale(m_scales.get(), m_surface.get()));
+        static constexpr wp_fractional_scale_v1_listener kScale = {
+            .preferred_scale = [](void* data, wp_fractional_scale_v1*, std::uint32_t scale) {
+                static_cast<Window*>(data)->setScale(static_cast<float>(scale) / 120.f);
+            }};
+        wp_fractional_scale_v1_add_listener(m_scale.get(), &kScale, this);
+    }
+
     // The errors come without a pointer to the window; it finds the closed
     // connection by itself.
     static libdecor_interface errors = {
@@ -246,6 +268,11 @@ void App::Window::bind(wl_registry* registry, std::uint32_t name, std::string_vi
         m_compositor.reset(static_cast<wl_compositor*>(take(wl_compositor_interface, 4)));
     } else if (interface == wl_shm_interface.name) {
         m_shm.reset(static_cast<wl_shm*>(take(wl_shm_interface, 1)));
+    } else if (interface == wp_viewporter_interface.name) {
+        m_viewporter.reset(static_cast<wp_viewporter*>(take(wp_viewporter_interface, 1)));
+    } else if (interface == wp_fractional_scale_manager_v1_interface.name) {
+        m_scales.reset(static_cast<wp_fractional_scale_manager_v1*>(
+            take(wp_fractional_scale_manager_v1_interface, 1)));
     } else if (interface == wl_seat_interface.name && !m_seat) {
         m_seatVersion = std::min(version, 8u);
         m_seat.reset(static_cast<wl_seat*>(take(wl_seat_interface, 8)));
@@ -278,6 +305,15 @@ void App::Window::configure(libdecor_configuration* configuration) {
     m_configured = true;
     m_target.width = width;
     m_target.height = height;
+}
+
+// The window moved to a screen with another scale, or the scale was changed.
+void App::Window::setScale(float scale) {
+    if (!(scale > 0.f) || scale == m_target.scale) return;
+    m_target.scale = scale;
+    m_resized = true;
+    m_cursorTheme.reset(); // has pictures of the old size
+    m_shownCursor.reset();
 }
 
 // ---- mouse --------------------------------------------------------------------
@@ -411,11 +447,17 @@ void App::Window::showCursor() {
     m_shownCursor = cursor;
     if (!m_cursorTheme) {
         const char* size = std::getenv("XCURSOR_SIZE");
-        const int pixels = size ? std::atoi(size) : 0;
-        m_cursorTheme.reset(wl_cursor_theme_load(std::getenv("XCURSOR_THEME"),
-                                                 pixels > 0 ? pixels : 24, m_shm.get()));
-        m_cursorSurface.reset(wl_compositor_create_surface(m_compositor.get()));
+        const int dips = size ? std::atoi(size) : 0;
+        const float pixels = static_cast<float>(dips > 0 ? dips : 24) * m_target.scale;
+        m_cursorTheme.reset(wl_cursor_theme_load(
+            std::getenv("XCURSOR_THEME"), static_cast<int>(std::lround(pixels)), m_shm.get()));
         if (!m_cursorTheme) return;
+        if (!m_cursorSurface) {
+            m_cursorSurface.reset(wl_compositor_create_surface(m_compositor.get()));
+            if (m_viewport)
+                m_cursorViewport.reset(
+                    wp_viewporter_get_viewport(m_viewporter.get(), m_cursorSurface.get()));
+        }
     }
     const CursorNames names = cursorNames(cursor);
     wl_cursor* shape = nullptr;
@@ -426,8 +468,14 @@ void App::Window::showCursor() {
     if (!shape || shape->image_count == 0) return;
     wl_cursor_image& image = *shape->images[0];
     wl_surface* surface = m_cursorSurface.get();
-    wl_pointer_set_cursor(m_pointer.get(), m_pointerSerial, surface,
-                          static_cast<int>(image.hotspot_x), static_cast<int>(image.hotspot_y));
+    const auto inDips = [this](std::uint32_t pixels) {
+        return static_cast<int>(std::lround(static_cast<float>(pixels) / m_target.scale));
+    };
+    wl_pointer_set_cursor(m_pointer.get(), m_pointerSerial, surface, inDips(image.hotspot_x),
+                          inDips(image.hotspot_y));
+    if (m_cursorViewport)
+        wp_viewport_set_destination(m_cursorViewport.get(), std::max(1, inDips(image.width)),
+                                    std::max(1, inDips(image.height)));
     wl_surface_attach(surface, wl_cursor_image_get_buffer(&image), 0, 0);
     wl_surface_damage(surface, 0, 0, static_cast<int>(image.width), static_cast<int>(image.height));
     wl_surface_commit(surface);
@@ -499,6 +547,8 @@ void App::Window::leaveScreen() {
     m_canvas.emplace(); // the old one draws on the surface
     m_frame.reset();
     m_window.reset();
+    m_scale.reset();
+    m_viewport.reset();
     m_surface.reset();
     if (m_display) wl_display_flush(m_display.get());
 }
@@ -542,6 +592,7 @@ void App::Window::paint() {
         if (!m_canvas->ok()) return; // the next round starts a new one
     }
     const bool fresh = std::exchange(m_resized, false) || !started;
+    if (m_viewport) wp_viewport_set_destination(m_viewport.get(), m_target.width, m_target.height);
     m_composer.setViewport(m_target.width, m_target.height);
     runEffects();
     if (!m_composer.update() && !fresh) return;
