@@ -91,7 +91,7 @@ private:
 // ---------------------------------------------------------------------------
 // State<T> — the ergonomic handle to observable state returned by
 // mutableStateOf() / watch(). Cheap to copy (copies share the same
-// underlying storage), so it is safe to capture in composables and callbacks
+// underlying storage), so it is safe to capture in sections and callbacks
 // by value. Reads are implicit, writes are assignment:
 //
 //   static State<int> count = mutableStateOf(0);
@@ -205,7 +205,7 @@ State<T> mutableStateOf(T v) {
 // Named state store — Compose ViewModel / CompositionLocal analog.
 //
 // state() returns the same State everywhere it is called, so shared state can
-// be reached from any composable or app-loop callback without threading it
+// be reached from any section or app-loop callback without threading it
 // through parameters. Prefer a typed key so the type and name are written
 // once:
 //
@@ -223,7 +223,7 @@ State<T> mutableStateOf(T v) {
 // The initial value is only used the first time a key is accessed; later
 // calls return the existing state (a copy that shares the same storage). A
 // key must always map to the same type. Reads/writes behave exactly like any
-// other State: reads inside a composable record a dependency, writes mark the
+// other State: reads inside a section record a dependency, writes mark the
 // reading groups dirty. The store lives for the lifetime of the app
 // (single-threaded UI loop — no locking needed).
 // ---------------------------------------------------------------------------

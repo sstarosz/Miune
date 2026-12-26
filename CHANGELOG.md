@@ -20,6 +20,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Section:** a function that returns an `Element` is now called a section everywhere, and
+  `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no

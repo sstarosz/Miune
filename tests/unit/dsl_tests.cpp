@@ -163,7 +163,7 @@ static void test_dsl_basic_tree() {
     std::printf("ok: DSL basic tree + layout\n");
 }
 
-// A state write must recompose only the Composable section that read it —
+// A state write must recompose only the section that read it —
 // not parents or unrelated siblings.
 static void test_dsl_targeted_recomposition() {
     int rootRuns = 0, aRuns = 0, bRuns = 0;
@@ -208,7 +208,7 @@ static void test_dsl_targeted_recomposition() {
                 aRuns, bRuns, rootRuns);
 }
 
-// Conditional content via `cond ? Composable(fn) : Element::none()`.
+// Conditional content via `cond ? Section(fn) : Element::none()`.
 static void test_dsl_conditional() {
     auto show = mutableStateOf(true);
     int visibleRuns = 0;
@@ -221,7 +221,7 @@ static void test_dsl_conditional() {
 
     Composer comp(elementRoot([&]() -> Element {
         return Column(
-            show->get() ? Composable(visible) : Element::none(),
+            show->get() ? Section(visible) : Element::none(),
             Text("tail")
         );
     }));
@@ -255,7 +255,7 @@ static void test_dsl_parent_recomposes_first() {
         return Text(std::to_string(value->get()));
     };
     Composer comp(elementRoot([&]() -> Element {
-        return Column(show->get() ? Composable(section) : Element::none());
+        return Column(show->get() ? Section(section) : Element::none());
     }));
     comp.update();
     CHECK(sectionRuns == 1);
@@ -283,7 +283,7 @@ static void test_dsl_store() {
     };
 
     Composer comp(elementRoot([&]() -> Element {
-        return Composable(section);
+        return Section(section);
     }));
     comp.setViewport(100, 100);
 
@@ -456,8 +456,8 @@ static void test_dsl_fill_fraction() {
     std::printf("ok: DSL fillMaxWidth(fraction) layout\n");
 }
 
-// Reusable composables (functions returning Element, called multiple times).
-static void test_dsl_reusable_composables() {
+// Reusable sections (functions returning Element, called multiple times).
+static void test_dsl_reusable_sections() {
     RecordingCanvas cv;
     auto card = [](std::string_view cap, long long val) -> Element {
         return Box(
@@ -489,11 +489,11 @@ static void test_dsl_reusable_composables() {
         return false;
     });
     CHECK(texts.size() == 4);                 // 2 cards x 2 texts
-    std::printf("ok: DSL reusable composables (texts=%zu)\n", texts.size());
+    std::printf("ok: DSL reusable sections (texts=%zu)\n", texts.size());
 }
 
 // A bare zero-argument static function in a child list is auto-wrapped into
-// its own recomposition group (== Composable(fn)).
+// its own recomposition group (== Section(fn)).
 static Element BareStaticSection() {
     return Text("bare-static");
 }
@@ -515,9 +515,9 @@ static void test_dsl_bare_static_function() {
     std::printf("ok: DSL bare static section function\n");
 }
 
-// Composable(fn, args...) — a parameterized section: fn and its args are
+// Section(fn, args...) — a parameterized section: fn and its args are
 // captured by value (State handles share storage) and deferred into a group.
-static void test_dsl_composable_with_args() {
+static void test_dsl_section_with_args() {
     int runs = 0;
     auto tick = mutableStateOf(0);
     auto section = [&](State<int> s) -> Element {
@@ -526,7 +526,7 @@ static void test_dsl_composable_with_args() {
         return Text("X");
     };
     Composer comp(elementRoot([&]() -> Element {
-        return Composable(section, tick);
+        return Section(section, tick);
     }));
     comp.setViewport(200, 100);
     comp.update();
@@ -535,7 +535,7 @@ static void test_dsl_composable_with_args() {
     tick->set(1);
     comp.update();
     CHECK(runs == 2);                   // the parameterized section recomposed
-    std::printf("ok: DSL Composable(fn, args...) (runs=%d)\n", runs);
+    std::printf("ok: DSL Section(fn, args...) (runs=%d)\n", runs);
 }
 
 // A section can export its local state into an external sink; writes to the
@@ -552,7 +552,7 @@ static void test_dsl_state_sink_export() {
         return Text("X");
     };
     Composer comp(elementRoot([&]() -> Element {
-        return Composable(section, std::ref(sink));
+        return Section(section, std::ref(sink));
     }));
     comp.setViewport(200, 100);
     comp.update();
@@ -700,7 +700,7 @@ static void test_dsl_draw() {
 static void test_dsl_element_root() {
     RecordingCanvas cv;
     // Deferred root (like passing a section function to App).
-    Composer comp(elementRoot(Composable([]() -> Element {
+    Composer comp(elementRoot(Section([]() -> Element {
         return Column(Modifier{}, Text("x"));
     })));
     comp.setMeasureCanvas(&cv);
@@ -874,7 +874,7 @@ static void test_dsl_theme_survives_isolated_recompose() {
     auto ticks = mutableStateOf(0);
     Composer comp(elementRoot([ticks]() -> Element {
         return WithTheme(Theme::Dark(), [ticks]() -> Element {
-            return Column(Modifier{}, Composable(ThemeNestedTick, ticks));
+            return Column(Modifier{}, Section(ThemeNestedTick, ticks));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -906,7 +906,7 @@ static void test_dsl_theme_toggle_then_isolated_recompose() {
     auto ticks = mutableStateOf(0);
     Composer comp(elementRoot([dark, ticks]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [ticks]() -> Element {
-            return Column(Modifier{}, Composable(ThemeNestedTick, ticks));
+            return Column(Modifier{}, Section(ThemeNestedTick, ticks));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -1075,9 +1075,9 @@ int main() {
     test_dsl_row_weight();
     test_weight_ignores_content_size();
     test_dsl_fill_fraction();
-    test_dsl_reusable_composables();
+    test_dsl_reusable_sections();
     test_dsl_bare_static_function();
-    test_dsl_composable_with_args();
+    test_dsl_section_with_args();
     test_dsl_state_sink_export();
     test_dsl_named_state_store();
     test_dsl_typed_state_key();

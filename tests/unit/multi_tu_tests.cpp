@@ -17,7 +17,7 @@ int main() {
     // so both files must also agree on the same TLS plumbing.
     auto ticks = mutableStateOf(0);
     Composer comp(elementRoot([ticks]() -> Element {
-        return Column(Composable(otherUnitSection, ticks), Text("main"));
+        return Column(Section(otherUnitSection, ticks), Text("main"));
     }));
     comp.update();
     comp.runEffects(10);

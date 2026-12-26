@@ -1,7 +1,7 @@
 // Miune — the recomposition engine.
 //
 // Modeled after Jetpack Compose:
-//  - composable functions emit nodes into a slot table (here: groups)
+//  - sections emit nodes into a slot table (here: groups)
 //  - reading a MutableState inside a group records a dependency
 //  - writing a MutableState marks exactly the reading groups dirty
 //  - update() re-runs dirty groups ("recomposition"), reconciles the emitted
@@ -133,7 +133,7 @@ struct SectionId {
 
 } // namespace detail
 
-// The unit of recomposition: one composable call site.
+// The unit of recomposition: one section call site.
 struct Group {
     int id = -1;
     detail::SectionId section;
@@ -251,7 +251,7 @@ public:
 
     // ---- error handling ---------------------------------------------------
     // Production hardening: nothing inside the engine ever lets a user-code
-    // exception escape. Coroutine bodies, composable bodies, and click
+    // exception escape. Coroutine bodies, section bodies, and click
     // handlers that throw are caught, reported through this handler, and the
     // engine keeps running (the failing piece is left dead / retried).
     // The default handler prints to stderr.
@@ -386,7 +386,7 @@ public:
     template <typename F>
     void trackReads(int groupId, F&& fn);
 
-    // Id of the group whose composable body is currently executing.
+    // Id of the group whose section body is currently executing.
     int activeGroupId() const {
         return groupStack_.empty() ? -1 : groupStack_.back()->id;
     }
@@ -401,7 +401,7 @@ public:
 
     // The root scene node (after the first layout pass).
     Node* rootNode() const { return rootNode_; }
-    // The group of the root composable, from which all nodes are reached; null
+    // The group of the root section, from which all nodes are reached; null
     // before the first update().
     const Group* rootGroup() const { return root_; }
 
@@ -620,7 +620,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// ComposeScope — the handle passed to composable functions (LEGACY).
+// ComposeScope — the handle passed to sections (LEGACY).
 //
 // This is the classic front-end's handle; the expression-tree DSL in
 // <miune/core/element.hpp> is the recommended API for new code. ComposeScope
@@ -664,7 +664,7 @@ public:
     // Define a recomposition boundary. State read inside f only recomposes
     // this group, not its parent. The lambda may take (ComposeScope&) or ().
     template <typename F>
-    void composable(F&& f, const detail::SectionId& section = {}) {
+    void section(F&& f, const detail::SectionId& section = {}) {
         Group* g = comp_.beginNestedGroup([f = std::forward<F>(f)](ComposeScope& s) mutable {
             if constexpr (std::is_invocable_v<F&, ComposeScope&>) f(s);
             else f();
@@ -863,7 +863,7 @@ template <typename F>
 inline void Composer::trackReads(int groupId, F&& fn) {
     if (groupId < 0 || groupId >= static_cast<int>(groups_.size()) ||
         !groups_[static_cast<size_t>(groupId)]->active) {
-        fn();   // not built by a composable: nothing to recompose
+        fn();   // not built by a section: nothing to recompose
         return;
     }
     Group& g = *groups_[static_cast<size_t>(groupId)];
@@ -907,7 +907,7 @@ inline void Composer::runGroupBody(Group& g) {
     }
 
     // Save the previous TLS composer: a nested group (e.g. a LaunchedEffect
-    // group or a Composable section) can be run in the middle of an enclosing
+    // group or a section) can be run in the middle of an enclosing
     // composition. Unconditionally resetting to nullptr here would leave the
     // enclosing group's LATER state reads untracked, so they'd never trigger
     // recomposition.

@@ -185,7 +185,7 @@ void test_inner_parts_go_first() {
     };
     const auto Screen = [&log, &shown, &Panel] {
         store<Witness>(log, 'o');
-        return Column(If(shown, Panel), Composable(Panel));
+        return Column(If(shown, Panel), Section(Panel));
     };
     {
         test::Scene scene(elementRoot(Screen));
@@ -259,7 +259,7 @@ void test_sections_that_take_turns() {
     const auto first = mutableStateOf(true);
     test::Scene scene(elementRoot([first] {
         return Column(If(first.value(), Note, Counter),
-                      first.value() ? Composable(Sized, 1) : Composable(Named, 2),
+                      first.value() ? Section(Sized, 1) : Section(Named, 2),
                       If(first.value(), [] { return Sized(3); }, [] { return Sized(4); }));
     }));
     CHECK(scene.canvas.findText("note 100") != nullptr);

@@ -10,7 +10,7 @@ them with `cmake --build --preset default` and run them from
 [`demo/main.cpp`](demo/main.cpp) · `miune_demo`
 
 A counter, a toggle with conditional content, text fields, a slider, an animated
-progress bar and a long selectable list. Every card is its own composable, so a
+progress bar and a long selectable list. Every card is its own section, so a
 click recomposes only that card. Animation and periodic work run as
 `LaunchedEffect` coroutines inside the composition.
 
