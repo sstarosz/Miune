@@ -1,7 +1,8 @@
 // Miune - tests for reading and changing a state with words: value(), set(),
-// update() and copy().
+// update() and copy(), and for a State that acts as its value.
 
 #include <cstdio>
+#include <format>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -59,6 +60,76 @@ template <typename S>
 concept HasValue = requires(const S& state) { state.value(); };
 static_assert(HasValue<State<Track>>);
 static_assert(!HasValue<SharedState<Track>>);
+
+// A State reads as its value without a copy, except from a temporary, which may
+// take its value with it.
+static_assert(std::is_same_v<decltype(std::declval<const State<Track>&>().operator const Track&()),
+                             const Track&>);
+static_assert(std::is_convertible_v<State<Track>, Track>);
+
+// += is there only when the value has it.
+template <typename T, typename V>
+concept CanAdd = requires(const State<T>& state, const V& by) { state += by; };
+static_assert(CanAdd<int, int>);
+static_assert(CanAdd<std::string, const char*>);
+static_assert(!CanAdd<Track, int>);
+static_assert(!CanAdd<int, std::string>);
+
+template <typename S>
+concept CanIncrement = requires(const S& state) { ++state; };
+static_assert(CanIncrement<State<int>>);
+static_assert(!CanIncrement<State<std::string>>);
+static_assert(!CanIncrement<SharedState<int>>);
+
+void test_reads_as_its_value() {
+    const auto track = mutableStateOf(Track{});
+    Track::copies = 0;
+    const Track& now = track;
+    CHECK(&now == &track.value());
+    CHECK(Track::copies == 0);
+
+    const auto speed = mutableStateOf(12.34);
+    CHECK(std::format("{:.1f} kn", speed) == "12.3 kn");
+    const int whole = mutableStateOf(7);
+    CHECK(whole == 7);
+}
+
+void test_changes_as_its_value() {
+    const auto count = mutableStateOf(1);
+    count = count + 1;
+    CHECK(count == 2);
+    count += 5;
+    CHECK(count == 7);
+    count -= 3;
+    CHECK(count == 4);
+    ++count;
+    ++count;
+    --count;
+    CHECK(count == 5);
+    count += count;
+    CHECK(count == 10);
+
+    const auto name = mutableStateOf(std::string("Mi"));
+    name += "une";
+    CHECK(name.value() == "Miune");
+}
+
+// Each operator redraws the section, and reading in std::format counts as a read.
+void test_operators_redraw() {
+    test::Scene scene(elementRoot([] {
+        const auto count = watch(0);
+        return Column(Text(std::format("count {}", count)),
+                      Button("add", Modifier{}.clickable([count] { count += 2; })),
+                      Button("next", Modifier{}.clickable([count] { ++count; })));
+    }));
+    CHECK(scene.canvas.findText("count 0") != nullptr);
+    scene.clickText("add");
+    scene.frame();
+    CHECK(scene.canvas.findText("count 2") != nullptr);
+    scene.clickText("next");
+    scene.frame();
+    CHECK(scene.canvas.findText("count 3") != nullptr);
+}
 
 void test_value_does_not_copy() {
     const auto track = mutableStateOf(Track{});
@@ -146,6 +217,9 @@ void test_shared_copy_elsewhere() {
 } // namespace
 
 int main() {
+    test_reads_as_its_value();
+    test_changes_as_its_value();
+    test_operators_redraw();
     test_value_does_not_copy();
     test_update_changes_in_place_and_redraws();
     test_set();
