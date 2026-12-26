@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <source_location>
 #include <utility>
 #include <vector>
 
@@ -151,10 +152,11 @@ SharedState<T> sharedStateOf(T v) {
 // watch() for a value that any thread may write: a part keeps it, and what reads
 // it is redrawn when it changes.
 template <typename T>
-[[nodiscard]] SharedState<T> watchAcrossThreads(T value) {
+[[nodiscard]] SharedState<T>
+watchAcrossThreads(T value, std::source_location where = std::source_location::current()) {
     detail::checkWatched<T>();
-    return detail::tlsCurrentComposer->template keep<SharedState<T>>(
-        [&] { return SharedState<T>(std::move(value)); });
+    return detail::keepInSection<SharedState<T>>(
+        [&] { return SharedState<T>(std::move(value)); }, where);
 }
 
 } // namespace v1

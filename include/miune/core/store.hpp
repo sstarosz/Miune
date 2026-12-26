@@ -9,13 +9,15 @@
 // A value that another thread writes: watchAcrossThreads() in shared_state.hpp.
 //
 // Like the hooks of other libraries, these find their object by the order of
-// the calls: call them on every run of the part, not inside an `if`.
+// the calls: call them on every run of the part, not inside an `if`. A call that
+// comes out of order, or outside of a section, throws a std::logic_error.
 
 #pragma once
 
 #include <concepts>
 #include <memory>
 #include <ranges>
+#include <source_location>
 #include <type_traits>
 #include <utility>
 
@@ -45,10 +47,11 @@ constexpr void checkWatched() {
 
 // Keeps a value, and redraws what reads it when it changes.
 template <typename T>
-[[nodiscard]] State<T> watch(T value) {
+[[nodiscard]] State<T> watch(T value,
+                             std::source_location where = std::source_location::current()) {
     detail::checkWatched<T>();
-    return detail::tlsCurrentComposer->template keep<State<T>>(
-        [&] { return State<T>(std::make_shared<MutableState<T>>(std::move(value))); });
+    return detail::keepInSection<State<T>>(
+        [&] { return State<T>(std::make_shared<MutableState<T>>(std::move(value))); }, where);
 }
 
 // Keeps an object made from args. Changing it redraws nothing.
@@ -62,7 +65,7 @@ T& store(Args&&... args) {
                   "itself, such as std::string or std::vector.");
     static_assert(std::is_constructible_v<T, Args...>,
                   "miune: the object cannot be made from these arguments.");
-    return detail::tlsCurrentComposer->template keep<T>(
+    return detail::keepInSection<T>(
         [&]() -> T { return T(std::forward<Args>(args)...); });
 }
 
@@ -80,7 +83,8 @@ private:
 
 // Calls make once, and keeps what it returned, only to read.
 template <typename F>
-[[nodiscard]] auto storeResultOf(F&& make) {
+[[nodiscard]] auto storeResultOf(F&& make,
+                                 std::source_location where = std::source_location::current()) {
     static_assert(std::invocable<F&>,
                   "miune: pass the function itself, storeResultOf(load). With load() the work "
                   "would be done again on every redraw.");
@@ -89,8 +93,8 @@ template <typename F>
         static_assert(!detail::borrowsData<T>,
                       "miune: the function returns a type that only points at data. Return the "
                       "data itself, such as std::string or std::vector.");
-        return StoredResult<T>(detail::tlsCurrentComposer->template keep<StoredResult<T>>(
-            [&] { return StoredResult<T>(std::make_shared<const T>(make())); }));
+        return StoredResult<T>(detail::keepInSection<StoredResult<T>>(
+            [&] { return StoredResult<T>(std::make_shared<const T>(make())); }, where));
     }
 }
 

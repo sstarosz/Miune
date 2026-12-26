@@ -21,6 +21,8 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <source_location>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -71,15 +73,28 @@ public:
     KeptObjects& operator=(const KeptObjects&) = delete;
     ~KeptObjects() { shrinkTo(0); }
 
-    // The object at index, made by make() if it is not there yet or has another type.
+    // The object at index, made by make() if it is not there yet. `where` is the line
+    // that asks for it, or empty. With `strict`, the call at index must be the same one
+    // on every run; without it, another one replaces the object.
     template <typename T, typename F>
-    T& at(std::size_t index, F& make) {
+    T& at(std::size_t index, F& make, const std::source_location& where, bool strict) {
         if (index < m_objects.size()) {
-            if (auto* kept = dynamic_cast<Kept<T>*>(m_objects[index].get())) {
+            auto* kept = dynamic_cast<Kept<T>*>(m_objects[index].get());
+            if (strict && (kept == nullptr || !sameCall(kept->where, where))) {
+                throw std::logic_error(
+                    "miune: a section kept something else at this call the last time it ran" +
+                    (where.line() == 0 ? std::string()
+                                       : " (" + std::string(where.file_name()) + ":" +
+                                             std::to_string(where.line()) + ")") +
+                    ". Call watch(), store() and the like on every run and in the same order, "
+                    "not in an `if`.");
+            }
+            if (kept != nullptr) {
                 return kept->object;
             }
         }
         auto made = std::make_unique<Kept<T>>(make);
+        made->where = where;
         T& object = made->object;
         if (index < m_objects.size()) {
             m_objects[index] = std::move(made);
@@ -96,6 +111,11 @@ public:
     }
 
 private:
+    static bool sameCall(const std::source_location& a, const std::source_location& b) {
+        return a.line() == b.line() && a.column() == b.column() &&
+               std::string_view(a.file_name()) == b.file_name();
+    }
+
     struct AnyKept {
         AnyKept() = default;
         AnyKept(const AnyKept&) = delete;
@@ -108,10 +128,19 @@ private:
         template <typename F>
         explicit Kept(F& make) : object(make()) {}
         T object;
+        std::source_location where;
     };
 
     std::vector<std::unique_ptr<AnyKept>> m_objects;
 };
+
+[[noreturn]] inline void throwOutsideSection() {
+    throw std::logic_error(
+        "miune: watch(), store() and the like keep something for a section, so they work only "
+        "while its function runs, not in an action, a drawing function or a global. Call them at "
+        "the top of the section and use the result there. For a state outside of every section, "
+        "use mutableStateOf().");
+}
 
 // Which function a section is. Two sections that take turns at one place in the
 // tree must not get what the other one keeps.
@@ -151,6 +180,7 @@ struct Group {
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
     int keepCursor = 0;
+    bool building = false;   // its function runs now
     std::function<void()> onDeactivate;  // called when the group leaves composition
     // The theme in effect when this group last composed (a State copy, set
     // while inside a ThemeNode's subtree). State copies share storage with the
@@ -459,7 +489,7 @@ public:
     // The object of this call in the current group, made by make() the first
     // time. App code calls watch(), store() and storeResultOf() instead.
     template <typename T, typename F>
-    T& keep(F&& make);
+    T& keep(F&& make, const std::source_location& where = {});
 
 private:
     friend class ComposeScope;
@@ -737,6 +767,7 @@ inline int currentComposerGroupId() {
 inline void StateBase::recordRead(int groupId) const {
     Composer* c = detail::tlsCurrentComposer;
     if (!c || groupId < 0) return;
+    readBy_.store(std::this_thread::get_id(), std::memory_order_relaxed);
     if (readers_[c].insert(groupId).second) {
         c->groups_[static_cast<size_t>(groupId)]->deps.insert(this);
     }
@@ -755,6 +786,16 @@ inline void StateBase::forgetReader(Composer* composer, int groupId) const {
     if (it != readers_.end()) {
         it->second.erase(groupId);
         if (it->second.empty()) readers_.erase(it);
+        if (readers_.empty()) readBy_.store({}, std::memory_order_relaxed);
+    }
+}
+
+inline void StateBase::checkWriter() const {
+    const std::thread::id reader = readBy_.load(std::memory_order_relaxed);
+    if (reader != std::thread::id{} && reader != std::this_thread::get_id()) {
+        throw std::logic_error(
+            "miune: another thread wrote a State that the screen shows. Use "
+            "watchAcrossThreads() or a SharedState for a value that other threads write.");
     }
 }
 
@@ -854,10 +895,26 @@ inline T& Composer::emitKeyed(std::string key, Modifier m, Args&&... args) {
 }
 
 template <typename T, typename F>
-inline T& Composer::keep(F&& make) {
+inline T& Composer::keep(F&& make, const std::source_location& where) {
+    if (groupStack_.empty() || !groupStack_.back()->building) {
+        detail::throwOutsideSection();
+    }
     Group& group = *groupStack_.back();
-    return group.kept.at<T>(static_cast<std::size_t>(group.keepCursor++), make);
+    // Without a section id, as in the classic API, different code may take turns here.
+    const bool strict = group.section != detail::SectionId{};
+    return group.kept.at<T>(static_cast<std::size_t>(group.keepCursor++), make, where, strict);
 }
+
+namespace detail {
+// The object that watch(), store() and the like keep for the section that runs now.
+template <typename T, typename F>
+T& keepInSection(F&& make, const std::source_location& where = {}) {
+    if (tlsCurrentComposer == nullptr) {
+        throwOutsideSection();
+    }
+    return tlsCurrentComposer->template keep<T>(std::forward<F>(make), where);
+}
+} // namespace detail
 
 template <typename F>
 inline void Composer::trackReads(int groupId, F&& fn) {
@@ -891,6 +948,7 @@ inline void Composer::runGroupBody(Group& g) {
     g.deps.clear();
     g.fresh.clear();
     g.keepCursor = 0;
+    g.building = true;
 
     // Theme context: a group inside a ThemeNode's subtree records the theme
     // that was active when it composed. If the group later recomposes on its
@@ -917,11 +975,13 @@ inline void Composer::runGroupBody(Group& g) {
     try {
         if (g.fn) g.fn(scope());
     } catch (...) {
+        g.building = false;
         groupStack_.pop_back();
         detail::tlsCurrentComposer = prevTls;
         detail::tlsThemeState = prevTheme;
         throw;
     }
+    g.building = false;
     groupStack_.pop_back();
     detail::tlsCurrentComposer = prevTls;
     detail::tlsThemeState = prevTheme;
@@ -1566,7 +1626,10 @@ inline void Composer::focusNext(bool reverse) {
 inline void Composer::recomposeAll() {
     ++generation_;
     if (!compositionDone_) {
-        if (!root_) root_ = createGroup(nullptr, rootFn_);
+        if (!root_) {
+            root_ = createGroup(nullptr, rootFn_);
+            root_->section = detail::SectionId::of(rootFn_);
+        }
         try {
             runGroupBody(*root_);
             compositionDone_ = true;

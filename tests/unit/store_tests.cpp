@@ -272,6 +272,106 @@ void test_sections_that_take_turns() {
     CHECK(scene.canvas.findText("size 4") != nullptr);
 }
 
+bool contains(const std::vector<std::string>& errors, std::string_view text) {
+    return errors.size() == 1 && errors[0].find(text) != std::string::npos;
+}
+
+// A call that comes in an `if` would take the value of the call after it.
+void test_watch_in_an_if() {
+    const auto turbo = mutableStateOf(false);
+    test::Scene scene(elementRoot([turbo] {
+        if (turbo.value()) {
+            (void)watch(0);
+        }
+        const auto speed = watch(5);
+        return Text("speed " + std::to_string(speed.value()));
+    }));
+    turbo = true;
+    scene.frame();
+    CHECK(contains(scene.errors, "not in an `if`"));
+    CHECK(contains(scene.errors, "store_tests.cpp:"));
+    CHECK(scene.canvas.findText("speed 5") != nullptr);   // the last good screen stays
+
+    scene.errors.clear();
+    turbo = false;
+    scene.frame();
+    CHECK(scene.errors.empty());
+    CHECK(scene.canvas.findText("speed 5") != nullptr);
+}
+
+void test_store_in_an_if() {
+    const auto turbo = mutableStateOf(false);
+    test::Scene scene(elementRoot([turbo] {
+        if (turbo.value()) {
+            store<std::string>("boost");
+        }
+        return Text("speed " + std::to_string(store<Engine>(5).speed));
+    }));
+    turbo = true;
+    scene.frame();
+    CHECK(contains(scene.errors, "not in an `if`"));
+}
+
+// A call in a loop is the same call each time, and a loop may grow.
+void test_watch_in_a_loop() {
+    const auto count = mutableStateOf(1);
+    test::Scene scene(elementRoot([count] {
+        int sum = 0;
+        for (int i = 0; i < count.value(); ++i) {
+            sum += watch(i + 1).value();
+        }
+        return Text("sum " + std::to_string(sum));
+    }));
+    count = 3;
+    scene.frame();
+    CHECK(scene.errors.empty());
+    CHECK(scene.canvas.findText("sum 6") != nullptr);
+}
+
+void test_watch_outside_a_section() {
+    test::Scene scene(elementRoot(
+        [] { return Button("go", Modifier{}.clickable([] { watch(0).set(1); })); }));
+    scene.clickText("go");
+    CHECK(contains(scene.errors, "work only while its function runs"));
+
+    bool thrown = false;
+    try {
+        (void)watch(0);
+    } catch (const std::logic_error&) {
+        thrown = true;
+    }
+    CHECK(thrown);
+}
+
+// Another thread may not write what the screen shows, but may write a State that
+// nothing shows.
+void test_state_written_by_another_thread() {
+    const auto level = mutableStateOf(0);
+    const auto write = [level](int value) {
+        bool thrown = false;
+        std::thread([&] {
+            try {
+                level.set(value);
+            } catch (const std::logic_error&) {
+                thrown = true;
+            }
+        }).join();
+        return !thrown;
+    };
+    CHECK(write(1));
+    {
+        test::Scene scene(
+            elementRoot([level] { return Text("level " + std::to_string(level.value())); }));
+        CHECK(!write(2));
+        CHECK(level.value() == 1);
+        level.set(3);
+        scene.frame();
+        CHECK(scene.canvas.findText("level 3") != nullptr);
+        scene.composer.close();
+    }
+    CHECK(write(4));
+}
+
 void test_across_threads() {
     std::optional<SharedState<int>> shared;
     test::Scene scene(elementRoot([&shared] {
@@ -297,6 +397,11 @@ int main() {
     test_close();
     test_a_hidden_part_keeps_its_place();
     test_sections_that_take_turns();
+    test_watch_in_an_if();
+    test_store_in_an_if();
+    test_watch_in_a_loop();
+    test_watch_outside_a_section();
+    test_state_written_by_another_thread();
     test_across_threads();
     std::printf("Store tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

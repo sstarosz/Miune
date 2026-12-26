@@ -297,6 +297,8 @@ const Choice mine = choice.copy();               // a copy to keep
 - **A `SharedState`** has `set`, `update` and `copy`, but no `value()`: another thread may
   write it at any moment, so `view.value()` does not compile. A copy of a small value costs
   little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
+- **Another thread** that writes a `State` on the screen gets a `std::logic_error`. A value that
+  other threads write is a `SharedState`, or `watchAcrossThreads()`.
 - The older forms (`count = 5`, `*count`, `count.get()`, the implicit read) still work.
 
 ## What a section keeps
@@ -323,6 +325,8 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   and within one section the last one made goes first. So a stored thread may use an object
   stored above it, and an inner section may use what an outer one stores.
 - Call them on every run of the section, not inside an `if`: they are found by their order.
+  A call that comes in the place of another one is an error, which names the line, and the last
+  good screen stays. So is a call in a button's action or for a global.
 
 ## Theming
 

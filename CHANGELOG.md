@@ -30,6 +30,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Mistakes that are errors now:** a `watch()` or `store()` in an `if`, in an action or for a
+  global, and a `State` on the screen that another thread writes. They gave wrong values or
+  a crash; now each one throws a `std::logic_error` that says what to write instead.
 - **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
   and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.
