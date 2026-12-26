@@ -22,8 +22,8 @@ namespace miune { inline namespace v1 {
 // Which GPU canvas renders the window (host config carried by the Modifier;
 // consumed by App, ignored by widgets).
 enum class Backend {
-    D2D,      // Direct2D + DirectWrite (default; the reference backend)
-    Vulkan,   // the Vulkan backend (Windows, needs the Vulkan SDK)
+    Vulkan,   // the default; without it, App on Windows falls back to Direct2D and reports it
+    D2D,      // Direct2D (Windows only)
 };
 
 // Where a child sits in a Box, on both axes: across (Start, Center, End) and
@@ -77,7 +77,7 @@ struct Modifier {
     std::string key_;                // stable identity hint for reconciliation
     std::string title_ = "Miune"; // app/window title (App only)
     int timerIntervalMs_ = 0;          // app periodic tick, ms (App only)
-    Backend backend_ = Backend::D2D;   // app rendering backend (App only)
+    Backend backend_ = Backend::Vulkan;  // app rendering backend (App only)
 
     // ---- fluent builders ----
     Modifier& padding(int l, int t, int r, int b) { padding_ = PaddingSpec{l, t, r, b}; return *this; }

@@ -10,13 +10,17 @@
 #include <string>
 #include <thread>
 
-#include "miune/backend/win32/app.hpp"
+#include "miune/app.hpp"
 #include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
 
 namespace {
+
+HWND windowOf(const App& app) {
+    return static_cast<HWND>(app.nativeWindow());
+}
 
 std::atomic<int> g_shown{-1};    // the counter value last composed
 std::atomic<int> g_delays{0};    // delay() resumptions
@@ -33,7 +37,17 @@ Element EffectSection() {
     return Text("effects running");
 }
 
+// Notes when the screen's stored object is destroyed.
+bool g_storedIsGone = false;
+struct Stored {
+    Stored() = default;
+    Stored(const Stored&) = delete;
+    Stored& operator=(const Stored&) = delete;
+    ~Stored() { g_storedIsGone = true; }
+};
+
 Element Screen() {
+    store<Stored>();
     auto count = watch(0);
     g_shown = count.get();
     return Column(
@@ -110,16 +124,19 @@ void drive(HWND hwnd) {
 // has a non-zero wParam, which must not end up as the exit code.)
 int runApp(bool full) {
     g_shown = -1;
+    g_storedIsGone = false;
     App app(Modifier{}.title("Miune app test").size(320, 260), Screen);
     std::thread driver([&app, full] {
         if (waitFor([] { return g_shown == 0; })) {
-            if (full) drive(app.hwnd());
+            if (full) drive(windowOf(app));
         } else {
             report(false, "the window paints its first frame");
         }
-        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     const int code = app.run();
+    // The App itself is still alive here.
+    report(g_storedIsGone, "what the screen stores is destroyed before run() returns");
     driver.join();
     return code;
 }
@@ -158,7 +175,7 @@ void pointerTests() {
     std::thread driver([&app] {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if (waitFor([] { return g_drawn == 0; })) {
-            const HWND hwnd = app.hwnd();
+            const HWND hwnd = windowOf(app);
             const int dpi = static_cast<int>(GetDpiForWindow(hwnd));
             const auto post = [&](UINT msg, int x, int y) {
                 PostMessageW(hwnd, msg, 0,
@@ -187,7 +204,7 @@ void pointerTests() {
         } else {
             report(false, "the pointer window paints its first frame");
         }
-        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     app.run();
     driver.join();
@@ -235,8 +252,8 @@ void threadTests() {
                    "a busy thread leaves room to paint");
             report(waitFor([=] { return g_ticks >= ticks + 10; }),
                    "a busy thread leaves room for effects");
-            PostMessageW(app.hwnd(), WM_KEYDOWN, VK_TAB, 0);
-            PostMessageW(app.hwnd(), WM_KEYDOWN, VK_RETURN, 0);
+            PostMessageW(windowOf(app), WM_KEYDOWN, VK_TAB, 0);
+            PostMessageW(windowOf(app), WM_KEYDOWN, VK_RETURN, 0);
             report(waitFor([] { return g_tabs >= 1; }), "a busy thread leaves room for input");
             stop = true;
             flood.join();
@@ -251,7 +268,7 @@ void threadTests() {
             stop = true;
             flood.join();
         }
-        PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
     });
     app.run();
     driver.join();
@@ -288,7 +305,7 @@ void keyTests() {
             }));
     std::thread driver([&] {
         if (waitFor([] { return fieldText() == "-"; })) {
-            const HWND hwnd = app.hwnd();
+            const HWND hwnd = windowOf(app);
             // (The window's message loop makes the WM_CHAR itself.)
             PostMessageW(hwnd, WM_KEYDOWN, 'K', 0);
             report(waitFor([] { return g_kHits == 1; }),
@@ -318,11 +335,49 @@ void keyTests() {
                    "Escape with nothing focused closes the window");
         } else {
             report(false, "the key window paints its first frame");
-            PostMessageW(app.hwnd(), WM_SYSCOMMAND, SC_CLOSE, 0);
+            PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
         }
     });
     app.run();
     driver.join();
+}
+
+// Vulkan draws by default. Where it cannot, the window opens all the same,
+// drawn with Direct2D, and the App says so once.
+void backendTests() {
+    for (const Backend backend : {AppConfig{}.backend, Backend::D2D}) {
+        g_shown = -1;
+        int reports = 0;
+        App app({.title = "Miune backend test",
+                 .width = 320,
+                 .height = 260,
+                 .root = elementRoot(Screen),
+                 .backend = backend,
+                 .onError = [&reports](const std::string&) { ++reports; }});
+        bool direct2d = false;
+        bool started = false;
+        std::thread driver([&] {
+            if (waitFor([] { return g_shown == 0; })) {
+                app.post([&] {
+                    direct2d = dynamic_cast<D2DCanvas*>(&app.canvas()) != nullptr;
+                    started = app.canvas().ok();
+                    DestroyWindow(windowOf(app));
+                });
+            } else {
+                report(false, "the backend window paints its first frame");
+                PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
+            }
+        });
+        app.run();
+        driver.join();
+        report(started, "the window has a working canvas");
+        if (backend == Backend::D2D) {
+            report(direct2d && reports == 0, "Direct2D draws when it is asked for");
+        } else {
+            std::printf("(this machine draws with %s)\n", direct2d ? "Direct2D" : "Vulkan");
+            report(reports == (direct2d ? 1 : 0), "drawing without Vulkan is reported once");
+        }
+    }
 }
 
 // Transforms that flatten everything or are not numbers draw nothing; they
@@ -381,6 +436,7 @@ int main() {
     pointerTests();
     threadTests();
     keyTests();
+    backendTests();
     degenerateTransforms();
     return g_failed == 0 ? 0 : 1;
 }

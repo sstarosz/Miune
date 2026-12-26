@@ -33,7 +33,7 @@ jobs:
       - name: Install package
         run: cmake --install build --config Release --prefix install
 
-      - name: Consumer smoke test (find_package + Miune::win32)
+      - name: Consumer smoke test (find_package + Miune::app)
         run: |
           cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH=${{ github.workspace }}/install
           cmake --build build-consumer --config Release
@@ -55,20 +55,61 @@ jobs:
           arch: x64
 
       - name: Configure
-        run: cmake --preset asan
+        # This job also builds the Vulkan canvas; without the libraries CMake
+        # skips it. (The developer environment points VCPKG_ROOT at Visual
+        # Studio's vcpkg, which has no ports without a baseline.)
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          cmake --preset asan -DVCPKG_MANIFEST_FEATURES=vulkan
+          if (-not (Select-String -Quiet "^Vulkan_LIBRARY:.*vulkan-1" build-asan/CMakeCache.txt)) { throw "Vulkan was not found" }
 
       - name: Build
         run: cmake --build --preset asan
 
+      # The runner has no GPU. Mesa's lavapipe draws on the CPU. It goes in the
+      # registry because Vulkan ignores VK_DRIVER_FILES for an administrator,
+      # which the runner is.
+      - name: Software Vulkan driver
+        run: |
+          $archive = "$env:RUNNER_TEMP/mesa.7z"
+          $folder = "$env:RUNNER_TEMP/mesa"
+          curl.exe -sSfL --retry 3 -o $archive https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z
+          if ((Get-FileHash $archive).Hash -ne "c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08") { throw "The driver is not the expected file" }
+          7z e $archive "-o$folder" x64/vulkan_lvp.dll x64/lvp_icd.x86_64.json
+          $drivers = "HKLM:/SOFTWARE/Khronos/Vulkan/Drivers"
+          New-Item -Force $drivers | Out-Null
+          New-ItemProperty $drivers -Name (Resolve-Path "$folder/lvp_icd.x86_64.json").Path -PropertyType DWord -Value 0
+
       # MSVC ASan has no leak detection; the test preset halts on the first error.
       - name: Test
-        run: ctest --preset asan --parallel 4
+        run: |
+          ctest --preset asan --parallel 4 | Tee-Object -Variable results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($results -match "Skipped") { throw "A test was skipped: Vulkan did not start" }
+
+      # As on a PC with no Vulkan driver: programs start, and draw with Direct2D.
+      - name: Test the window without vulkan-1.dll
+        run: |
+          foreach ($file in where.exe vulkan-1.dll) {   # every one a program could find
+            takeown /f $file
+            icacls $file /grant "Administrators:F"
+            Rename-Item $file vulkan-1.off
+          }
+          ./build-asan/tests/Debug/miune_app_tests.exe | Tee-Object -Variable results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($results -match "draws with Direct2D")) { throw "Direct2D did not take over" }
 
   linux-gcc:
     name: Linux (GCC)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Vulkan, a software driver, and the text and window libraries
+        run: >
+          sudo apt-get update && sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers
+          libfontconfig-dev libfreetype-dev libharfbuzz-dev fonts-noto-core
+          libwayland-dev wayland-protocols libdecor-0-dev libxkbcommon-dev xkb-data
 
       - name: Configure
         run: cmake --preset linux
@@ -77,12 +118,15 @@ jobs:
         run: cmake --build --preset linux --parallel
 
       - name: Test
-        run: ctest --preset linux --parallel 4
+        shell: bash   # with pipefail
+        run: |
+          ctest --preset linux --parallel 4 | tee results.txt
+          if grep Skipped results.txt; then echo "Vulkan did not start"; exit 1; fi
 
       - name: Install package
         run: cmake --install build-linux --prefix install
 
-      - name: Consumer smoke test (find_package + Miune::core)
+      - name: Consumer smoke test (find_package + Miune::app)
         run: |
           cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH=$PWD/install
           cmake --build build-consumer --parallel

@@ -1,4 +1,16 @@
-#include "miune/backend/win32/app.hpp"
+// Miune — App's window on Windows: message pump, input, and frame loop.
+#include "miune/app.hpp"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +24,9 @@
 #ifdef MIUNE_HAS_VULKAN
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
 #endif
+#include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/core/utf8.hpp"
+#include "../paint_frame.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -197,9 +211,41 @@ HCURSOR cursorHandle(Cursor c, UINT dpi) {
 }
 } // namespace
 
-App::App(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
+struct App::Window {
+    explicit Window(AppConfig cfg);
+    ~Window();
+
+    int run();
+    static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+
+    void startCanvas();
+    void onPaint();
+    void onMouse(UINT msg, int px, int py);
+    void onChar(WPARAM wp);
+    void updateViewport();
+    void invalidateIfNeeded();
+    void updateCursor();   // shows Composer::cursor() when it changed
+    void scheduleEffectTimer();
+
+    int toDipX(int px) const;
+    int toDipY(int py) const;
+
+    AppConfig cfg_;
+    HWND hwnd_ = nullptr;
+    std::unique_ptr<Canvas> canvas_;
+    Composer composer_;
+    bool trackingMouse_ = false;
+    int heldButtons_ = 0;   // PointerButton bits; the mouse is captured while any is
+    Cursor shownCursor_ = Cursor::Default;
+    WCHAR pendingHighSurrogate_ = 0;   // first half of an in-flight UTF-16 pair
+    int viewportW_ = 0;
+    int viewportH_ = 0;
+};
+
+App::Window::Window(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
     if (cfg_.onError) composer_.setErrorHandler(std::move(cfg_.onError));
-    // The selected GPU backend provides both rendering and text measurement.
+    // The canvas provides both rendering and text measurement.
     // Text measurement must use the real metrics for BOTH layout and
     // interaction (caret placement, auto-scroll); without it the composer
     // would fall back to a 7px/char estimate and the caret would drift.
@@ -214,11 +260,11 @@ App::App(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
     composer_.setMeasureCanvas(canvas_.get());
 }
 
-App::~App() {
+App::Window::~Window() {
     if (hwnd_) DestroyWindow(hwnd_);
 }
 
-int App::run() {
+int App::Window::run() {
     // Per-monitor DPI awareness (best effort; ignored on older systems).
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
@@ -227,10 +273,10 @@ int App::run() {
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc = &App::wndProc;
+    wc.lpfnWndProc = &App::Window::wndProc;
     wc.hInstance = hInst;
     wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
-    wc.hbrBackground = nullptr;   // D2D paints; avoid flicker
+    wc.hbrBackground = nullptr;   // the canvas paints; avoid flicker
     wc.lpszClassName = kClassName;
     // An earlier App in this process has already registered the class.
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
@@ -269,31 +315,32 @@ int App::run() {
     return got == 0 ? static_cast<int>(msg.wParam) : 1;
 }
 
-LRESULT CALLBACK App::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    App* self = nullptr;
+LRESULT CALLBACK App::Window::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    Window* self = nullptr;
     if (msg == WM_NCCREATE) {
         auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
-        self = static_cast<App*>(cs->lpCreateParams);
+        self = static_cast<Window*>(cs->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
     } else {
-        self = reinterpret_cast<App*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        self = reinterpret_cast<Window*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     }
     if (self) return self->handleMessage(hwnd, msg, wp, lp);
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+LRESULT App::Window::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_NCCREATE:
             hwnd_ = hwnd;
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_CREATE:
             hwnd_ = hwnd;
-            canvas_->init(hwnd);
+            startCanvas();
             updateViewport();
             composer_.setPostWake([hwnd] { PostMessageW(hwnd, kPostedMessage, 0, 0); });
             return 0;
         case WM_SIZE:
+            if (wp == SIZE_MINIMIZED) return 0;   // nothing to draw on
             canvas_->resize(hwnd_);
             updateViewport();
             invalidateIfNeeded();
@@ -314,7 +361,7 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             onPaint();
             return 0;
         case WM_ERASEBKGND:
-            return 1;   // D2D owns the pixels; skip GDI erasing (no flicker)
+            return 1;   // the canvas owns the pixels; skip GDI erasing (no flicker)
         case WM_MOUSEMOVE:
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
@@ -413,6 +460,9 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             DestroyWindow(hwnd_);
             return 0;
         case WM_DESTROY:
+            // What the screen keeps goes now, before run() returns, not when
+            // the App does.
+            composer_.close();
             PostQuitMessage(0);
             return 0;
         case WM_NCDESTROY:
@@ -424,7 +474,27 @@ LRESULT App::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 }
 
-void App::onPaint() {
+// Starts the canvas on the window, again after a lost device. Where Vulkan
+// cannot start or was not built in, Direct2D draws instead.
+void App::Window::startCanvas() {
+    if (cfg_.backend != Backend::Vulkan) {
+        canvas_->init(hwnd_);
+        return;
+    }
+#ifdef MIUNE_HAS_VULKAN
+    if (canvas_->init(hwnd_)) return;
+    canvas_ = std::make_unique<D2DCanvas>();
+    composer_.setMeasureCanvas(canvas_.get());
+    const char* message = "Vulkan could not start, drawing with Direct2D";
+#else
+    const char* message = "Miune was built without Vulkan, drawing with Direct2D";
+#endif
+    cfg_.backend = Backend::D2D;
+    canvas_->init(hwnd_);
+    composer_.reportError(message);
+}
+
+void App::Window::onPaint() {
     composer_.runPosted();
     if (!hwnd_) return;   // a posted function closed it
     PAINTSTRUCT ps{};
@@ -432,40 +502,16 @@ void App::onPaint() {
     // A recreated render target starts blank: the next frame MUST repaint
     // everything, ignoring any partial dirty region.
     const bool canvasRecreated = !canvas_->ok();
-    if (!canvas_->ok()) canvas_->init(hwnd_);
+    if (canvasRecreated) startCanvas();
     composer_.runEffects(static_cast<long long>(GetTickCount64()));
     const bool canvasOk = canvas_->ok();
     if (composer_.update() || canvasRecreated) {
-        canvas_->beginFrame();
-        Rect dirty;
         // MIUNE_FULL_PAINT=1 forces a full redraw every frame (debugging the
         // dirty-region path).
         const bool fullPaint =
-            GetEnvironmentVariableA("MIUNE_FULL_PAINT", nullptr, 0) > 0;
-        if (!fullPaint && !canvasRecreated && composer_.takeDirtyRegion(dirty)) {
-            // Dirty-region invalidation: clip the redraw to the damaged area
-            // and keep the rest of the render target's previous content
-            // (only the changed widgets are re-rendered).
-            // Grown to whole pixels: a widget that ends within one has drawn on
-            // all of it.
-            const float scale = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.f;
-            const float x = std::floor(static_cast<float>(dirty.x) * scale);
-            const float y = std::floor(static_cast<float>(dirty.y) * scale);
-            const RectF damage{
-                x / scale, y / scale,
-                (std::ceil(static_cast<float>(dirty.right()) * scale) - x) / scale,
-                (std::ceil(static_cast<float>(dirty.bottom()) * scale) - y) / scale};
-            canvas_->pushClip(damage);
-            canvas_->fillRect(damage, Colors::background);
-            composer_.draw(*canvas_);
-            canvas_->popClip();
-        } else {
-            // Full repaint (unknown damage, resize, or a fresh canvas).
-            canvas_->fillRect(Rect{0, 0, viewportW_, viewportH_},
-                             Colors::background);
-            composer_.draw(*canvas_);
-        }
-        canvas_->endFrame();
+            canvasRecreated || GetEnvironmentVariableA("MIUNE_FULL_PAINT", nullptr, 0) > 0;
+        detail::paintFrame(composer_, *canvas_, {viewportW_, viewportH_},
+                           static_cast<float>(GetDpiForWindow(hwnd_)) / 96.f, fullPaint);
         // The device was lost during this frame: paint again on a new one.
         if (canvasOk && !canvas_->ok()) InvalidateRect(hwnd_, nullptr, FALSE);
     }
@@ -477,7 +523,7 @@ void App::onPaint() {
 // Arms a one-shot timer for the moment the next effect is due, so effects run
 // without input or a fixed tick. With nothing pending no timer exists and the
 // window stays idle.
-void App::scheduleEffectTimer() {
+void App::Window::scheduleEffectTimer() {
     if (cfg_.timerIntervalMs > 0) return;   // the fixed tick drives effects
     const long long due = composer_.nextEffectDeadlineMs();
     if (due < 0) {
@@ -491,7 +537,7 @@ void App::scheduleEffectTimer() {
              nullptr);
 }
 
-void App::onMouse(UINT msg, int px, int py) {
+void App::Window::onMouse(UINT msg, int px, int py) {
     if (!trackingMouse_) {
         TRACKMOUSEEVENT tme{};
         tme.cbSize = sizeof(tme);
@@ -527,7 +573,7 @@ void App::onMouse(UINT msg, int px, int py) {
     invalidateIfNeeded();
 }
 
-void App::onChar(WPARAM wp) {
+void App::Window::onChar(WPARAM wp) {
     // WM_CHAR delivers UTF-16 code units; a supplementary character arrives
     // as a surrogate pair (two messages). Control characters come through
     // WM_KEYDOWN instead and are edited by handleKeyDown, so drop them here.
@@ -554,7 +600,7 @@ void App::onChar(WPARAM wp) {
     invalidateIfNeeded();
 }
 
-void App::updateViewport() {
+void App::Window::updateViewport() {
     RECT rc{};
     GetClientRect(hwnd_, &rc);
     const UINT dpi = GetDpiForWindow(hwnd_);
@@ -563,7 +609,7 @@ void App::updateViewport() {
     composer_.setViewport(viewportW_, viewportH_);
 }
 
-void App::invalidateIfNeeded() {
+void App::Window::invalidateIfNeeded() {
     if (hwnd_ && composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
     updateCursor();
     if (hwnd_) scheduleEffectTimer();   // input may start a wait, such as a tooltip's
@@ -571,7 +617,7 @@ void App::invalidateIfNeeded() {
 
 // WM_SETCURSOR only comes when the mouse moves and the window is not capturing
 // it, so a pointer that changes on a press or a recomposition is set here.
-void App::updateCursor() {
+void App::Window::updateCursor() {
     if (!hwnd_) return;
     const Cursor c = composer_.cursor();
     if (c == shownCursor_) return;
@@ -580,14 +626,33 @@ void App::updateCursor() {
         SetCursor(cursorHandle(c, GetDpiForWindow(hwnd_)));
 }
 
-int App::toDipX(int px) const {
+int App::Window::toDipX(int px) const {
     const UINT dpi = GetDpiForWindow(hwnd_);
     return MulDiv(px, 96, static_cast<int>(dpi));
 }
 
-int App::toDipY(int py) const {
+int App::Window::toDipY(int py) const {
     const UINT dpi = GetDpiForWindow(hwnd_);
     return MulDiv(py, 96, static_cast<int>(dpi));
+}
+
+App::App(AppConfig cfg) : window_(std::make_unique<Window>(std::move(cfg))) {}
+App::~App() = default;
+
+int App::run() {
+    return window_->run();
+}
+void App::post(std::function<void()> fn) {
+    window_->composer_.post(std::move(fn));
+}
+void* App::nativeWindow() const {
+    return window_->hwnd_;
+}
+Composer& App::composer() {
+    return window_->composer_;
+}
+Canvas& App::canvas() {
+    return *window_->canvas_;
 }
 
 } // namespace v1

@@ -175,6 +175,44 @@ void test_destroyed_in_reverse_order() {
     CHECK(log == "cba");   // the window closed
 }
 
+// An inner part goes before the part around it, which may own what it uses.
+void test_inner_parts_go_first() {
+    std::string log;
+    const auto shown = mutableStateOf(true);
+    const auto Panel = [&log] {
+        store<Witness>(log, 'i');
+        return Text("panel");
+    };
+    const auto Screen = [&log, &shown, &Panel] {
+        store<Witness>(log, 'o');
+        return Column(If(shown, Panel), Composable(Panel));
+    };
+    {
+        test::Scene scene(elementRoot(Screen));
+        shown = false;
+        scene.frame();
+        CHECK(log == "i");   // the hidden panel
+    }
+    CHECK(log == "iio");   // the window closed
+}
+
+// close() destroys everything at once, as when the window closes.
+void test_close() {
+    std::string log;
+    int runs = 0;
+    test::Scene scene(elementRoot([&] {
+        ++runs;
+        store<Witness>(log, 'o');
+        return Text("screen");
+    }));
+    scene.composer.close();
+    CHECK(log == "o");
+    CHECK(!scene.frame());
+    CHECK(runs == 1);
+    scene.composer.close();
+    CHECK(log == "o");
+}
+
 void test_across_threads() {
     std::optional<SharedState<int>> shared;
     test::Scene scene(elementRoot([&shared] {
@@ -196,6 +234,8 @@ int main() {
     test_store_a_vector();
     test_result_is_made_once();
     test_destroyed_in_reverse_order();
+    test_inner_parts_go_first();
+    test_close();
     test_across_threads();
     std::printf("Store tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

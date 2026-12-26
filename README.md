@@ -1,14 +1,13 @@
 # Miune
 
 A **Jetpack-Compose-style declarative UI library for C++23**, with a
-GPU-accelerated native Windows backend (Direct2D + DirectWrite) and an optional
-Vulkan one.
+native window on Windows and Linux that Vulkan draws (on Windows, Direct2D where there is no
+Vulkan).
 
-<img src="docs/images/demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
+<img src="docs/images/examples/example-demo.png" alt="The Miune demo: counter, toggle, progress, text field, notes, list and slider cards" width="430">
 
-> **Status:** 0.2 in development (`main` says 0.2.0-dev), an early release. Windows is the only windowed platform; the
-> core and its tests also build on Linux. The API may change between 0.x
-> versions.
+> **Status:** 0.2 in development (`main` says 0.2.0-dev), an early release. It opens
+> windows on Windows and on Linux with Wayland. The API may change between 0.x versions.
 
 Build UI by *composing* small functions instead of mutating a widget tree.
 State is observable: when a MutableState you read changes, **only the
@@ -128,7 +127,7 @@ so an idle window costs **zero** GPU work.
   areas that scroll vertically.
 - **Threads** — `SharedState<T>` can be written on any thread and wakes the
   window; `App::post(fn)` runs a function on the UI thread.
-- **Performance** — Direct2D/DirectWrite (GPU), cached brushes & text formats,
+- **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
   repaint only when dirty, DPI-aware (logical DIPs).
 - **Headless tests** — assertions covering state, recomposition,
   reconciliation, layout, input, effects, and draw order (no GPU required),
@@ -153,8 +152,8 @@ so an idle window costs **zero** GPU work.
 
 Requirements: Visual Studio 2022 or newer (MSVC toolchain), Ninja, CMake 3.25+,
 vcpkg with the `VCPKG_ROOT` environment variable set, and the Vulkan SDK for
-the Vulkan backend (optional, Windows only; it is skipped with a warning when
-the SDK is missing).
+the Vulkan canvas, which draws an app's window (when the SDK is missing it is
+skipped with a warning, and Direct2D draws).
 
 The presets use the *Ninja Multi-Config* generator, which needs the MSVC
 environment: run the commands below from an "x64 Native Tools Command Prompt",
@@ -164,17 +163,20 @@ or use VS Code with CMake Tools (it sets the environment up from the preset).
 cmake --preset default            rem configure into build\
 cmake --build --preset default    rem Release build: library, tests, demo
 ctest --preset default            rem run all tests
-build\examples\Release\miune_demo.exe          rem the demo (add --vulkan for the Vulkan canvas)
+build\examples\Release\miune_demo.exe          rem the demo (add --direct2d for Direct2D)
 ```
 
 Other presets: `debug` (build/test), `asan` (MSVC AddressSanitizer), and
-`linux` (core + tests only, no window backend yet).
+`linux`. On Linux, text needs fontconfig, FreeType and HarfBuzz, and the window needs Wayland,
+libdecor and xkbcommon. On Fedora:
+`sudo dnf install vulkan-loader-devel vulkan-headers fontconfig-devel freetype-devel harfbuzz-devel wayland-devel wayland-protocols-devel libdecor-devel libxkbcommon-devel`.
+The demo is then `build-linux/examples/miune_demo`.
 
 Repository layout:
 
 ```
 include/miune/      public headers (miune.hpp umbrella, core/, backend/)
-src/backend/        win32/ (Direct2D host) and vulkan/ (Vulkan canvas)
+src/backend/        win32/ (window, Direct2D canvas), wayland/ (window) and vulkan/ (Vulkan canvas)
 tests/              unit/, stress/, visual/ (+ golden/), backend/, consumer/
 examples/           demo/, drawing/, live/: one self-contained main.cpp each, with pictures
                     in examples/README.md
@@ -194,7 +196,7 @@ Everything is built from plain expressions: widgets are functions that return an
 `Element`, and containers take their children as arguments.
 
 ```cpp
-#include <miune/backend/win32/app.hpp>
+#include <miune/app.hpp>
 #include <miune/miune.hpp>
 using namespace miune;
 
@@ -316,8 +318,10 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   compile, because it would do the work again on every run.
 - **`watch(value)`** computes `value` on every run and uses it only the first time, so
   keep it cheap.
-- **Lifetime:** they are destroyed when the section leaves the screen, the last one made
-  first. A stored thread may use an object stored above it.
+- **Lifetime:** they are destroyed when the section leaves the screen, or when the window
+  closes, before `App::run()` returns. Sections inside go before the section around them,
+  and within one section the last one made goes first. So a stored thread may use an object
+  stored above it, and an inner section may use what an outer one stores.
 - Call them on every run of the section, not inside an `if`: they are found by their order.
 
 ## Theming
@@ -388,13 +392,13 @@ assert(scene.errors.empty());
 
 ### Pictures without a window
 
-On Windows, `miune/backend/win32/offscreen.hpp` (in `Miune::win32`) draws a UI
-into a picture in memory, with the same Direct2D drawing and DirectWrite fonts
-as a window, but with no window on screen. For screenshots in scripts and docs,
+`miune/backend/offscreen.hpp` (in `Miune::app`) draws a UI
+into a picture in memory, with the same drawing and fonts as a window (Direct2D
+and DirectWrite on Windows, Vulkan on Linux), but with no window on screen. For screenshots in scripts and docs,
 and for tests that look at the pixels:
 
 ```cpp
-#include <miune/backend/win32/offscreen.hpp>
+#include <miune/backend/offscreen.hpp>
 
 Bitmap shot = miune::renderToBitmap(elementRoot(MainScreen), 1280, 800);
 miune::savePng(shot, "screen.png");
@@ -407,8 +411,8 @@ miune::savePng(view.picture(), "open.png");
 ```
 
 `savePng` and `encodePng` (`<miune/core/png.hpp>`) write any `Bitmap` as a PNG
-file, on any platform. `D2DCanvas::initOffscreen(width, height, scale)` and
-`pixels()` are the canvas underneath, for a host of your own.
+file, on any platform. `initOffscreen(width, height, scale)` and `pixels()` of
+`D2DCanvas` and `VulkanCanvas` are the canvas underneath, for a host of your own.
 
 ## Text input
 
@@ -1100,7 +1104,7 @@ The same engine can also be driven through an explicit `ComposeScope&`. This
 form still works and is tested, but new code should use the API above.
 
 ```cpp
-#include <miune/backend/win32/app.hpp>
+#include <miune/app.hpp>
 #include <miune/core/widgets.hpp>
 using namespace miune;
 
@@ -1161,10 +1165,13 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
 ```
 
 - `Miune::core`: the backend-agnostic, header-only core. `#include <miune/miune.hpp>`.
-- `Miune::win32`: the Win32 host (`App`, `D2DCanvas`), Windows only. Brings
+- `Miune::app`: what an app links on every platform. It is `Miune::win32` on Windows; on
+  Linux it is the Wayland window (`App`) and pictures without a window (`OffscreenView`).
+- `Miune::win32`: the window (`App`, in `<miune/app.hpp>`) and `D2DCanvas`, Windows only. Brings
   `Miune::core` and the system libraries with it.
-- `Miune::vulkan`: the Vulkan canvas, present when the package was built with
-  the Vulkan SDK. The config file finds Vulkan for you.
+- `Miune::vulkan`: the Vulkan canvas, present when the package was built with the Vulkan SDK.
+  The config file finds Vulkan for you. `App` draws with it; where Vulkan cannot start,
+  Direct2D draws and `onError` is told. `.backend(Backend::D2D)` asks for Direct2D.
 - `MIUNE_VERSION_*` macros live in `<miune/version.hpp>`, generated from the
   CMake project version. `MIUNE_VERSION_STRING` carries the pre-release
   marker, so `main` reads "0.2.0-dev" and a release "0.2.0".

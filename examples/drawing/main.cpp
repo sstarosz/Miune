@@ -1,4 +1,4 @@
-// Miune â€” custom drawing with DrawArea.
+// Miune — custom drawing with DrawArea.
 //
 // DrawPlot draws an endless grid and curve through a view, an Affine2D that
 // maps the plot to the element: dragging moves it, the wheel zooms at the
@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
-#include "miune/backend/win32/app.hpp"
-#include "miune/backend/win32/offscreen.hpp"
+#include "miune/app.hpp"
+#include "miune/backend/offscreen.hpp"
 #include "miune/miune.hpp"
 
 using namespace miune;
@@ -202,16 +202,16 @@ static Element DrawingApp() {
 }
 
 int main(int argc, char** argv) {
-    // --vulkan runs the Vulkan backend instead of Direct2D.
-    Backend backend = Backend::D2D;
+    // --direct2d draws with Direct2D instead of Vulkan.
+    Backend backend = Backend::Vulkan;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--vulkan") == 0) backend = Backend::Vulkan;
+        if (std::strcmp(argv[i], "--direct2d") == 0) backend = Backend::D2D;
         // --screenshot FILE draws the first frame into a PNG file, with no window.
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc)
             return saveScreenshot(elementRoot(DrawingApp), 720, 600, argv[i + 1]) ? 0 : 1;
     }
     return App(
-        Modifier{}.title("Miune â€” Custom drawing").size(720, 600).backend(backend),
+        Modifier{}.title("Miune — Custom drawing").size(720, 600).backend(backend),
         DrawingApp
     ).run();
 }

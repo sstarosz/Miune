@@ -1,10 +1,8 @@
-// Miune — DirectWrite text shaping + glyph rasterization for the Vulkan
-// backend (Windows).
+// Miune — text shaping + glyph rasterization for the Vulkan backend. One
+// source file for each platform implements it.
 //
-// The Vulkan canvas used to rasterize glyphs itself (stb_truetype), which
-// never quite matched the Direct2D backend: no hinting, different weights,
-// different advances. This helper uses the SAME engine Direct2D uses:
-//   - layout:  IDWriteTextLayout with the same text format parameters as
+// On Windows (dwrite_text.cpp) it is the SAME engine Direct2D uses:
+//   - layout:  ITextEngineLayout with the same text format parameters as
 //              D2DCanvas, so measureText() and glyph positions are identical
 //              between the two backends;
 //   - raster:  IDWriteGlyphRunAnalysis (ClearType when the system uses it
@@ -27,7 +25,7 @@
 
 namespace miune { inline namespace v1 { namespace detail {
 
-// One glyph placed by DWriteText::layout, in PHYSICAL pixels.
+// One glyph placed by TextEngine::layout, in PHYSICAL pixels.
 struct PlacedGlyph {
     std::uint64_t key = 0;   // glyph cache key (face, glyph, size, subpixel x)
     int x = 0;               // integer pixel x of the glyph's baseline origin
@@ -54,15 +52,15 @@ struct TextRenderParams {
     bool clearType = false;          // glyphs are rasterized as ClearType
 };
 
-class DWriteText {
+class TextEngine {
 public:
-    DWriteText();
-    ~DWriteText();
-    DWriteText(const DWriteText&) = delete;
-    DWriteText& operator=(const DWriteText&) = delete;
+    TextEngine();
+    ~TextEngine();
+    TextEngine(const TextEngine&) = delete;
+    TextEngine& operator=(const TextEngine&) = delete;
 
-    // Creates the DirectWrite factory. Returns false if DirectWrite is
-    // unavailable (then nothing else does anything).
+    // Returns false if the platform's engine is unavailable (then nothing else
+    // does anything).
     bool init();
     bool ok() const;
 
@@ -88,7 +86,7 @@ public:
     // Rasterizes the glyph a PlacedGlyph key refers to.
     bool rasterize(std::uint64_t key, GlyphBitmap& out);
 
-    struct Impl;   // defined in dwrite_text.cpp
+    struct Impl;   // defined by the platform's source file
 
 private:
     std::unique_ptr<Impl> impl_;

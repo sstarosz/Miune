@@ -1,6 +1,6 @@
 # Miune — quick "is the demo visible" check for BOTH backends.
 #
-# Launches the real windowed demo (D2D default, then --vulkan), waits for the
+# Launches the real windowed demo (Vulkan, then --direct2d), waits for the
 # window, pins it topmost, captures real pixels via BitBlt and reports how
 # much non-background content is visible. No input is sent.
 #
@@ -155,8 +155,8 @@ def run_demo(label, args):
 
 def main():
     demos = [
-        ("D2D", [DEMO]),
-        ("Vulkan", [DEMO, "--vulkan"]),
+        ("Vulkan", [DEMO]),
+        ("D2D", [DEMO, "--direct2d"]),
     ]
     results = []
     for label, args in demos:

@@ -50,18 +50,53 @@ miune_add_test(visual_tests visual/visual_tests.cpp
   WORKDIR ${PROJECT_SOURCE_DIR})
 
 # ---- backend: Vulkan render + readback vs the software reference ---------------
+if(TARGET miune_vulkan)
+  # Draws into a picture in memory: no window.
+  miune_add_test(vulkan_offscreen_tests backend/vulkan_offscreen_tests.cpp
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/visual
+    LIBS Miune::vulkan)
+  miune_add_test(vulkan_text_tests backend/vulkan_text_tests.cpp LIBS Miune::vulkan)
+endif()
 if(WIN32 AND TARGET miune_vulkan)
   miune_add_test(vulkan_tests backend/vulkan_tests.cpp
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/visual
     LIBS Miune::vulkan d2d1 dwrite windowscodecs ole32   # D2D reference text
     WORKDIR ${PROJECT_SOURCE_DIR})
 endif()
+foreach(t vulkan_offscreen_tests vulkan_text_tests vulkan_tests)
+  if(TEST ${t})
+    # Without a Vulkan driver they say so and do nothing.
+    set_tests_properties(${t} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
+  endif()
+endforeach()
 
 # ---- backend: the Win32 host loop (opens a real window for a moment) -----------
 if(TARGET miune_win32)
   miune_add_test(app_tests backend/app_tests.cpp LIBS Miune::win32)
+endif()
+if(TARGET miune_app AND NOT WIN32)
+  # The Wayland window, on a compositor inside of the test: nothing shows on
+  # the desktop.
+  enable_language(C)   # the protocol's generated code
+  pkg_check_modules(MIUNE_TEST_COMPOSITOR REQUIRED IMPORTED_TARGET wayland-server xkbcommon)
+  pkg_get_variable(MIUNE_WAYLAND_PROTOCOLS wayland-protocols pkgdatadir)
+  pkg_get_variable(MIUNE_WAYLAND_SCANNER wayland-scanner wayland_scanner)
+  set(shell ${MIUNE_WAYLAND_PROTOCOLS}/stable/xdg-shell/xdg-shell.xml)
+  add_custom_command(
+    OUTPUT xdg-shell-server-protocol.h xdg-shell-protocol.c
+    COMMAND ${MIUNE_WAYLAND_SCANNER} server-header ${shell} xdg-shell-server-protocol.h
+    COMMAND ${MIUNE_WAYLAND_SCANNER} private-code ${shell} xdg-shell-protocol.c
+    DEPENDS ${shell} VERBATIM)
+  miune_add_test(wayland_app_tests backend/wayland_app_tests.cpp
+    INCLUDES ${CMAKE_CURRENT_BINARY_DIR}
+    LIBS Miune::app PkgConfig::MIUNE_TEST_COMPOSITOR Threads::Threads)
+  target_sources(miune_wayland_app_tests PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-protocol.c
+    ${CMAKE_CURRENT_BINARY_DIR}/xdg-shell-server-protocol.h)
+endif()
+if(TARGET miune_app)
   # Draws into a picture in memory: no window.
-  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::win32)
+  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::app)
 endif()
 
 # tests/consumer is NOT part of this build: it is a separate project that

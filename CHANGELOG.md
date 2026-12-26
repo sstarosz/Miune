@@ -7,8 +7,40 @@ While the version is 0.x, a minor release may break the API.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Demo:** the cards have a gap between them; they touched each other.
+- **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
+- **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
+  before what it stores itself. When the window closes, everything is destroyed before
+  `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+
+### Changed
+
+- **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
+  longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
+  cast to `HWND`.
+- **Vulkan by default:** `App` draws with Vulkan. Where Vulkan cannot start, or Miune was built
+  without it, Direct2D draws instead and the error handler is told. An app no longer needs
+  `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in
+  the examples, in place of `--vulkan`.
+
 ### Added
 
+- **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
+  and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
+  `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.
+- **Vulkan without a window:** `VulkanCanvas::initOffscreen(width, height, scale)` draws into a
+  picture in memory and `pixels()` reads it back, as with `D2DCanvas`. The Vulkan canvas now
+  builds on Linux too. Its header no longer
+  includes `<windows.h>`.
+- **`OffscreenView` on Linux:** `OffscreenView`, `renderToBitmap` and `saveScreenshot` draw
+  there with Vulkan, and `miune_screenshots` runs. Their header moved to
+  `<miune/backend/offscreen.hpp>`, and they are in the new target `Miune::app`, which an app
+  links on every platform.
+- **Text on Linux:** the Vulkan canvas draws text with fontconfig, HarfBuzz and FreeType, with
+  the user's smoothing settings. "Segoe UI", the default font, stands for the desktop's
+  sans-serif font there.
 - **What a section keeps:** `watch(value)` redraws on a change, `watchAcrossThreads(value)`
   may also be written by any thread, `store<T>(args...)` keeps an object that never redraws,
   and `storeResultOf(load)` calls a function once and keeps its result, only to read.
