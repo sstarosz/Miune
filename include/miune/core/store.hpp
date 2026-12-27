@@ -33,6 +33,12 @@ template <typename T>
 inline constexpr bool borrowsData =
     std::ranges::view<T> || std::is_same_v<T, const char*> || std::is_same_v<T, char*>;
 
+// Made in place, so T needs neither a copy nor a move.
+template <typename T, typename Call>
+struct ObjectOf {
+    T value;
+};
+
 template <typename T>
 constexpr void checkWatched() {
     static_assert(std::copy_constructible<T>,
@@ -55,7 +61,7 @@ template <typename T>
 }
 
 // Keeps an object made from args. Changing it redraws nothing.
-template <typename T, typename... Args>
+template <typename T, typename Call = decltype([] {}), typename... Args>
 T& store(Args&&... args) {
     static_assert(std::is_object_v<T> && !std::is_const_v<T>,
                   "miune: store keeps an object. For one that is only read, write "
@@ -65,8 +71,9 @@ T& store(Args&&... args) {
                   "itself, such as std::string or std::vector.");
     static_assert(std::is_constructible_v<T, Args...>,
                   "miune: the object cannot be made from these arguments.");
-    return detail::keepInSection<T>(
-        [&]() -> T { return T(std::forward<Args>(args)...); });
+    // Call is another type for each call in the code, which tells them apart.
+    return detail::keepInSection<detail::ObjectOf<T, Call>>(
+        [&] { return detail::ObjectOf<T, Call>{T(std::forward<Args>(args)...)}; }).value;
 }
 
 // What storeResultOf() returns. Copies share the one value.

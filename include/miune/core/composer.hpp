@@ -63,49 +63,54 @@ inline std::string describeException(std::exception_ptr ep) {
 
 namespace detail {
 
-// The objects one group keeps, each on the heap so that a reference to one stays
-// valid as more are added. They are destroyed in reverse order, because an
-// object may use the ones made before it.
+// The objects one group keeps, each on the heap so that a reference to one stays valid
+// as more are added. An object belongs to the call that made it: its place in the code,
+// and for a call in a loop, how many times it ran before in this run. So a call in an
+// `if` takes nothing from the calls after it.
 class KeptObjects {
 public:
     KeptObjects() = default;
     KeptObjects(const KeptObjects&) = delete;
     KeptObjects& operator=(const KeptObjects&) = delete;
-    ~KeptObjects() { shrinkTo(0); }
+    ~KeptObjects() { clear(); }
 
-    // The object at index, made by make() if it is not there yet. `where` is the line
-    // that asks for it, or empty. With `strict`, the call at index must be the same one
-    // on every run; without it, another one replaces the object.
+    void startRun() {
+        for (const auto& kept : m_objects) {
+            kept->reached = false;
+        }
+    }
+
+    // The object of this call, made by make() the first time.
     template <typename T, typename F>
-    T& at(std::size_t index, F& make, const std::source_location& where, bool strict) {
-        if (index < m_objects.size()) {
-            auto* kept = dynamic_cast<Kept<T>*>(m_objects[index].get());
-            if (strict && (kept == nullptr || !sameCall(kept->where, where))) {
-                throw std::logic_error(
-                    "miune: a section kept something else at this call the last time it ran" +
-                    (where.line() == 0 ? std::string()
-                                       : " (" + std::string(where.file_name()) + ":" +
-                                             std::to_string(where.line()) + ")") +
-                    ". Call watch(), store() and the like on every run and in the same order, "
-                    "not in an `if`.");
+    T& at(F& make, const std::source_location& where) {
+        for (const auto& any : m_objects) {
+            if (any->reached || !sameCall(any->where, where)) {
+                continue;
             }
-            if (kept != nullptr) {
+            if (auto* kept = dynamic_cast<Kept<T>*>(any.get())) {
+                kept->reached = true;
                 return kept->object;
             }
         }
         auto made = std::make_unique<Kept<T>>(make);
         made->where = where;
         T& object = made->object;
-        if (index < m_objects.size()) {
-            m_objects[index] = std::move(made);
-        } else {
-            m_objects.push_back(std::move(made));
-        }
+        m_objects.push_back(std::move(made));
         return object;
     }
 
-    void shrinkTo(std::size_t count) {
-        while (m_objects.size() > count) {
+    // Destroys what this run did not reach, the last one made first, because an object may
+    // use the ones made before it.
+    void endRun() {
+        for (std::size_t i = m_objects.size(); i-- > 0;) {
+            if (!m_objects[i]->reached) {
+                m_objects.erase(m_objects.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+
+    void clear() {
+        while (!m_objects.empty()) {
             m_objects.pop_back();
         }
     }
@@ -121,6 +126,8 @@ private:
         AnyKept(const AnyKept&) = delete;
         AnyKept& operator=(const AnyKept&) = delete;
         virtual ~AnyKept() = default;
+        std::source_location where;
+        bool reached = true;
     };
     // Made in place, so T needs neither a copy nor a move.
     template <typename T>
@@ -128,7 +135,6 @@ private:
         template <typename F>
         explicit Kept(F& make) : object(make()) {}
         T object;
-        std::source_location where;
     };
 
     std::vector<std::unique_ptr<AnyKept>> m_objects;
@@ -179,7 +185,6 @@ struct Group {
     // States this group read during its last run. Mirrors
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
-    int keepCursor = 0;
     bool building = false;   // its function runs now
     std::function<void()> onDeactivate;  // called when the group leaves composition
     // The theme in effect when this group last composed (a State copy, set
@@ -205,9 +210,8 @@ struct Group {
         section = {};
         children.clear();
         fresh.clear();
-        kept.shrinkTo(0);
+        kept.clear();
         deps.clear();
-        keepCursor = 0;
         onDeactivate = nullptr;
         hasTheme = false;
         themeState = State<Theme>();
@@ -899,10 +903,7 @@ inline T& Composer::keep(F&& make, const std::source_location& where) {
     if (groupStack_.empty() || !groupStack_.back()->building) {
         detail::throwOutsideSection();
     }
-    Group& group = *groupStack_.back();
-    // Without a section id, as in the classic API, different code may take turns here.
-    const bool strict = group.section != detail::SectionId{};
-    return group.kept.at<T>(static_cast<std::size_t>(group.keepCursor++), make, where, strict);
+    return groupStack_.back()->kept.at<T>(make, where);
 }
 
 namespace detail {
@@ -947,7 +948,7 @@ inline void Composer::runGroupBody(Group& g) {
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
     g.fresh.clear();
-    g.keepCursor = 0;
+    g.kept.startRun();
     g.building = true;
 
     // Theme context: a group inside a ThemeNode's subtree records the theme
@@ -986,7 +987,7 @@ inline void Composer::runGroupBody(Group& g) {
     detail::tlsCurrentComposer = prevTls;
     detail::tlsThemeState = prevTheme;
 
-    g.kept.shrinkTo(static_cast<std::size_t>(g.keepCursor));
+    g.kept.endRun();
     reconcileGroup(g);
     g.dirty = false;
 }
@@ -1132,7 +1133,7 @@ inline void Composer::deactivateGroup(Group& g) {
     g.children.clear();
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
-    g.kept.shrinkTo(0);
+    g.kept.clear();
     // The slot is reusable: lazy-list item groups leave composition as the
     // window shifts; without recycling them the registry grows unboundedly.
     freeGroupSlots_.push_back(static_cast<size_t>(g.id));
