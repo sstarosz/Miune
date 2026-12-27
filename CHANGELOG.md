@@ -25,6 +25,9 @@ While the version is 0.x, a minor release may break the API.
 - **`ForEach` takes a key:** `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. What a row keeps
   follows its item; it moved to another row when an item was removed. Each row is a section, so
   a lambda for it captures by value. `ForEach` without a key does not compile.
+- **No vector of elements:** `Column`, `Row`, `Box`, `Grid`, `ScrollColumn` and `ScrollRow` do
+  not take a `std::vector<Element>`. Write the list with `ForEach` or `For`. `For` makes each
+  element a section too.
 - **No global state:** `mutableStateOf(value)` and the store with string names, `state("name")`
   and `key<T>("name")`, are gone. Put state for the whole app in the top section with `watch`.
   `main()` and tests write `State<int> count{0}`.

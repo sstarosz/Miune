@@ -198,6 +198,11 @@ ForEach(ships, keyedBy(&Ship::id), ShipRow)
 
 **Not chosen**
 
+- A plain `for` loop that pushes sections into a vector: it says how the list is built, not what
+  is on the screen, and a forgotten key would compile. Choose the items first, with standard
+  ranges, and put an `if` about one item into its row.
+- `Column` with a function that adds its children: it reads as steps too.
+- A coroutine that yields the rows: a parameter taken by reference can dangle.
 - Comparing the items: "renamed" and "replaced by another one" look the same.
 - A member that must be called `id`, or a concept for it: a struct may have another name for
   it, or none.

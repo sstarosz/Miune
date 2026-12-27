@@ -661,17 +661,17 @@ template <class T>
 Element tabs(std::function<T()> current, std::function<void(T)> onSelect,
              std::vector<Tab<T>> tabs, Modifier m) {
     const T selected = current();
-    std::vector<Element> children;
-    children.push_back(
+    Element column = Column(
+        std::move(m),
         tabRow(std::move(current), std::move(onSelect), tabs, Modifier{}.fillMaxWidth()));
     bool shown = false;   // the first tab of the value, like the row
     for (Tab<T>& t : tabs) {
         const bool show = !shown && t.value == selected && t.view;
         shown = shown || t.value == selected;
         // A place for each tab, so that each view keeps its own state.
-        children.push_back(show ? Element(std::move(t.view)) : Element::none());
+        column.children.push_back(show ? Element(std::move(t.view)) : Element::none());
     }
-    return Column(std::move(m), std::move(children));
+    return column;
 }
 
 template <class T>
@@ -732,65 +732,124 @@ Element TabRow(T selected, std::type_identity_t<std::function<void(T)>> onSelect
                   std::move(tabs)...);
 }
 
-// ---------------------------------------------------------------------------
-// Typed choices — Dropdown, SegmentedButtons and RadioGroup of values rather
-// than indexes, like Tabs. Each Option names its value and its label:
-//
-//   enum class Scale { real, ten, fastest };
-//   auto scale = watch(Scale::real);
-//
-//   return SegmentedButtons(scale,
-//                           Option(Scale::real, "×1"),
-//                           Option(Scale::ten, "×10"),
-//                           Option(Scale::fastest, "Fastest"));
-//
-// To pick from a list, name how each item reads; the items themselves are
-// the values, or `value` gives each one's value, such as an id:
-//
-//   Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(240))
-//   Dropdown(unit, units, [](Unit u) { return std::string(unitName(u)); })
-//
-// Both also take the selected value and a function told about a choice, in
-// place of the State. A value that is not among the options selects none.
-// ---------------------------------------------------------------------------
-template <class T>
-struct Option {
-    T value;
-    std::string label;
-
-    Option(T v, std::string l) : value(std::move(v)), label(std::move(l)) {}
-};
-template <class T>
-Option(T, const char*) -> Option<T>;
-
-namespace detail {
-
-template <class NodeT, class T>
-Element options(std::function<T()> selected, std::function<void(T)> onSelect,
-                std::vector<Option<T>> list, Modifier m) {
-    std::vector<T> values;
-    std::vector<std::string> labels;
-    for (Option<T>& o : list) {
-        values.push_back(std::move(o.value));
-        labels.push_back(std::move(o.label));
-    }
-    return typedChoice<NodeT, T>(std::move(selected), std::move(onSelect), std::move(values),
-                                 std::move(labels), std::move(m));
-}
-
-template <class NodeT, class T, class Items, class ValueFn, class LabelFn>
-Element fromList(std::function<T()> selected, std::function<void(T)> onSelect, const Items& items,
-                 ValueFn value, LabelFn label, Modifier m) {
-    std::vector<T> values;
-    std::vector<std::string> labels;
-    for (const auto& item : items) {
-        values.push_back(std::invoke(value, item));
-        labels.push_back(std::string(std::invoke(label, item)));
-    }
-    return typedChoice<NodeT, T>(std::move(selected), std::move(onSelect), std::move(values),
-                                 std::move(labels), std::move(m));
-}
-
+// ---------------------------------------------------------------------------
+
+// Typed choices — Dropdown, SegmentedButtons and RadioGroup of values rather
+
+// than indexes, like Tabs. Each Option names its value and its label:
+
+//
+
+//   enum class Scale { real, ten, fastest };
+
+//   auto scale = watch(Scale::real);
+
+//
+
+//   return SegmentedButtons(scale,
+
+//                           Option(Scale::real, "×1"),
+
+//                           Option(Scale::ten, "×10"),
+
+//                           Option(Scale::fastest, "Fastest"));
+
+//
+
+// To pick from a list, name how each item reads; the items themselves are
+
+// the values, or `value` gives each one's value, such as an id:
+
+//
+
+//   Dropdown(shipId, ships, &Ship::id, &Ship::name, Modifier{}.width(240))
+
+//   Dropdown(unit, units, [](Unit u) { return std::string(unitName(u)); })
+
+//
+
+// Both also take the selected value and a function told about a choice, in
+
+// place of the State. A value that is not among the options selects none.
+
+// ---------------------------------------------------------------------------
+
+template <class T>
+
+struct Option {
+
+    T value;
+
+    std::string label;
+
+
+
+    Option(T v, std::string l) : value(std::move(v)), label(std::move(l)) {}
+
+};
+
+template <class T>
+
+Option(T, const char*) -> Option<T>;
+
+
+
+namespace detail {
+
+
+
+template <class NodeT, class T>
+
+Element options(std::function<T()> selected, std::function<void(T)> onSelect,
+
+                std::vector<Option<T>> list, Modifier m) {
+
+    std::vector<T> values;
+
+    std::vector<std::string> labels;
+
+    for (Option<T>& o : list) {
+
+        values.push_back(std::move(o.value));
+
+        labels.push_back(std::move(o.label));
+
+    }
+
+    return typedChoice<NodeT, T>(std::move(selected), std::move(onSelect), std::move(values),
+
+                                 std::move(labels), std::move(m));
+
+}
+
+
+
+template <class NodeT, class T, class Items, class ValueFn, class LabelFn>
+
+Element fromList(std::function<T()> selected, std::function<void(T)> onSelect, const Items& items,
+
+                 ValueFn value, LabelFn label, Modifier m) {
+
+    std::vector<T> values;
+
+    std::vector<std::string> labels;
+
+    for (const auto& item : items) {
+
+        values.push_back(std::invoke(value, item));
+
+        labels.push_back(std::string(std::invoke(label, item)));
+
+    }
+
+    return typedChoice<NodeT, T>(std::move(selected), std::move(onSelect), std::move(values),
+
+                                 std::move(labels), std::move(m));
+
+}
+
+
+
 inline constexpr auto itself = [](const auto& item) { return item; };
 
 template <class Items, class F>
@@ -859,8 +918,10 @@ template <class... Args>
     requires detail::Choosable<RadioGroupNode, Args...>
 Element RadioGroup(Args&&... args) {
     return detail::choose<RadioGroupNode>(std::forward<Args>(args)...);
-}
-
+}
+
+
+
 // Classic API.
 inline void Dropdown(ComposeScope& s, State<int> selected, std::vector<std::string> options,
                      const Modifier& m = {}) {

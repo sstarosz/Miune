@@ -80,7 +80,9 @@ so an idle window costs **zero** GPU work.
   tall as its tallest item. In a `ScrollColumn` it scrolls:
   ```cpp
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
-               Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+               Grid({.minCellWidth = 220, .spacing = 12},
+                    ForEach(ships, keyedBy(&Ship::id), ShipCard)))
+  ```
 - **SidePanel** — a panel at the edge of the window that folds into a bar. The
   bar stays at the edge with the title on it, and a click on it opens or
   closes the panel. Docked (the default), the open panel takes room from the
@@ -93,6 +95,7 @@ so an idle window costs **zero** GPU work.
   Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
       Content(Modifier{}.weight(1)),
       SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
+  ```
 - **Checkbox** — a box with a check mark and its label; a click on either, or
   Space, toggles it. For options to include, such as which runs to show:
   ```cpp
@@ -251,7 +254,12 @@ Rules of the road:
   follows the key when the list changes. The key is a number, an enum or a text. Without a key
   it does not compile, and two items with the same key are an error. A lambda for a row captures
   by value, as the row redraws on its own.
-- `For(count, fn)` repeats an element a number of times.
+  Choose or sort the items first, with standard ranges:
+  ```cpp
+  Column(ForEach(ships.value() | std::views::filter(IsMoving), keyedBy(&Ship::id), ShipRow))
+  ```
+- `For(count, fn)` repeats an element a number of times. Its number is its key.
+- A container does not take a `std::vector<Element>`: a list is always a `ForEach` or a `For`.
 - `watch`, `store` and `storeResultOf` keep something for as long as the section
   is on the screen: see [What a section keeps](#what-a-section-keeps).
 - **Effects** — `LaunchedEffect(key, fn)` (in `include/miune/core/effect.hpp`)

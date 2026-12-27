@@ -196,10 +196,8 @@ static void test_removed_while_held() {
 static void test_scroll() {
     auto text = State(std::string("x"));
     Scene s(elementRoot([text]() -> Element {
-        std::vector<Element> rows;
-        for (int i = 0; i < 10; ++i)
-            rows.push_back(Box(Modifier{}.size(200, 40).cursor(Cursor::Hand)));
-        return Column(ScrollColumn(Modifier{}.size(200, 100), std::move(rows)),
+        const auto row = [](int) { return Box(Modifier{}.size(200, 40).cursor(Cursor::Hand)); };
+        return Column(ScrollColumn(Modifier{}.size(200, 100), For(10, row)),
                       Box(Modifier{}.size(200, 100).cursor(Cursor::Crosshair)));
     }));
     CHECK(s.at(50, 50) == Cursor::Hand);

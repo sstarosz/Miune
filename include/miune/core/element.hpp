@@ -41,6 +41,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <format>
@@ -274,9 +275,7 @@ public:
 
 // Convert a single child into an appendable item: an Element moves in, a
 // zero-argument function returning Element becomes a deferred section
-// (so bare section names work, `TelemetryRow,` == `Section(TelemetryRow)`),
-// and a vector of Elements (e.g. from For/ForEach) passes through to be
-// flattened by appendChildren.
+// (so bare section names work, `TelemetryRow,` == `Section(TelemetryRow)`).
 //
 //   Column(Modifier{}.padding(16),
 //          Text("Hello"),
@@ -285,7 +284,15 @@ public:
 //          CounterCard)
 inline Element asElement(Element&& e) { return std::move(e); }
 inline Element asElement(const Element&) = delete;  // Elements are move-only
-inline std::vector<Element> asElement(std::vector<Element>&& v) { return std::move(v); }
+
+template <typename V>
+    requires std::same_as<std::remove_cvref_t<V>, std::vector<Element>>
+Element asElement(V&&) {
+    static_assert(sizeof(V) == 0,
+                  "miune: a container does not take a vector of elements. Write the list as "
+                  "ForEach(items, keyedBy(&Item::id), ItemRow).");
+    return Element::none();
+}
 
 template <typename F,
           typename std::enable_if<
@@ -305,21 +312,11 @@ struct isContainerFirstArg {
         std::is_same<typename std::decay<T>::type, ComposeScope>::value;
 };
 
-// Append one already-converted child: an Element, or a vector of Elements
-// (flattened).
-inline void appendItem(std::vector<Element>& out, Element&& e) {
-    out.emplace_back(std::move(e));
-}
-inline void appendItem(std::vector<Element>& out, std::vector<Element>&& v) {
-    for (auto& e : v) out.emplace_back(std::move(e));
-}
-
-// Append any number of already-converted children (Elements or vectors).
-inline void appendChildren(std::vector<Element>&) {}
-template <typename Head, typename... Tail>
-inline void appendChildren(std::vector<Element>& out, Head&& head, Tail&&... tail) {
-    appendItem(out, std::forward<Head>(head));
-    appendChildren(out, std::forward<Tail>(tail)...);
+// Appends any number of already-converted children.
+template <std::same_as<Element>... Children>
+void appendChildren(std::vector<Element>& out, Children&&... children) {
+    out.reserve(out.size() + sizeof...(children));
+    (out.push_back(std::move(children)), ...);
 }
 } // namespace detail
 
@@ -328,11 +325,6 @@ inline Element Column(Modifier m, Children&&... children) {
     Element e(std::make_unique<ColumnNode>(std::move(m)));
     detail::appendChildren(e.children,
                            detail::asElement(std::forward<Children>(children))...);
-    return e;
-}
-inline Element Column(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<ColumnNode>(std::move(m)));
-    e.children = std::move(children);
     return e;
 }
 // Children-only form: Column(Text(...), Text(...)) — requires the first
@@ -351,11 +343,6 @@ inline Element Row(Modifier m, Children&&... children) {
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-inline Element Row(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<RowNode>(std::move(m)));
-    e.children = std::move(children);
-    return e;
-}
 template <typename First, typename... Rest,
           typename std::enable_if<!detail::isContainerFirstArg<First>::value, int>::type = 0>
 inline Element Row(First&& first, Rest&&... rest) {
@@ -367,11 +354,6 @@ inline Element Box(Modifier m, Children&&... children) {
     Element e(std::make_unique<BoxNode>(std::move(m)));
     detail::appendChildren(e.children,
                            detail::asElement(std::forward<Children>(children))...);
-    return e;
-}
-inline Element Box(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<BoxNode>(std::move(m)));
-    e.children = std::move(children);
     return e;
 }
 template <typename First, typename... Rest,
@@ -392,11 +374,6 @@ inline Element ScrollColumn(Modifier m, Children&&... children) {
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-inline Element ScrollColumn(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<ScrollColumnNode>(std::move(m)));
-    e.children = std::move(children);
-    return e;
-}
 template <typename First, typename... Rest,
           typename std::enable_if<!detail::isContainerFirstArg<First>::value, int>::type = 0>
 inline Element ScrollColumn(First&& first, Rest&&... rest) {
@@ -413,11 +390,6 @@ inline Element ScrollRow(Modifier m, Children&&... children) {
     Element e(std::make_unique<ScrollRowNode>(std::move(m)));
     detail::appendChildren(e.children,
                            detail::asElement(std::forward<Children>(children))...);
-    return e;
-}
-inline Element ScrollRow(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<ScrollRowNode>(std::move(m)));
-    e.children = std::move(children);
     return e;
 }
 template <typename First, typename... Rest,
@@ -495,21 +467,6 @@ inline Element If(bool cond, T&& then, F&& els) {
 template <typename T>
 inline Element If(bool cond, T&& then) {
     return cond ? detail::asElement(std::forward<T>(then)) : Element::none();
-}
-
-// ---------------------------------------------------------------------------
-// For — builds a list of children from a count. The result is a vector that
-// flattens into the container, so it reads inline:
-//
-//   Column(Modifier{}.fillMaxWidth(),
-//          For(4, [](int i) -> Element { return Text(...); }))
-// ---------------------------------------------------------------------------
-template <typename F>
-inline std::vector<Element> For(int count, F&& factory) {
-    std::vector<Element> out;
-    out.reserve(static_cast<size_t>(count > 0 ? count : 0));
-    for (int i = 0; i < count; ++i) out.push_back(factory(i));
-    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -608,6 +565,16 @@ Element ForEach(Range&&, F&&) {
                   "miune: say what identifies a row, ForEach(items, keyedBy(&Item::id), ItemRow). "
                   "What a row keeps, such as a watch, follows that key when the list changes.");
     return Element::none();
+}
+
+// For — the same element a number of times. The row takes its number, from 0, which is
+// also its key:
+//
+//   Column(For(4, [](int i) { return Text("row {}", i); }))
+template <typename F>
+[[nodiscard]] Element For(int count, F row) {
+    return ForEach(std::views::iota(0, std::max(count, 0)), keyedBy(std::identity{}),
+                   std::move(row));
 }
 
 namespace detail {
