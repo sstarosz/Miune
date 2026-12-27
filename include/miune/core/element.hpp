@@ -41,13 +41,18 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <format>
 #include <functional>
 #include <memory>
+#include <ranges>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -88,14 +93,15 @@ public:
     //   cond ? Text("yes") : Element::none()
     static Element none() { return Element(); }
 
-    bool isEmpty() const { return !node_ && !fn_; }
+    bool isEmpty() const { return !node_ && !fn_ && children.empty(); }
     bool isSection() const { return fn_ != nullptr; }
+    bool isList() const { return !node_ && !fn_ && !children.empty(); }
 
     std::unique_ptr<Node>& node() { return node_; }
     std::function<Element()>& sectionFn() { return fn_; }
     const detail::SectionId& section() const { return section_; }
 
-    std::vector<Element> children;  // children of a container node
+    std::vector<Element> children;  // of a container node, or the rows of a list
 
 private:
     std::unique_ptr<Node> node_;
@@ -492,12 +498,11 @@ inline Element If(bool cond, T&& then) {
 }
 
 // ---------------------------------------------------------------------------
-// For / ForEach — build a list of children from a count or a range. The
-// result is a vector that flattens into the container, so loops read inline:
+// For — builds a list of children from a count. The result is a vector that
+// flattens into the container, so it reads inline:
 //
 //   Column(Modifier{}.fillMaxWidth(),
-//          For(4, [](int i) -> Element { return Text(...); }),
-//          ForEach(names, [](const std::string& n) -> Element { ... }))
+//          For(4, [](int i) -> Element { return Text(...); }))
 // ---------------------------------------------------------------------------
 template <typename F>
 inline std::vector<Element> For(int count, F&& factory) {
@@ -507,11 +512,102 @@ inline std::vector<Element> For(int count, F&& factory) {
     return out;
 }
 
+// ---------------------------------------------------------------------------
+// ForEach — one row for each item, and what identifies a row:
+//
+//   Column(ForEach(ships, keyedBy(&Ship::id), ShipRow))
+//
+// Each row is a section. What it keeps follows its key, wherever the item
+// stands in the list, and is destroyed when the item is gone. The key is a
+// number, an enum or a text, and two items may not have the same one. Items
+// that are such a value themselves are keyedBy(std::identity{}).
+//
+// The row runs again on its own, so a lambda captures by value.
+// ---------------------------------------------------------------------------
+template <typename Projection>
+struct KeyedBy {
+    Projection projection;   // from an item to its key
+};
+
+template <typename Projection>
+[[nodiscard]] constexpr KeyedBy<Projection> keyedBy(Projection projection) {
+    return {std::move(projection)};
+}
+
+namespace detail {
+template <typename K>
+concept RowKey = std::integral<K> || std::is_enum_v<K> || std::convertible_to<K, std::string_view>;
+
+template <RowKey K>
+std::string keyText(const K& key) {
+    if constexpr (std::is_enum_v<K>) {
+        return std::to_string(std::to_underlying(key));
+    } else if constexpr (std::integral<K>) {
+        return std::to_string(key);
+    } else {
+        // Marked, as an empty text is a key too.
+        return '"' + std::string(std::string_view(key)) + '"';
+    }
+}
+} // namespace detail
+
+template <std::ranges::input_range Range, typename Projection, typename F>
+[[nodiscard]] Element ForEach(Range&& items, KeyedBy<Projection> key, F row) {
+    using Item = std::ranges::range_value_t<Range>;
+    static_assert(std::invocable<Projection&, const Item&>,
+                  "miune: keyedBy takes a member of the item, keyedBy(&Item::id), or a function "
+                  "of the item.");
+    static_assert(std::is_invocable_r_v<Element, F&, const Item&>,
+                  "miune: the row takes the item and returns an Element. It gets the item to "
+                  "look at, so take it as Item or const Item&.");
+    if constexpr (std::invocable<Projection&, const Item&> &&
+                  std::is_invocable_r_v<Element, F&, const Item&>) {
+        using Key = std::remove_cvref_t<std::invoke_result_t<Projection&, const Item&>>;
+        static_assert(detail::RowKey<Key>,
+                      "miune: the key of a row is a number, an enum or a text.");
+        // The rows share one copy of the items, as each may run again later.
+        struct List {
+            std::vector<Item> items;
+            std::vector<detail::SectionId> rows;
+            F row;
+        };
+        auto list = std::make_shared<List>(List{{}, {}, std::move(row)});
+        std::unordered_set<std::string> keys;
+        for (auto&& item : items) {
+            const Item& added = list->items.emplace_back(std::forward<decltype(item)>(item));
+            auto id = detail::SectionId::of<F>(list->row);
+            id.key = detail::keyText<Key>(std::invoke(key.projection, added));
+            if (!keys.insert(id.key).second) {
+                throw std::logic_error("miune: two rows of a ForEach have the same key, " + id.key +
+                                       ". Pass keyedBy() something that differs for each item.");
+            }
+            list->rows.push_back(std::move(id));
+        }
+        // In a section of its own, so that the elements after the list keep their place when
+        // it grows.
+        const auto section = detail::SectionId::of<F>(list->row);
+        return Element(std::function<Element()>([list] {
+            Element rows;
+            rows.children.reserve(list->items.size());
+            for (std::size_t i = 0; i < list->items.size(); ++i) {
+                rows.children.push_back(Element(
+                    std::function<Element()>(
+                        [list, i] { return list->row(std::as_const(list->items[i])); }),
+                    list->rows[i]));
+            }
+            return rows;
+        }), section);
+    } else {
+        return Element::none();
+    }
+}
+
 template <typename Range, typename F>
-inline std::vector<Element> ForEach(Range&& range, F&& factory) {
-    std::vector<Element> out;
-    for (auto& item : range) out.push_back(factory(item));
-    return out;
+Element ForEach(Range&&, F&&) {
+    static_assert(sizeof(F) == 0,
+                  "miune: say what identifies a row, ForEach(items, keyedBy(&Item::id), ItemRow). "
+                  "What a row keeps, such as a watch, follows that key when the list changes.");
+    return Element::none();
 }
 
 namespace detail {
@@ -594,6 +690,10 @@ inline void materialize(ComposeScope& s, Element& e) {
             Element inner = fn();
             materialize(is, inner);
         }, e.section());
+        return;
+    }
+    if (e.isList()) {
+        materializeChildren(s, e.children);
         return;
     }
     Node* node = s.adopt(std::move(e.node()));  // ownership moves into the slot table

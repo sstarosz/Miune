@@ -589,7 +589,7 @@ static void test_dsl_if_conditional() {
     std::printf("ok: DSL If conditional (nodes %lld -> %lld)\n", nOn, nOff);
 }
 
-// For(count, fn) and ForEach(range, fn) flatten into the container.
+// For(count, fn) and ForEach(range, key, fn) flatten into the container.
 static void test_dsl_for_and_foreach() {
     RecordingCanvas cv;
     auto names = std::vector<std::string>{"a", "b", "c"};
@@ -599,7 +599,7 @@ static void test_dsl_for_and_foreach() {
             For(3, [](int i) -> Element {
                 return Text("i" + std::to_string(i));
             }),
-            ForEach(names, [](const std::string& n) -> Element {
+            ForEach(names, keyedBy(std::identity{}), [](const std::string& n) -> Element {
                 return Text("s" + n);
             })
         );
