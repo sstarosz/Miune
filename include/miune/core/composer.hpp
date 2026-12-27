@@ -987,8 +987,8 @@ inline void Composer::runGroupBody(Group& g) {
     detail::tlsCurrentComposer = prevTls;
     detail::tlsThemeState = prevTheme;
 
-    g.kept.endRun();
     reconcileGroup(g);
+    g.kept.endRun();   // after the sections inside that left, which may use it
     g.dirty = false;
 }
 

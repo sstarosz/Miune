@@ -8,9 +8,9 @@
 // leaves: the last one made goes first, so an object may use the ones above it.
 // A value that another thread writes: watchAcrossThreads() in shared_state.hpp.
 //
-// Like the hooks of other libraries, these find their object by the order of
-// the calls: call them on every run of the part, not inside an `if`. A call that
-// comes out of order, or outside of a section, throws a std::logic_error.
+// An object belongs to its call: the place in the code, and in a loop also the turn.
+// So a call may be in an `if`, and what it keeps is destroyed after a run that does not
+// reach it. A call outside of a section throws a std::logic_error.
 
 #pragma once
 

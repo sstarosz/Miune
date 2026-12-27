@@ -276,43 +276,84 @@ bool contains(const std::vector<std::string>& errors, std::string_view text) {
     return errors.size() == 1 && errors[0].find(text) != std::string::npos;
 }
 
-// A call that comes in an `if` would take the value of the call after it.
+// A call in an `if` takes nothing from the calls after it, and starts again each time.
 void test_watch_in_an_if() {
-    const auto turbo = mutableStateOf(false);
-    test::Scene scene(elementRoot([turbo] {
-        if (turbo.value()) {
-            (void)watch(0);
+    const auto showDepth = mutableStateOf(false);
+    std::optional<State<int>> depth;
+    test::Scene scene(elementRoot([&, showDepth] {
+        std::string text;
+        if (showDepth.value()) {
+            depth = watch(12);
+            text = "depth " + std::to_string(depth->value()) + " ";
         }
         const auto speed = watch(5);
-        return Text("speed " + std::to_string(speed.value()));
+        return Text(text + "speed " + std::to_string(speed.value()));
     }));
-    turbo = true;
-    scene.frame();
-    CHECK(contains(scene.errors, "not in an `if`"));
-    CHECK(contains(scene.errors, "store_tests.cpp:"));
-    CHECK(scene.canvas.findText("speed 5") != nullptr);   // the last good screen stays
-
-    scene.errors.clear();
-    turbo = false;
-    scene.frame();
-    CHECK(scene.errors.empty());
     CHECK(scene.canvas.findText("speed 5") != nullptr);
+    showDepth = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("depth 12 speed 5") != nullptr);
+    depth->set(20);
+    scene.frame();
+    CHECK(scene.canvas.findText("depth 20 speed 5") != nullptr);
+    showDepth = false;
+    scene.frame();
+    showDepth = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("depth 12 speed 5") != nullptr);
+    CHECK(scene.errors.empty());
 }
 
+struct Tracked {
+    Tracked(std::vector<std::string>& log, std::string name) : log(log), name(std::move(name)) {
+        log.push_back("+" + this->name);
+    }
+    ~Tracked() { log.push_back("-" + name); }
+    Tracked(const Tracked&) = delete;
+    Tracked& operator=(const Tracked&) = delete;
+    std::vector<std::string>& log;
+    std::string name;
+};
+
+// Two calls that keep the same type are told apart, and only the one in the `if` goes.
 void test_store_in_an_if() {
     const auto turbo = mutableStateOf(false);
-    test::Scene scene(elementRoot([turbo] {
+    std::vector<std::string> log;
+    test::Scene scene(elementRoot([&log, turbo] {
+        std::string names;
         if (turbo.value()) {
-            store<std::string>("boost");
+            names += store<Tracked>(log, "boost").name + " ";
         }
-        return Text("speed " + std::to_string(store<Engine>(5).speed));
+        names += store<Tracked>(log, "engine").name;
+        return Text(names);
     }));
     turbo = true;
     scene.frame();
-    CHECK(contains(scene.errors, "not in an `if`"));
+    CHECK(scene.canvas.findText("boost engine") != nullptr);
+    turbo = false;
+    scene.frame();
+    CHECK(scene.canvas.findText("engine") != nullptr);
+    CHECK((log == std::vector<std::string>{"+engine", "+boost", "-boost"}));
+    CHECK(scene.errors.empty());
 }
 
-// A call in a loop is the same call each time, and a loop may grow.
+// A section inside may use what the `if` around it keeps, so it goes first.
+void test_section_in_an_if_goes_before_what_it_uses() {
+    const auto turbo = mutableStateOf(true);
+    std::vector<std::string> log;
+    test::Scene scene(elementRoot([&log, turbo]() -> Element {
+        if (turbo.value()) {
+            store<Tracked>(log, "outer");
+            return Column(Section([&log] { return Text(store<Tracked>(log, "inner").name); }));
+        }
+        return Text("off");
+    }));
+    turbo = false;
+    scene.frame();
+    CHECK((log == std::vector<std::string>{"+outer", "+inner", "-inner", "-outer"}));
+}
+
+// Each turn of a loop keeps its own object, and the loop may grow and shrink.
 void test_watch_in_a_loop() {
     const auto count = mutableStateOf(1);
     test::Scene scene(elementRoot([count] {
@@ -320,12 +361,15 @@ void test_watch_in_a_loop() {
         for (int i = 0; i < count.value(); ++i) {
             sum += watch(i + 1).value();
         }
-        return Text("sum " + std::to_string(sum));
+        return Text("sum " + std::to_string(sum) + " last " + std::to_string(watch(9).value()));
     }));
     count = 3;
     scene.frame();
+    CHECK(scene.canvas.findText("sum 6 last 9") != nullptr);
+    count = 2;
+    scene.frame();
+    CHECK(scene.canvas.findText("sum 3 last 9") != nullptr);
     CHECK(scene.errors.empty());
-    CHECK(scene.canvas.findText("sum 6") != nullptr);
 }
 
 void test_watch_outside_a_section() {
@@ -399,6 +443,7 @@ int main() {
     test_sections_that_take_turns();
     test_watch_in_an_if();
     test_store_in_an_if();
+    test_section_in_an_if_goes_before_what_it_uses();
     test_watch_in_a_loop();
     test_watch_outside_a_section();
     test_state_written_by_another_thread();

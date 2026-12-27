@@ -112,3 +112,37 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - A plain `start()`: it stands in a button's action, far from the line that prepares the thread.
 - Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
 - `std::execution`: it is C++26, and Miune is C++23.
+
+## What a section keeps belongs to its place in the code
+
+```cpp
+if (showDepth) {
+    const auto depth = watch(12);
+    text = std::format("Depth {} m, ", depth);
+}
+const auto speed = watch(5);   // stays 5
+```
+
+A section finds what `watch`, `store` and the like keep by the file, the line and the column of
+the call, and in a loop also by the turn. What a run does not reach is destroyed after it.
+
+**Why**
+
+- Found by the order of the calls, `depth` took the value of `speed`. An `if` is plain C++, so
+  it should do what it says.
+- An `if` around `watch` then acts as `If` around a section: what is inside goes when it turns
+  off, a thread too.
+
+**What it gives up**
+
+- A value in an `if` starts again when the `if` turns on. To keep it, watch it above the `if`.
+- A plain function called twice in one section is one place in the code. If one of the calls is
+  in an `if`, the other may take its value. Make the function a section.
+- In a loop, a turn is found by its position, so a removed item moves the values. Give each item
+  a section with a key.
+
+**Not chosen**
+
+- The rule of React's hooks, never in an `if`, with an error at run time: it asks the reader to
+  know how the library finds things.
+- A name for each `watch`: a name has to be kept in step by hand.

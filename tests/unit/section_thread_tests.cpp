@@ -279,21 +279,34 @@ void test_start_in_a_section_is_an_error() {
     CHECK(runs == 0);
 }
 
-// In an `if`, it would take the place of what the section keeps after it.
-void test_thread_in_an_if_is_an_error() {
+// A thread in an `if` ends when the `if` turns off.
+void test_thread_in_an_if() {
     const auto measuring = mutableStateOf(false);
-    test::Scene scene(elementRoot([measuring] {
+    std::atomic<int> started{0};
+    std::atomic<int> ended{0};
+    test::Scene scene(elementRoot([&, measuring] {
         if (measuring.value()) {
-            (void)startSectionThread(NoArguments);
+            (void)startSectionThread([&](WorkerThread<int>& thread) {
+                ++started;
+                while (thread.running()) {
+                    std::this_thread::yield();
+                }
+                ++ended;
+            });
         }
         return Text(std::to_string(watch(5)));
     }));
-    scene.frame();
-    CHECK(scene.errors.empty());
     measuring = true;
     scene.frame();
-    CHECK(scene.errors.size() == 1);
-    CHECK(!scene.errors.empty() && scene.errors[0].find("not in an `if`") != std::string::npos);
+    while (started == 0) {
+        std::this_thread::yield();
+    }
+    CHECK(ended == 0);
+    measuring = false;
+    scene.frame();
+    CHECK(ended == 1);
+    CHECK(scene.canvas.findText("5") != nullptr);
+    CHECK(scene.errors.empty());
 }
 
 } // namespace
@@ -308,7 +321,7 @@ int main() {
     test_start_while_running_and_stop();
     test_exception_is_reported();
     test_start_in_a_section_is_an_error();
-    test_thread_in_an_if_is_an_error();
+    test_thread_in_an_if();
     std::printf("Section thread tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

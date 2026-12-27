@@ -386,9 +386,14 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   closes, before `App::run()` returns. Sections inside go before the section around them,
   and within one section the last one made goes first. So a stored thread may use an object
   stored above it, and an inner section may use what an outer one stores.
-- Call them on every run of the section, not inside an `if`: they are found by their order.
-  A call that comes in the place of another one is an error, which names the line, and the last
-  good screen stays. So is a call in a button's action or for a global.
+- **In an `if`:** what a call keeps is destroyed when the section runs without reaching the
+  call, and made anew the next time. To keep a value while it is hidden, call `watch` above
+  the `if`.
+- **In a loop:** each turn keeps its own object, found by its position. For a list whose items
+  come and go, give each item a section with a key.
+- **In a plain function that a section calls twice:** the two calls share one place in the code
+  and are told apart by their order. Make it a section if one of the calls is in an `if`.
+- A call in a button's action or for a global is an error.
 
 ## Theming
 
