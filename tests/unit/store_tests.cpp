@@ -83,8 +83,8 @@ void test_store_keeps_one_object() {
     Engine::destroyed = 0;
     int runs = 0;
     const Engine* first = nullptr;
-    const auto redraw = mutableStateOf(0);
-    const auto shown = mutableStateOf(true);
+    const auto redraw = State(0);
+    const auto shown = State(true);
     test::Scene scene(elementRoot([&] {
         return If(shown, [&] {
             ++runs;
@@ -113,7 +113,7 @@ void test_store_keeps_one_object() {
 
 // A type that can be copied may be stored too.
 void test_store_a_vector() {
-    const auto redraw = mutableStateOf(0);
+    const auto redraw = State(0);
     std::size_t size = 0;
     test::Scene scene(elementRoot([&] {
         auto& seen = store<std::vector<int>>();
@@ -130,7 +130,7 @@ void test_store_a_vector() {
 void test_result_is_made_once() {
     int calls = 0;
     const int* first = nullptr;
-    const auto redraw = mutableStateOf(0);
+    const auto redraw = State(0);
     test::Scene scene(elementRoot([&] {
         const auto items = storeResultOf([&] {
             ++calls;
@@ -152,7 +152,7 @@ void test_result_is_made_once() {
 // The last one made goes first, so a thread may use an object stored above it.
 void test_destroyed_in_reverse_order() {
     std::string log;
-    const auto shown = mutableStateOf(true);
+    const auto shown = State(true);
     {
         test::Scene scene(elementRoot([&] {
             return If(shown, [&] {
@@ -178,7 +178,7 @@ void test_destroyed_in_reverse_order() {
 // An inner part goes before the part around it, which may own what it uses.
 void test_inner_parts_go_first() {
     std::string log;
-    const auto shown = mutableStateOf(true);
+    const auto shown = State(true);
     const auto Panel = [&log] {
         store<Witness>(log, 'i');
         return Text("panel");
@@ -236,7 +236,7 @@ Element Named(int number) {
 
 // A part that comes and goes takes nothing from the ones after it.
 void test_a_hidden_part_keeps_its_place() {
-    const auto shown = mutableStateOf(true);
+    const auto shown = State(true);
     test::Scene scene(
         elementRoot([shown] { return Column(If(shown.value(), Note), Counter, Element::none()); }));
     scene.clickText("count 0");
@@ -256,7 +256,7 @@ void test_a_hidden_part_keeps_its_place() {
 
 // Two sections that take turns at one place do not share what they keep.
 void test_sections_that_take_turns() {
-    const auto first = mutableStateOf(true);
+    const auto first = State(true);
     test::Scene scene(elementRoot([first] {
         return Column(If(first.value(), Note, Counter),
                       first.value() ? Section(Sized, 1) : Section(Named, 2),
@@ -278,7 +278,7 @@ bool contains(const std::vector<std::string>& errors, std::string_view text) {
 
 // A call in an `if` takes nothing from the calls after it, and starts again each time.
 void test_watch_in_an_if() {
-    const auto showDepth = mutableStateOf(false);
+    const auto showDepth = State(false);
     std::optional<State<int>> depth;
     test::Scene scene(elementRoot([&, showDepth] {
         std::string text;
@@ -317,7 +317,7 @@ struct Tracked {
 
 // Two calls that keep the same type are told apart, and only the one in the `if` goes.
 void test_store_in_an_if() {
-    const auto turbo = mutableStateOf(false);
+    const auto turbo = State(false);
     std::vector<std::string> log;
     test::Scene scene(elementRoot([&log, turbo] {
         std::string names;
@@ -339,7 +339,7 @@ void test_store_in_an_if() {
 
 // A section inside may use what the `if` around it keeps, so it goes first.
 void test_section_in_an_if_goes_before_what_it_uses() {
-    const auto turbo = mutableStateOf(true);
+    const auto turbo = State(true);
     std::vector<std::string> log;
     test::Scene scene(elementRoot([&log, turbo]() -> Element {
         if (turbo.value()) {
@@ -355,7 +355,7 @@ void test_section_in_an_if_goes_before_what_it_uses() {
 
 // Each turn of a loop keeps its own object, and the loop may grow and shrink.
 void test_watch_in_a_loop() {
-    const auto count = mutableStateOf(1);
+    const auto count = State(1);
     test::Scene scene(elementRoot([count] {
         int sum = 0;
         for (int i = 0; i < count.value(); ++i) {
@@ -390,7 +390,7 @@ void test_watch_outside_a_section() {
 // Another thread may not write what the screen shows, but may write a State that
 // nothing shows.
 void test_state_written_by_another_thread() {
-    const auto level = mutableStateOf(0);
+    const auto level = State(0);
     const auto write = [level](int value) {
         bool thrown = false;
         std::thread([&] {

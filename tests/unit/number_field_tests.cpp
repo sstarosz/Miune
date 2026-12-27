@@ -37,7 +37,7 @@ void clearField(Scene& s) {
 
 // A rate field of 1..10 next to a button, to move the focus away.
 struct RateScene {
-    State<double> rate = mutableStateOf(4.0);
+    State<double> rate = State(4.0);
     Scene s{elementRoot([rate = rate]() -> Element {
                 return Column(NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5}),
                               Button("other", Modifier{}.clickable([] {})));
@@ -104,7 +104,7 @@ void test_arrow_steps() {
 // given once it no longer has focus.
 void test_controlled() {
     std::vector<double> told;
-    State<double> kept = mutableStateOf(0.25);
+    State<double> kept = State(0.25);
     Scene s(elementRoot([&told, kept]() -> Element {
                 return Column(NumberField(kept.get(),
                                           [&told](double v) { told.push_back(v); },

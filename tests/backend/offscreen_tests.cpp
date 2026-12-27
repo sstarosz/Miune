@@ -57,7 +57,7 @@ Element Screen(State<int> choice) {
 }
 
 void test_picture() {
-    const State<int> choice = mutableStateOf(-1);
+    const State<int> choice = State(-1);
     OffscreenView view(elementRoot([choice] { return Screen(choice); }), 300, 200);
     CHECK(view.ok());
     CHECK(view.errors().empty());
@@ -73,7 +73,7 @@ void test_picture() {
 }
 
 void test_popup_and_frames() {
-    const State<int> choice = mutableStateOf(-1);
+    const State<int> choice = State(-1);
     OffscreenView view(elementRoot([choice] { return Screen(choice); }), 300, 200);
     CHECK(!view.frame()); // nothing changed
     view.click(80, 85);   // opens the dropdown
@@ -84,7 +84,7 @@ void test_popup_and_frames() {
 }
 
 void test_scale() {
-    const State<int> choice = mutableStateOf(-1);
+    const State<int> choice = State(-1);
     const Bitmap p =
         renderToBitmap(elementRoot([choice] { return Screen(choice); }), 300, 200, 2.f);
     CHECK(p.width() == 600 && p.height() == 400);
@@ -94,7 +94,7 @@ void test_scale() {
 }
 
 void test_save() {
-    const State<int> choice = mutableStateOf(-1);
+    const State<int> choice = State(-1);
     const Bitmap p = renderToBitmap(elementRoot([choice] { return Screen(choice); }), 120, 80);
     const auto back = decodePng(encodePng(p));
     CHECK(back && back->rgba() == p.rgba());

@@ -27,7 +27,7 @@ so an idle window costs **zero** GPU work.
           Button("+1", [count] { count = count + 1; }));
   }
   ```
-- **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
+- **Observable state** — `watch(v)` returns a
   `State<T>` handle that acts as its value: `count` reads it, `count = count + 1`
   or `count += 1` writes it. Reads
   inside a section register dependencies; writes invalidate exactly those
@@ -265,12 +265,12 @@ Rules of the road:
   `watch(...)` (e.g. a counter's value). With effects inside the
   composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
   nothing left to share — `main()` is just config + root. If code outside
-  the composition must write UI state, declare that state in `main()` and pass
+  the composition must write UI state, declare that state in `main()`, as in
+  `const State<int> depth{0};`, and pass
   it in with `Section(fn, args...)` — `State` copies share the same
   storage, so reads and writes propagate both ways. On another thread, use a
-  [`SharedState`](#data-from-other-threads). A keyed
-  store (`state(key<...>("name"))`) is also available for state shared across
-  translation units. Stateless components take plain values.
+  [`SharedState`](#data-from-other-threads). There is no
+  global state: what the whole app needs goes in the top section, which passes it down. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
   factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
   value (State handles are cheap copies that share the same storage). No
@@ -1257,19 +1257,18 @@ form still works and is tested, but new code should use the API above.
 #include <miune/core/widgets.hpp>
 using namespace miune;
 
-static auto count = mutableStateOf(0);   // observable state
-
 int main() {
+    const State<int> count{0};   // observable state
     AppConfig cfg;
     cfg.title = "My app";
     cfg.width = 640; cfg.height = 480;
-    cfg.root = [](ComposeScope& s) {
-        Column(s, Modifier{}.fillMaxWidth().padding(24), [](ComposeScope& c) {
+    cfg.root = [count](ComposeScope& s) {
+        Column(s, Modifier{}.fillMaxWidth().padding(24), [count](ComposeScope& c) {
             Text(c, "Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold});
-            Button(c, "Click me", Modifier{}.clickable([] {
-                count->set(count->get() + 1);
+            Button(c, "Click me", Modifier{}.clickable([count] {
+                count = count + 1;
             }));
-            if (count->get() > 3)   // conditional content
+            if (count > 3)   // conditional content
                 Text(c, "More than three clicks!", Font{"Segoe UI", 14}, Colors::success);
         });
     };
@@ -1286,7 +1285,7 @@ enclosing frame has returned.
 | Jetpack Compose            | Miune                                         |
 |----------------------------|-------------------------------------------------|
 | `@Composable fun`          | section: a function returning `Element`         |
-| `mutableStateOf`           | `mutableStateOf`, `watch`                       |
+| `mutableStateOf`           | `watch`, or `State<T>` outside of a section     |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
 | `produceState`             | `startSectionThread(f)` (on a thread of its own) |

@@ -148,7 +148,7 @@ void test_ends_with_the_section() {
     };
     std::atomic<bool> alive{false}, ended{false}, aliveAtTheEnd{false};
     std::optional<SectionThread<int>> kept;
-    const auto open = mutableStateOf(true);
+    const auto open = State(true);
     test::Scene scene(elementRoot([&, open] {
         return Column(If(open, [&] {
             store<Engine>(alive);
@@ -281,7 +281,7 @@ void test_start_in_a_section_is_an_error() {
 
 // A thread in an `if` ends when the `if` turns off.
 void test_thread_in_an_if() {
-    const auto measuring = mutableStateOf(false);
+    const auto measuring = State(false);
     std::atomic<int> started{0};
     std::atomic<int> ended{0};
     test::Scene scene(elementRoot([&, measuring] {

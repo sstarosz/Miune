@@ -138,8 +138,8 @@ Node* findKind(Node& root, NodeKind kind) {
 
 static void test_tab_cycles_in_order() {
     HeadlessCanvas cv;
-    State<int> clicks = mutableStateOf(0);
-    State<std::string> text = mutableStateOf(std::string(""));
+    State<int> clicks = State(0);
+    State<std::string> text = State(std::string(""));
     Composer comp(elementRoot([clicks, text]() -> Element {
         return Column(
             Modifier{}.padding(16),
@@ -174,7 +174,7 @@ static void test_tab_cycles_in_order() {
 
 static void test_tab_places_caret_at_end() {
     HeadlessCanvas cv;
-    State<std::string> text = mutableStateOf(std::string("hello"));
+    State<std::string> text = State(std::string("hello"));
     Composer comp(elementRoot([text]() -> Element {
         return Column(Modifier{}.padding(16), TextField(text));
     }));
@@ -193,7 +193,7 @@ static void test_tab_places_caret_at_end() {
 
 static void test_enter_space_activate_focused_button() {
     HeadlessCanvas cv;
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks = State(0);
     Composer comp(elementRoot([clicks]() -> Element {
         return Column(Modifier{}.padding(16),
                       Button("Go", Modifier{}.clickable(
@@ -217,7 +217,7 @@ static void test_enter_space_activate_focused_button() {
 
 static void test_enter_does_not_edit_single_line_text() {
     HeadlessCanvas cv;
-    State<std::string> text = mutableStateOf(std::string("abc"));
+    State<std::string> text = State(std::string("abc"));
     Composer comp(elementRoot([text]() -> Element {
         return Column(Modifier{}.padding(16), TextField(text));
     }));
@@ -233,7 +233,7 @@ static void test_enter_does_not_edit_single_line_text() {
 
 static void test_click_focuses_button_and_paints_ring() {
     RecordingCanvas cv;
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks = State(0);
     Composer comp(elementRoot([clicks]() -> Element {
         return Column(Modifier{}.padding(16),
                       Button("Go", Modifier{}.clickable(

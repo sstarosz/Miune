@@ -144,8 +144,8 @@ private:
     throw std::logic_error(
         "miune: watch(), store() and the like keep something for a section, so they work only "
         "while its function runs, not in an action, a drawing function or a global. Call them at "
-        "the top of the section and use the result there. For a state outside of every section, "
-        "use mutableStateOf().");
+        "the top of the section and use the result there. State for the whole app goes in the "
+        "top section, which passes it down.");
 }
 
 // Which function a section is. Two sections that take turns at one place in the

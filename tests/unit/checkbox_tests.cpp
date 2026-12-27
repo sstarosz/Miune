@@ -30,7 +30,7 @@ static Runner g_runner;
 #define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
 
 void test_click_box_or_label() {
-    State<bool> show = mutableStateOf(false);
+    State<bool> show = State(false);
     Scene s(elementRoot([show]() -> Element {
                 return Column(Checkbox(show, "Show model", {}, Modifier{}.key("box")));
             }),
@@ -51,7 +51,7 @@ void test_click_box_or_label() {
 }
 
 void test_looks() {
-    State<bool> show = mutableStateOf(true);
+    State<bool> show = State(true);
     Scene s(elementRoot([show]() -> Element { return Checkbox(show, "Show model"); }), 300, 100);
     const auto lines = [&s] {
         int n = 0;
@@ -66,7 +66,7 @@ void test_looks() {
 }
 
 void test_disabled() {
-    State<bool> show = mutableStateOf(false);
+    State<bool> show = State(false);
     Scene s(elementRoot(
                 [show]() -> Element { return Checkbox(show, "Show model", {.enabled = false}); }),
             300,

@@ -36,8 +36,8 @@ void settle(Scene& s) {
 
 // Content that fills the rest of a 600 x 300 window, and a panel at its side.
 struct PanelScene {
-    State<bool> open = mutableStateOf(false);
-    State<int> clicks = mutableStateOf(0);
+    State<bool> open = State(false);
+    State<int> clicks = State(0);
     Scene s;
 
     explicit PanelScene(SidePanelOptions o, bool startOpen = false)
@@ -105,7 +105,7 @@ void test_overlay() {
 }
 
 void test_left_edge() {
-    State<bool> open = mutableStateOf(true);
+    State<bool> open = State(true);
     Scene s(elementRoot([open]() -> Element {
                 return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                            SidePanel(open,
@@ -126,10 +126,10 @@ void test_left_edge() {
 
 // A text field in the content, and two in the panel.
 struct FormScene {
-    State<bool> open = mutableStateOf(false);
-    State<std::string> query = mutableStateOf(std::string("q"));
-    State<std::string> first = mutableStateOf(std::string("a"));
-    State<std::string> second = mutableStateOf(std::string("b"));
+    State<bool> open = State(false);
+    State<std::string> query = State(std::string("q"));
+    State<std::string> first = State(std::string("a"));
+    State<std::string> second = State(std::string("b"));
     Scene s;
 
     explicit FormScene(SidePanelMode mode)

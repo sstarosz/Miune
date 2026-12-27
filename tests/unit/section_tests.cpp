@@ -111,7 +111,7 @@ void test_what_a_section_keeps_goes_with_it() {
         int& destroyed;
     };
     int destroyed = 0;
-    const auto open = mutableStateOf(true);
+    const auto open = State(true);
     const auto section = [&destroyed] {
         store<Kept>(destroyed);
         return Inner("inside");

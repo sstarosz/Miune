@@ -93,7 +93,7 @@ std::vector<std::string> numbers(int n) {
 // ---------------------------------------------------------------------------
 
 void test_segmented_buttons() {
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     // Three segments of 100, 26 high.
     Scene s(elementRoot([sel]() -> Element {
         return SegmentedButtons(sel, {"a", "b", "c"}, Modifier{}.width(300));
@@ -115,7 +115,7 @@ void test_segmented_buttons() {
 }
 
 void test_radio_group() {
-    State<int> sel = mutableStateOf(-1); // none
+    State<int> sel = State(-1); // none
     Scene s(elementRoot([sel]() -> Element {
         return RadioGroup(sel, {"one", "two", "three"}, Modifier{}.padding(10));
     }));
@@ -131,7 +131,7 @@ void test_radio_group() {
 
 void test_keyboard() {
     for (int kind = 0; kind < 3; ++kind) { // a closed dropdown is the same
-        State<int> sel = mutableStateOf(-1);
+        State<int> sel = State(-1);
         Scene s(elementRoot([sel, kind]() -> Element {
             const std::vector<std::string> o = {"a", "b", "c"};
             return kind == 0   ? SegmentedButtons(sel, o)
@@ -161,8 +161,8 @@ void test_keyboard() {
 // A dropdown at 0,0 (26 high) with the rows of its list at 32, 58, 84, ... and
 // a button below, which the list covers.
 struct Form {
-    State<int> sel = mutableStateOf(0);
-    State<int> clicks = mutableStateOf(0);
+    State<int> sel = State(0);
+    State<int> clicks = State(0);
     Scene s{elementRoot([sel = sel, clicks = clicks]() -> Element {
         return Column(Dropdown(sel, {"a", "b", "c"}, Modifier{}.width(100)),
                       Button("under", Modifier{}.clickable([clicks] { clicks = clicks + 1; })));
@@ -235,7 +235,7 @@ void test_dropdown_keyboard() {
 
 void test_popup_owns_the_mouse() {
     int moves = 0, wheels = 0;
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     Scene s(elementRoot([&, sel]() -> Element {
         return Column(Dropdown(sel, numbers(3)),
                       DrawArea(Modifier{}.size(300, 200).pointerInput([&](const PointerEvent& e) {
@@ -258,7 +258,7 @@ void test_popup_owns_the_mouse() {
 }
 
 void test_long_list() {
-    State<int> sel = mutableStateOf(50);
+    State<int> sel = State(50);
     Scene s(elementRoot(
         [sel]() -> Element { return Dropdown(sel, numbers(100), Modifier{}.width(100)); }));
     s.click(50, 10);
@@ -284,7 +284,7 @@ void test_long_list() {
 // Where the list goes: above when there is more room, always in the window, and
 // not cut off by a scroll container.
 void test_placement() {
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     Scene s(elementRoot([sel]() -> Element {
                 return Column(Spacer(Modifier{}.size(10, 100)),
                               ScrollColumn(Modifier{}.height(30), Dropdown(sel, numbers(3))));
@@ -303,7 +303,7 @@ void test_placement() {
 
 // The options change, or the dropdown goes away, while the list is open.
 void test_changes_while_open() {
-    State<int> n = mutableStateOf(5), sel = mutableStateOf(4);
+    State<int> n = State(5), sel = State(4);
     Scene s(elementRoot([n, sel]() -> Element {
         return Column(Text("t"), If(n >= 0, Dropdown(sel, numbers(n))));
     }));
@@ -337,7 +337,7 @@ void test_changes_while_open() {
 }
 
 void test_hover_repaints() {
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     Scene s(elementRoot([sel]() -> Element {
         return SegmentedButtons(sel, {"a", "b", "c"}, Modifier{}.width(300));
     }));
@@ -353,7 +353,7 @@ void test_hover_repaints() {
 // The app keeps the index: a choice only calls back, and what is shown follows
 // the index that is passed.
 void test_controlled() {
-    State<int> current = mutableStateOf(0); // what the app reports
+    State<int> current = State(0); // what the app reports
     std::vector<int> asked;
     Scene s(elementRoot([&asked, current]() -> Element {
         return Column(Dropdown(
@@ -401,7 +401,7 @@ void test_controlled_widgets() {
 enum class Page { map, dynamics, log };
 
 void test_tab_row() {
-    State<Page> page = mutableStateOf(Page::map);
+    State<Page> page = State(Page::map);
     // Tabs as wide as their titles plus 32: 53, 88, 53; 34 high. The row fills
     // the 400 wide window.
     Scene s(elementRoot([page]() -> Element {
@@ -435,7 +435,7 @@ Element MapView() {
 // Each tab shows its view below the row, only the selected one is built, and
 // a view with weight(1) fills what is left.
 void test_tabs() {
-    State<Page> page = mutableStateOf(Page::map);
+    State<Page> page = State(Page::map);
     Rect drawn{};
     test::Scene s(
         elementRoot([&]() -> Element {
@@ -465,7 +465,7 @@ void test_tabs() {
 
 // The app keeps the selection; any comparable value works.
 void test_tabs_controlled() {
-    State<std::string> shown = mutableStateOf(std::string("b")); // the app's
+    State<std::string> shown = State(std::string("b")); // the app's
     test::Scene s(elementRoot([&]() -> Element {
                       return Tabs(
                           shown.get(),
@@ -488,7 +488,7 @@ enum class Scale { real, ten, fastest };
 
 // Options name their values: a click writes the value, not an index.
 void test_typed_options() {
-    State<Scale> scale = mutableStateOf(Scale::ten);
+    State<Scale> scale = State(Scale::ten);
     Scene s(elementRoot([scale]() -> Element {
         return SegmentedButtons(scale,
                                 Modifier{}.width(300),
@@ -501,7 +501,7 @@ void test_typed_options() {
     s.comp.handleKeyDown(Key::Home);
     CHECK(scale.get() == Scale::real);
     // A value not among the options selects none: the arrows start from the first.
-    State<int> n = mutableStateOf(7);
+    State<int> n = State(7);
     Scene none(elementRoot([n]() -> Element {
         return RadioGroup(n, Option(1, "one"), Option(2, "two"));
     }));
@@ -519,7 +519,7 @@ struct Item {
 // From a list: each item's value and label, without a second list of names.
 void test_choice_from_a_list() {
     const std::vector<Item> items = {{10, "Alpha"}, {20, "Bravo"}, {30, "Charlie"}};
-    State<int> id = mutableStateOf(20);
+    State<int> id = State(20);
     Scene s(elementRoot([id, &items]() -> Element {
         return Column(Dropdown(id, items, &Item::id, &Item::name, Modifier{}.width(100)));
     }));
@@ -530,7 +530,7 @@ void test_choice_from_a_list() {
     CHECK(s.frame() == " Charlie");
     // The items are the values themselves.
     const std::vector<std::string> units = {"m/s", "km/h", "kn"};
-    State<std::string> unit = mutableStateOf(std::string("kn"));
+    State<std::string> unit = State(std::string("kn"));
     Scene u(elementRoot([unit, &units]() -> Element {
         return SegmentedButtons(unit, units, [](const std::string& v) { return v; },
                                 Modifier{}.width(300));
@@ -549,7 +549,7 @@ void test_choice_from_a_list() {
 }
 
 void test_classic_api() {
-    State<int> sel = mutableStateOf(1);
+    State<int> sel = State(1);
     Scene s([sel](ComposeScope& c) {
         Column(c, Modifier{}, [sel](ComposeScope& cc) {
             Dropdown(cc, sel, {"a", "b"});

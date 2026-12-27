@@ -200,7 +200,7 @@ KeyEvent lastEvent() {
 }
 
 void keyTests(Compositor& compositor) {
-    const State<std::string> text = mutableStateOf(std::string());
+    const State<std::string> text = State(std::string());
     App app(Modifier{}.size(320, 260), elementRoot([text]() -> Element {
                 {
                     std::lock_guard lock(g_keyMutex);

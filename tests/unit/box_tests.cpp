@@ -91,8 +91,8 @@ void test_alignment_in_row_and_column() {
 // A button in the corner of a weighted chart: the chart fills its share, the
 // button sits on it in the corner, and each gets its own clicks.
 void test_overlay_on_a_weighted_element() {
-    State<int> chartClicks = mutableStateOf(0);
-    State<int> buttonClicks = mutableStateOf(0);
+    State<int> chartClicks = State(0);
+    State<int> buttonClicks = State(0);
     Scene s(
         elementRoot([chartClicks, buttonClicks]() -> Element {
             return Row(
