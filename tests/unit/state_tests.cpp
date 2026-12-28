@@ -79,7 +79,8 @@ template <typename S>
 concept CanIncrement = requires(const S& state) { ++state; };
 static_assert(CanIncrement<State<int>>);
 static_assert(!CanIncrement<State<std::string>>);
-static_assert(!CanIncrement<SharedState<int>>);
+static_assert(CanIncrement<SharedState<int>>);
+static_assert(!CanIncrement<SharedState<std::string>>);
 
 // A state does not look like a pointer, and a shared one is read only with copy().
 template <class S>

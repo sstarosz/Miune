@@ -330,7 +330,8 @@ const Choice mine = choice.copy();               // a copy to keep
 - **A reference** from `value()` or `const Track& now = track;` is good until the next write.
 - **`auto now = count;`** is a second handle to the same state, not its value. Write
   `const int now = count;` for the value.
-- **A `SharedState`** is read only with `copy()`, and written with `=`, `set` and `update`.
+- **A `SharedState`** is read only with `copy()`, and written with `=`, `+=`, `-=`, `++`, `--` and
+  `update`, each in one step.
   Another thread may write it at any moment, so `view.value()`, `if (view)` and `view + 1` do
   not compile. A copy of a small value costs little; keep a large one in a
   `SharedState<std::shared_ptr<const T>>`.
@@ -1173,8 +1174,12 @@ int main() {
   on the screen reads does not wake it.
 - **One value per frame:** a section and its `onDraw` see the same one. Event
   handlers, effects and other threads get the newest.
-- **Changing it in place:** `total.update([](int& n) { ++n; })` lets no other
-  write in between. `total = total + 1` would, so it does not compile.
+- **Changing it in place:** `++total` and `total += 5` let no other write in between, as in a
+  `std::atomic`. `total = total + 1` would, so it does not compile. `const int id = ++next;` gives
+  each thread a number of its own.
+- **A larger value:** a thread that is the only one to write it changes its own copy, and shows it with
+  `signal = mine;`. When several threads change parts of one value, write
+  `log.update([&](std::vector<Line>& lines) { lines.push_back(line); });`.
 - **Inside a section**, `watchAcrossThreads(v)` makes one. For work that belongs to
   the screen, [a section thread](#threads-that-belong-to-a-section) needs no lock and no join.
 - **Large values** are copied when read and written; share them with a

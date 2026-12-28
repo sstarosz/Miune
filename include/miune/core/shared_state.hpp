@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <source_location>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -66,9 +68,52 @@ public:
         return *this;
     }
 
-    // Changes the value in place, with no other write in between:
-    //   hits.update([](int& n) { ++n; });
-    // (hits = hits + 1 could lose a step that another thread took meanwhile.)
+    // As in a std::atomic: each reads and writes in one step, so no step of another thread
+    // is lost, and returns the value it wrote. After total++, it is the value before.
+    // A type that is not cheap to copy returns nothing.
+    template <typename V>
+        requires requires(T& value, const V& by) { value += by; }
+    auto operator+=(const V& by) const {
+        return changed([&by](T& value) { value += by; });
+    }
+    template <typename V>
+        requires requires(T& value, const V& by) { value -= by; }
+    auto operator-=(const V& by) const {
+        return changed([&by](T& value) { value -= by; });
+    }
+    auto operator++() const
+        requires requires(T& value) { ++value; }
+    {
+        return changed([](T& value) { ++value; });
+    }
+    auto operator--() const
+        requires requires(T& value) { --value; }
+    {
+        return changed([](T& value) { --value; });
+    }
+    T operator++(int) const
+        requires requires(T& value) { ++value; }
+    {
+        std::optional<T> before;
+        update([&before](T& value) {
+            before = value;
+            ++value;
+        });
+        return *before;
+    }
+    T operator--(int) const
+        requires requires(T& value) { --value; }
+    {
+        std::optional<T> before;
+        update([&before](T& value) {
+            before = value;
+            --value;
+        });
+        return *before;
+    }
+
+    // Changes a part of a larger value, with no other write in between:
+    //   log.update([&](std::vector<Line>& lines) { lines.push_back(line); });
     // fn must not use this SharedState.
     template <typename F>
     void update(F&& fn) const {
@@ -77,7 +122,34 @@ public:
         data_->changed(data_);
     }
 
+    // These only say what to write instead.
+    template <typename V>
+    friend T operator+(const SharedState&, const V&) {
+        static_assert(!sizeof(V), "miune: total = total + 1 can lose a step of another thread. "
+                                  "Write total += 1, or read with total.copy() + 1.");
+    }
+    template <typename V>
+    friend T operator-(const SharedState&, const V&) {
+        static_assert(!sizeof(V), "miune: total = total - 1 can lose a step of another thread. "
+                                  "Write total -= 1, or read with total.copy() - 1.");
+    }
+
 private:
+    // Changes the value with fn, and returns it when a copy is cheap.
+    template <typename F>
+    auto changed(F&& fn) const {
+        if constexpr (std::is_trivially_copyable_v<T>) {
+            std::optional<T> after;
+            update([&](T& value) {
+                fn(value);
+                after = value;
+            });
+            return *after;
+        } else {
+            update(std::forward<F>(fn));
+        }
+    }
+
     // One Composer that shows the value. `shown` belongs to its thread, and is
     // an ordinary state there: it has the readers, and it changes only between
     // frames.

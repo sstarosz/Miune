@@ -46,20 +46,28 @@ Why the API is the way it is, and what each choice gives up.
 
 ## A state that other threads write is read with copy()
 
-**Decision:** a `SharedState<T>` is read only with `copy()`, and written with `=`, `set()` and
-`update()`. It has no `value()`, no `+=` and no `++`, and does not turn into its value by itself.
+**Decision:** a `SharedState<T>` is read only with `copy()`, and does not turn into its value by itself.
+`=`, `+=`, `-=`, `++`, `--` and `update()` change it, each in one step.
 
 **Why**
 
 - Another thread may write the value at any moment, so a reference to it would not be safe.
 - `copy()` says in the code what the read costs: a lock and a copy.
 - `total = total + 1` loses a step when two threads do it at once. It does not compile, and
-  `total.update([](int& n) { ++n; })` does it right.
+  the error says to write `total += 1`, which locks inside.
+- The operators are those of `std::atomic`, and return the new value: `const int id = ++next;`.
+  Text and other types that are not cheap to copy return nothing.
+- `update()` takes a lambda, and is only for a part of a larger value.
 
 **What it gives up**
 
 - `if (paused.copy())` is longer than `if (paused)`.
+- `total += 1` and `total = total + 1` look alike, and only one compiles.
 - A large value is copied for each read. A `SharedState<std::shared_ptr<const T>>` avoids it.
+
+**Not chosen**
+
+- `auto lines = log.lock(); lines->push_back(line);`: a `lines` that lives too long stops the window.
 
 ## A function that builds a part of the UI is a section
 

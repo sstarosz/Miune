@@ -24,6 +24,8 @@ While the version is 0.x, a minor release may break the API.
   and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
   with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
   a step of another thread, does not compile.
+- **`SharedState` has `+=`, `-=`, `++` and `--`**, as in `std::atomic`: each
+  is one step, so no step of another thread is lost.
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **`ForEach` takes a key:** `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. What a row keeps

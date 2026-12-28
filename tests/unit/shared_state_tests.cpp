@@ -216,6 +216,47 @@ static void test_effect_key() {
     CHECK((started == std::vector<int>{1, 2}));
 }
 
+// ++ and += read and write in one step, so no step of another thread is lost.
+static void test_no_step_is_lost() {
+    const SharedState<int> total(0);
+    {
+        const auto count = [total] {
+            for (int i = 0; i < 20000; ++i) {
+                ++total;
+                total += 3;
+                total -= 1;
+                --total;
+            }
+        };
+        const std::jthread first(count);
+        const std::jthread second(count);
+    }
+    CHECK(total.copy() == 80000);
+
+    // Every thread gets a number of its own.
+    const SharedState<int> next(0);
+    std::atomic<long long> sum{0};
+    {
+        const auto take = [next, &sum] {
+            for (int i = 0; i < 1000; ++i) {
+                sum += ++next;
+            }
+        };
+        const std::jthread first(take);
+        const std::jthread second(take);
+    }
+    CHECK(sum == 2000LL * 2001 / 2);
+
+    CHECK(next++ == 2000 && next.copy() == 2001);
+    CHECK(next-- == 2001 && --next == 1999);
+    CHECK((next -= 9) == 1990 && (next += 10) == 2000);
+
+    const SharedState<std::string> text("a");
+    text += "b";
+    static_assert(std::is_void_v<decltype(text += "b")>);   // no hidden copy
+    CHECK(text.copy() == "ab");
+}
+
 // Two windows on two threads show the same value, while two others write it
 // and drop the last handles at some point. Run with a thread or address
 // sanitizer, this finds most mistakes in the locking.
@@ -229,7 +270,7 @@ static void test_threads() {
         for (int w = 0; w < 2; ++w)
             threads.emplace_back([total, text, w] {
                 for (int i = 0; i < 1000; ++i) {
-                    total.update([](int& n) { ++n; });
+                    ++total;
                     text = std::string(40, static_cast<char>('a' + (i + w) % 26));
                 }
             });
@@ -317,6 +358,7 @@ int main() {
     test_hidden_reader_sleeps();
     test_outlives_composer();
     test_effect_key();
+    test_no_step_is_lost();
     test_threads();
     test_last_copy_dropped_elsewhere();
     std::printf("Shared state tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
