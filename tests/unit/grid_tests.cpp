@@ -37,11 +37,12 @@ const Node* keyed(const Scene& s, const std::string& key) {
 }
 
 // Cells of the given heights, keyed "c0", "c1", ...
-std::vector<Element> cells(const std::vector<int>& heights) {
-    std::vector<Element> v;
-    for (std::size_t i = 0; i < heights.size(); ++i)
-        v.push_back(Spacer(Modifier{}.height(heights[i]).key("c" + std::to_string(i))));
-    return v;
+Element cells(const std::vector<int>& heights) {
+    return For(static_cast<int>(heights.size()), [heights](int i) {
+        return Spacer(Modifier{}
+                          .height(heights[static_cast<std::size_t>(i)])
+                          .key("c" + std::to_string(i)));
+    });
 }
 
 // 5 cells of at least 200 in 650: 3 columns of 208, 12 apart, in 2 rows.
@@ -107,7 +108,7 @@ void test_in_a_scroll_column() {
 void test_forms() {
     Scene s(elementRoot([]() -> Element {
                 return Column(Grid({.minCellWidth = 50}, Text("a"), Text("b")),
-                              Grid({}, std::vector<Element>{}));
+                              Grid({}, cells({})));
             }),
             200,
             100);

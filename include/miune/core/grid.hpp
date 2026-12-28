@@ -101,21 +101,19 @@ struct GridNode : Node {
 // For a gallery of cards, thumbnails or presets. In a ScrollColumn it scrolls.
 //
 //   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
-//                Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
-inline Element Grid(GridOptions options, Modifier m, std::vector<Element>&& items) {
+//                Grid({.minCellWidth = 220, .spacing = 12},
+//                     ForEach(ships, keyedBy(&Ship::id), ShipCard)))
+template <typename... Items>
+Element Grid(GridOptions options, Modifier m, Items&&... items) {
     Element e(std::make_unique<GridNode>(std::move(m), options));
-    e.children = std::move(items);
+    detail::appendChildren(e.children, detail::asElement(std::forward<Items>(items))...);
     return e;
 }
-inline Element Grid(GridOptions options, std::vector<Element>&& items) {
-    return Grid(options, Modifier{}.fillMaxWidth(), std::move(items));
-}
-template <typename... Items>
-    requires(sizeof...(Items) > 0 && !(std::same_as<std::decay_t<Items>, Modifier> || ...))
-inline Element Grid(GridOptions options, Items&&... items) {
-    std::vector<Element> list;
-    detail::appendChildren(list, detail::asElement(std::forward<Items>(items))...);
-    return Grid(options, std::move(list));
+template <typename First, typename... Items>
+    requires(!std::same_as<std::decay_t<First>, Modifier>)
+Element Grid(GridOptions options, First&& first, Items&&... items) {
+    return Grid(options, Modifier{}.fillMaxWidth(), std::forward<First>(first),
+                std::forward<Items>(items)...);
 }
 
 } // namespace v1
