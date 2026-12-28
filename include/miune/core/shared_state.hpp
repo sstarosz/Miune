@@ -153,10 +153,10 @@ SharedState<T> sharedStateOf(T v) {
 // it is redrawn when it changes.
 template <typename T>
 [[nodiscard]] SharedState<T>
-watchAcrossThreads(T value, std::source_location where = std::source_location::current()) {
+watchAcrossThreads(T value, detail::CallInSection call = std::source_location::current()) {
     detail::checkWatched<T>();
     return detail::keepInSection<SharedState<T>>(
-        [&] { return SharedState<T>(std::move(value)); }, where);
+        [&] { return SharedState<T>(std::move(value)); }, call.where);
 }
 
 } // namespace v1

@@ -8,9 +8,9 @@
 // leaves: the last one made goes first, so an object may use the ones above it.
 // A value that another thread writes: watchAcrossThreads() in shared_state.hpp.
 //
-// An object belongs to its call: the place in the code, and in a loop also the turn.
-// So a call may be in an `if`, and what it keeps is destroyed after a run that does not
-// reach it. A call outside of a section throws a std::logic_error.
+// An object belongs to its call, the place in the code. So a call may be in an `if`, and
+// what it keeps is destroyed after a run that does not reach it. The same call twice in one
+// run, and a call outside of a section, throw a std::logic_error.
 
 #pragma once
 
@@ -54,10 +54,10 @@ constexpr void checkWatched() {
 // Keeps a value, and redraws what reads it when it changes.
 template <typename T>
 [[nodiscard]] State<T> watch(T value,
-                             std::source_location where = std::source_location::current()) {
+                             detail::CallInSection call = std::source_location::current()) {
     detail::checkWatched<T>();
     return detail::keepInSection<State<T>>(
-        [&] { return State<T>(std::move(value)); }, where);
+        [&] { return State<T>(std::move(value)); }, call.where);
 }
 
 // Keeps an object made from args. Changing it redraws nothing.
@@ -91,7 +91,7 @@ private:
 // Calls make once, and keeps what it returned, only to read.
 template <typename F>
 [[nodiscard]] auto storeResultOf(F&& make,
-                                 std::source_location where = std::source_location::current()) {
+                                 detail::CallInSection call = std::source_location::current()) {
     static_assert(std::invocable<F&>,
                   "miune: pass the function itself, storeResultOf(load). With load() the work "
                   "would be done again on every redraw.");
@@ -101,7 +101,7 @@ template <typename F>
                       "miune: the function returns a type that only points at data. Return the "
                       "data itself, such as std::string or std::vector.");
         return StoredResult<T>(detail::keepInSection<StoredResult<T>>(
-            [&] { return StoredResult<T>(std::make_shared<const T>(make())); }, where));
+            [&] { return StoredResult<T>(std::make_shared<const T>(make())); }, call.where));
     }
 }
 
