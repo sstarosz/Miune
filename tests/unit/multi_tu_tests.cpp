@@ -15,7 +15,7 @@ Element otherUnitSection(State<int> ticks);   // multi_tu_other.cpp
 int main() {
     // The effect is launched from code in the other file and driven from here,
     // so both files must also agree on the same TLS plumbing.
-    auto ticks = mutableStateOf(0);
+    auto ticks = State(0);
     Composer comp(elementRoot([ticks]() -> Element {
         return Column(Section(otherUnitSection, ticks), Text("main"));
     }));

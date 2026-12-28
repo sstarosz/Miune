@@ -143,7 +143,7 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
 **What it gives up**
 
 - A value in an `if` starts again when the `if` turns on. To keep it, watch it above the `if`.
-- A `watch` in a loop is an error. Each item needs a section.
+- A `watch` in a loop is an error. Use `ForEach` with a key.
 - A helper cannot make a state and return it. The function that returns the `Element` watches it.
 - The check reads the function's name as the compiler writes it, from
   `std::source_location`. A lambda does not tell what it returns, so it compiles there. For
@@ -156,30 +156,30 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
 - To tell two calls of a function apart by their order: when one of them is in an `if`, the
   other takes its value.
 - A name for each `watch`: a name has to be kept in step by hand.
-## If takes functions
 
-**Decision:** each branch of `If` is a function, by name or as a lambda. A ready element does not
-compile.
+## If takes ready elements and sections
+
+**Decision:** `If(open, Text("Open"))` and `If(open, Details)` both work. `If` only shows or hides. A
+value that may be missing gets a plain `if` in its section.
 
 **Why**
 
-- C++ computes the arguments of a call first. `If(ship, Text(ship->name))` reads `ship->name` also
-  when there is no ship, and crashes. A function runs only when it is shown.
-- `If(open, Details)` reads like the screen, and `Details` is a section like any other.
+- It reads like the screen, without a lambda.
+- `watch` works in an `if`, so a section can return early: `if (!ship.value()) return Text("No ship");`.
 
 **What it gives up**
 
-- A short text needs a lambda: `If(open, [] { return Text("Open"); })`.
-- A lambda runs after the function around it has returned. `[&]` with a local variable compiles and
-  then reads memory that is gone. The rule is the same as for actions: capture by value, or by
-  reference what lives long enough.
+- C++ computes the arguments of a call first. `If(ship.value().has_value(), Text("{}",
+  ship.value()->name))` compiles, and reads a name that is not there. A standard library with its
+  checks on, such as GCC's with `-D_GLIBCXX_ASSERTIONS`, stops there with a message.
+- A ready element is built also when it is hidden.
 
 **Not chosen**
 
-- Refusing a lambda that captures by reference, which `std::is_standard_layout` shows on GCC, Clang
-  and MSVC: a `const&` to something that lives long enough is a good capture.
-- No `If`, only `open ? Section(Details) : Element::none()`: it is safe, but says less clearly that
-  nothing is shown otherwise.
+- Only functions, `If(open, [] { return Text("Open"); })`: it is safe, but the lambdas hide what is
+  on the screen.
+- `If(ship, ShipCard)`, which hands the value of a `std::optional` to the section: one type would work
+  in another way than every other condition.
 
 ## A section gets copies of its arguments
 
@@ -195,3 +195,67 @@ compile.
 - A large argument is copied each time the parent redraws. A `State` or a `std::shared_ptr` is cheap
   to copy.
 - `std::ref(x)` still passes a reference. `x` must then live as long as the section.
+
+## There is no global state
+
+```cpp
+Element MainScreen() {
+    const auto page = watch(Page::map);
+    return Column(Section(Menu, page), Section(Content, page));
+}
+```
+
+State for the whole app lives in the top section, which passes it down.
+
+**Why**
+
+- The arguments of a section show what it uses, and the state lives as long as the section that
+  made it. A global has neither.
+- The store with string names wrote each name twice, and a typo made a second state.
+
+**What it gives up**
+
+- A section deep inside gets the state only when it is passed down. When the sections between
+  do not use it, pass them the finished element instead: `Sidebar(Section(SpeedLabel, units))`.
+- C++ cannot forbid a global `State<T>`. Only `watch` for a global is an error.
+
+**Not chosen**
+
+- `mutableStateOf(value)`: a second way to make a state. `main()` and tests write the type,
+  `State<int> count{0}`.
+- A value that is provided at the top and found by its type below: it hides what a section
+  needs, and a missing one shows only at run time. It may come if an app needs it.
+
+## A list says what identifies a row
+
+```cpp
+ForEach(ships, keyedBy(&Ship::id), ShipRow)
+```
+
+**Why**
+
+- Without a key, a removed ship gave its state to the next row, without an error.
+- `keyedBy` says what the member is for. The key can be any field, so Miune asks nothing of the
+  struct.
+- The list names the key once, and without it the code does not compile.
+
+**What it gives up**
+
+- Every list needs a key, also one whose rows keep nothing.
+- Two items with the same key are an error only at run time.
+- A row redraws on its own, so its lambda may not capture by reference. That still compiles.
+
+**Not chosen**
+
+- A plain `for` loop that pushes sections into a vector: it says how the list is built, not what
+  is on the screen, and a forgotten key would compile. Choose the items first, with standard
+  ranges, and put an `if` about one item into its row.
+- `Column` with a function that adds its children: it reads as steps too.
+- A coroutine that yields the rows: a parameter taken by reference can dangle.
+- Comparing the items: "renamed" and "replaced by another one" look the same.
+- A member that must be called `id`, or a concept for it: a struct may have another name for
+  it, or none.
+- Rows, sections and actions that may capture nothing, and get what they need as arguments: it
+  would stop a dangling `[&]`, but also a safe `[units]`, and short lambdas would get long. C++
+  users know what `[&]` does.
+- `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.

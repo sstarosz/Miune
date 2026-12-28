@@ -378,7 +378,7 @@ static void test_cancel() {
 // The element keeps the pointer while its section recomposes, and the events
 // go to the newest handler.
 static void test_recomposition_while_dragging() {
-    State<float> x = mutableStateOf(0.f);
+    State<float> x = State(0.f);
     int builds = 0;
     Scene s(elementRoot([&, x]() -> Element {
         const float captured = x;   // the handler continues from this value
@@ -400,12 +400,12 @@ static void test_recomposition_while_dragging() {
 }
 
 static void test_removed_while_dragging() {
-    State<bool> show = mutableStateOf(true);
+    State<bool> show = State(true);
     Log log;
     Scene s(elementRoot([&, show]() -> Element {
         return Column(
             Modifier{}.size(100, 100),
-            If(show, [&log] { return Box(Modifier{}.size(100, 50).pointerInput(record(log))); }),
+            If(show, Box(Modifier{}.size(100, 50).pointerInput(record(log)))),
             Text("x"));
     }));
     s.comp.handleMouseMove(5, 5);

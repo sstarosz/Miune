@@ -27,7 +27,7 @@ so an idle window costs **zero** GPU work.
           Button("+1", [count] { count = count + 1; }));
   }
   ```
-- **Observable state** — `mutableStateOf(v)` / `watch(v)` return a
+- **Observable state** — `watch(v)` returns a
   `State<T>` handle that acts as its value: `count` reads it, `count = count + 1`
   or `count += 1` writes it. Reads
   inside a section register dependencies; writes invalidate exactly those
@@ -80,7 +80,9 @@ so an idle window costs **zero** GPU work.
   tall as its tallest item. In a `ScrollColumn` it scrolls:
   ```cpp
   ScrollColumn(Modifier{}.fillMaxWidth().weight(1),
-               Grid({.minCellWidth = 220, .spacing = 12}, std::move(cards)))
+               Grid({.minCellWidth = 220, .spacing = 12},
+                    ForEach(ships, keyedBy(&Ship::id), ShipCard)))
+  ```
 - **SidePanel** — a panel at the edge of the window that folds into a bar. The
   bar stays at the edge with the title on it, and a click on it opens or
   closes the panel. Docked (the default), the open panel takes room from the
@@ -93,6 +95,7 @@ so an idle window costs **zero** GPU work.
   Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
       Content(Modifier{}.weight(1)),
       SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
+  ```
 - **Checkbox** — a box with a check mark and its label; a click on either, or
   Space, toggles it. For options to include, such as which runs to show:
   ```cpp
@@ -214,7 +217,7 @@ static Element ClickCounter() {   // a section: redraws on its own
                    Modifier{}.weight(1)),
             Spacer(Modifier{}.size(8, 0)),
             Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
-        If(count > 3, [] { return Text("More than three!"); }));   // conditional content
+        If(count > 3, Text("More than three!")));   // conditional content
 }
 
 static Element Screen() {
@@ -243,13 +246,31 @@ Rules of the road:
   [section](#sections). So `ClickCounter,` == `Section(ClickCounter)`.
   `Section(fn)` is still available where a ternary needs an `Element` on
   both sides, e.g. `show ? Section(Details) : Element::none()`.
-- Content that is there only sometimes is `If(condition, Section)`, or
-  `If(condition, Section, Otherwise)`. The branches are functions, by name or as a lambda, and
-  only the one that is shown is built: `If(ship, [ship] { return Text(ship->name); })` is
-  safe when there is no ship. A lambda captures by value, because it runs after the function
-  around it has returned.
-- Lists are built inline with `For(count, fn)` / `ForEach(range, fn)`; their
-  results flatten into the container.
+- Conditional content is `If(cond, then, else)` — the `else` branch is
+  optional (`If(cond, A)` shows nothing when false), and branches may be
+  section functions (`If(show, ClickCounter)`). `If` only shows or hides: a ready element is
+  built before `If` decides. A value that may be missing gets a plain `if` in its section:
+  ```cpp
+  // WRONG: reads the name also when there is no ship
+  If(ship.value().has_value(), Text("{}", ship.value()->name))
+
+  // RIGHT: ShipPanel in a container is Section(ShipPanel, ship)
+  static Element ShipPanel(State<std::optional<Ship>> ship) {
+      if (!ship.value()) return Text("No ship");
+      return Text("{}", ship.value()->name);
+  }
+  ```
+- A list has one row for each item, and says what identifies a row:
+  `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. Each row is a section, and what it keeps
+  follows the key when the list changes. The key is a number, an enum or a text. Without a key
+  it does not compile, and two items with the same key are an error. A lambda for a row captures
+  by value, as the row redraws on its own.
+  Choose or sort the items first, with standard ranges:
+  ```cpp
+  Column(ForEach(ships.value() | std::views::filter(IsMoving), keyedBy(&Ship::id), ShipRow))
+  ```
+- `For(count, fn)` repeats an element a number of times. Its number is its key.
+- A container does not take a `std::vector<Element>`: a list is always a `ForEach` or a `For`.
 - `watch`, `store` and `storeResultOf` keep something for as long as the section
   is on the screen: see [What a section keeps](#what-a-section-keeps).
 - **Effects** — `LaunchedEffect(key, fn)` (in `include/miune/core/effect.hpp`)
@@ -267,12 +288,12 @@ Rules of the road:
   `watch(...)` (e.g. a counter's value). With effects inside the
   composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
   nothing left to share — `main()` is just config + root. If code outside
-  the composition must write UI state, declare that state in `main()` and pass
+  the composition must write UI state, declare that state in `main()`, as in
+  `const State<int> depth{0};`, and pass
   it in with `Section(fn, args...)` — `State` copies share the same
   storage, so reads and writes propagate both ways. On another thread, use a
-  [`SharedState`](#data-from-other-threads). A keyed
-  store (`state(key<...>("name"))`) is also available for state shared across
-  translation units. Stateless components take plain values.
+  [`SharedState`](#data-from-other-threads). There is no
+  global state: what the whole app needs goes in the top section, which passes it down. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
   factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
   value (State handles are cheap copies that share the same storage). No
@@ -399,8 +420,8 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   `Element`. In a helper that returns an `int` it does not compile, nor does it for a global.
 - **Twice in one run** is an error, as nothing tells the two calls apart when one is left out.
   Give each its own section: `Column(Section(Gauge, speed), Section(Gauge, depth))`, not
-  `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach`, with a section
-  for each item.
+  `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach` with
+  a key.
 - A call in a button's action is an error.
 
 ## Theming
@@ -1265,19 +1286,18 @@ form still works and is tested, but new code should use the API above.
 #include <miune/core/widgets.hpp>
 using namespace miune;
 
-static auto count = mutableStateOf(0);   // observable state
-
 int main() {
+    const State<int> count{0};   // observable state
     AppConfig cfg;
     cfg.title = "My app";
     cfg.width = 640; cfg.height = 480;
-    cfg.root = [](ComposeScope& s) {
-        Column(s, Modifier{}.fillMaxWidth().padding(24), [](ComposeScope& c) {
+    cfg.root = [count](ComposeScope& s) {
+        Column(s, Modifier{}.fillMaxWidth().padding(24), [count](ComposeScope& c) {
             Text(c, "Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold});
-            Button(c, "Click me", Modifier{}.clickable([] {
-                count->set(count->get() + 1);
+            Button(c, "Click me", Modifier{}.clickable([count] {
+                count = count + 1;
             }));
-            if (count->get() > 3)   // conditional content
+            if (count > 3)   // conditional content
                 Text(c, "More than three clicks!", Font{"Segoe UI", 14}, Colors::success);
         });
     };
@@ -1294,7 +1314,7 @@ enclosing frame has returned.
 | Jetpack Compose            | Miune                                         |
 |----------------------------|-------------------------------------------------|
 | `@Composable fun`          | section: a function returning `Element`         |
-| `mutableStateOf`           | `mutableStateOf`, `watch`                       |
+| `mutableStateOf`           | `watch`, or `State<T>` outside of a section     |
 | `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
 | `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
 | `produceState`             | `startSectionThread(f)` (on a thread of its own) |

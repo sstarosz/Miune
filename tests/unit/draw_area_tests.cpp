@@ -349,7 +349,7 @@ static void test_open_transforms() {
 // A State only read while drawing still recomposes the section that built the
 // DrawArea — and no other one — and damages the element's area.
 static void test_state_read_in_on_draw() {
-    State<int> level = mutableStateOf(10);
+    State<int> level = State(10);
     int builds = 0, otherBuilds = 0;
     auto chart = [&]() -> Element {
         ++builds;
@@ -382,7 +382,7 @@ static void test_state_read_in_on_draw() {
 }
 
 static void test_values_captured_by_section() {
-    State<int> level = mutableStateOf(10);
+    State<int> level = State(10);
     Scene s(elementRoot([level]() -> Element {
         const int w = level;
         return DrawArea(Modifier{}.size(100, 50), [w](DrawScope& d) {
@@ -399,7 +399,7 @@ static void test_values_captured_by_section() {
 }
 
 static void test_theme_in_on_draw() {
-    State<bool> dark = mutableStateOf(true);
+    State<bool> dark = State(true);
     auto chart = []() -> Element {
         return DrawArea(Modifier{}.size(10, 10), [](DrawScope& d) {
             d.fillRect({0, 0, 10, 10}, currentTheme().primary);
@@ -419,7 +419,7 @@ static void test_theme_in_on_draw() {
 }
 
 static void test_throwing_on_draw() {
-    State<bool> bad = mutableStateOf(true);
+    State<bool> bad = State(true);
     Scene s(elementRoot([bad]() -> Element {
         return Column(
             DrawArea(Modifier{}.size(10, 10), [bad](DrawScope& d) {
@@ -474,7 +474,7 @@ static void test_clickable() {
 }
 
 static void test_classic_api() {
-    State<int> w = mutableStateOf(3);
+    State<int> w = State(3);
     Scene s([w](ComposeScope& c) {
         Column(c, Modifier{}.padding(4), [w](ComposeScope& cc) {
             DrawArea(cc, Modifier{}.size(20, 20), [w](DrawScope& d) {

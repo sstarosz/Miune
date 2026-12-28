@@ -76,7 +76,7 @@ void test_nodes() {
 }
 
 void test_popup_text_is_on_top() {
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     Scene s(elementRoot([sel]() -> Element { return Dropdown(sel, {"a", "b"}); }));
     s.clickText("a");
     s.frame();
@@ -127,7 +127,7 @@ void test_canvas() {
 }
 
 void test_time() {
-    State<int> ticks = mutableStateOf(0);
+    State<int> ticks = State(0);
     Scene s(elementRoot([ticks]() -> Element {
         LaunchedEffect([ticks](auto&&...) -> Effect {
             co_await delay(100);

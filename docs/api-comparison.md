@@ -82,11 +82,10 @@ static Element CounterApp() {
             Spacer(Modifier{}.weight(1)),
             Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))),
 
-        If(enabled, [] {
-            return Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
-                                 .cornerRadius(10).padding(12),
-                       Text("Bonus visible!", Font{"Segoe UI", 14}, Colors::success));
-        }));
+        If(enabled,
+           Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
+                         .cornerRadius(10).padding(12),
+               Text("Bonus visible!", Font{"Segoe UI", 14}, Colors::success))));
 }
 ```
 
@@ -96,13 +95,13 @@ static Element CounterApp() {
 
 | Jetpack Compose | Miune | Notes |
 |-----------------|------------|-------|
-| `mutableStateOf(0)` | `mutableStateOf(0)` | same name; C++ returns a `State<T>` handle (implicit read, assignment write) |
+| `mutableStateOf(0)` | `State<int>{0}` | outside of a section; a `State<T>` handle (implicit read, assignment write) |
 | `var x by remember { mutableStateOf(0) }` | `auto x = watch(0)` | slot survives recomposition |
 | `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
 | `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
 | automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
-| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |
+| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(items, keyedBy(&Item::id), ItemRow)` | removed sections are deactivated |
 | `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a section is enough |
 | `produceState { ... }` | `startSectionThread(f)` | on a thread of its own, which ends with the section |
 | `flow.update { it + 1 }` | `shared.update([](int& n) { ++n; })` | changes the value in place |

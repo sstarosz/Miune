@@ -175,17 +175,17 @@ Element SectionCard(CardDataPtr s, int idx) {
                       .background(Colors::success.withAlpha(30)).cornerRadius(6)
                       .padding(6)
                       .clickable([s]() mutable { s->counter = s->counter + 10; }),
-            If(s->extra, [idx] { return Text("extra block of card " + std::to_string(idx)); })
+            If(s->extra, Text("extra block of card " + std::to_string(idx)))
         ),
         // Fixed-position container: keyed leaf items in a scrollable viewport,
         // order shuffled by the fuzzer (positional + key validation).
         ScrollColumn(
             Modifier{}.key("items-" + std::to_string(idx)).fillMaxWidth().height(48),
-            ForEach(s->items.get(), [s](const Item& it) -> Element {
+            ForEach(s->items.get(), keyedBy(&Item::id), [s](const Item& it) -> Element {
                 return Text(
                     it.label, currentTheme().captionFont,
                     currentTheme().textSecondary,
-                    Modifier{}.key("item-" + std::to_string(it.id)).clickable(
+                    Modifier{}.clickable(
                         [s, it]() mutable {
                             s->counter = s->counter + it.id + 1;
                         }));
@@ -198,7 +198,7 @@ Element SectionCard(CardDataPtr s, int idx) {
             // Its options change, and one goes away, while the list is open.
             Dropdown(s->choice, std::vector<std::string>(s->extra ? 20 : 2, "option")),
             Box(Modifier{}.key("pick-" + std::to_string(idx)),
-                If(s->extra, [s] { return Dropdown(s->choice, {"x", "y", "z"}); }))),
+                If(s->extra, Dropdown(s->choice, {"x", "y", "z"})))),
         Box(
             Modifier{}.key("bar-" + std::to_string(idx)).fillMaxWidth().height(6)
                       .background(Colors::trackOff).cornerRadius(3),
@@ -209,20 +209,23 @@ Element SectionCard(CardDataPtr s, int idx) {
 }
 
 Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
-    std::vector<Element> kids;
-    kids.push_back(Row(
+    return Column(
+    Modifier{}.fillMaxWidth().fillMaxHeight()
+              .background(currentTheme().background).padding(12),
+    Row(
         Modifier{}.fillMaxWidth(),
         Text("Miune fuzz"),
         Spacer(Modifier{}.weight(1)),
-        Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))));
-    kids.push_back(Spacer(Modifier{}.size(0, 8)));
-    for (size_t i = 0; i < sections.size(); ++i) {
-        kids.push_back(Section(SectionCard, sections[i], static_cast<int>(i)));
-        kids.push_back(Spacer(Modifier{}.size(0, 8)));
-    }
+        Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))),
+    Spacer(Modifier{}.size(0, 8)),
+    For(static_cast<int>(sections.size()), [sections](int i) {
+        return Column(Modifier{}.fillMaxWidth(),
+                      Section(SectionCard, sections[static_cast<size_t>(i)], i),
+                      Spacer(Modifier{}.size(0, 8)));
+    }),
     // A LAZY list at the root: only the visible window is composed, and
     // items recycle as the fuzzer's wheel events scroll it.
-    kids.push_back(Box(
+    Box(
         Modifier{}.fillMaxWidth().height(140).background(Colors::surface)
                   .cornerRadius(8).border(Colors::border),
         LazyColumn(Modifier{}.fillMaxWidth().height(120), 60, 24,
@@ -230,10 +233,10 @@ Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
                        return Box(Modifier{}.fillMaxWidth().height(24)
                                              .padding(4, 2),
                                   Text("lazy " + std::to_string(i)));
-                   })));
+                   })),
     // A horizontally scrollable strip of colored swatches.
-    kids.push_back(Spacer(Modifier{}.size(0, 8)));
-    kids.push_back(Box(
+    Spacer(Modifier{}.size(0, 8)),
+    Box(
         Modifier{}.fillMaxWidth().height(44).background(Colors::surface)
                   .cornerRadius(8).border(Colors::border),
         ScrollRow(Modifier{}.fillMaxWidth().height(40),
@@ -244,10 +247,6 @@ Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
                                             (uint32_t)((i * 41) % 0xFFFFFF))),
                                  Text(""));
                   }))));
-    return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight()
-                  .background(currentTheme().background).padding(12),
-        std::move(kids));
 }
 
 Element FuzzApp(State<bool> dark, std::vector<CardDataPtr> sections) {
@@ -272,7 +271,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         s->items = std::move(items);
         sections.push_back(s);
     }
-    State<bool> dark = mutableStateOf(false);
+    State<bool> dark = State(false);
 
     std::vector<std::string> errors;
     Composer comp(elementRoot([dark, sections]() -> Element {

@@ -20,13 +20,19 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
-- **`If` takes only functions:** `If(open, Details)` or `If(open, [] { return Text("Open"); })`. A
-  ready element, as in `If(ship, Text(ship->name))`, was built also when it was not shown, which
-  crashed without a ship. It no longer compiles.
-- **Arguments of a section:** `Section(fn, args...)` does not compile when `fn` takes a `T&`. It
-  changed a copy, and the change was lost.
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
+- **Arguments of a section:** `Section(fn, args...)` does not compile when `fn` takes a `T&`. It
+  changed a copy, and the change was lost.
+- **`ForEach` takes a key:** `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. What a row keeps
+  follows its item; it moved to another row when an item was removed. Each row is a section, so
+  a lambda for it captures by value. `ForEach` without a key does not compile.
+- **No vector of elements:** `Column`, `Row`, `Box`, `Grid`, `ScrollColumn` and `ScrollRow` do
+  not take a `std::vector<Element>`. Write the list with `ForEach` or `For`. `For` makes each
+  element a section too.
+- **No global state:** `mutableStateOf(value)` and the store with string names, `state("name")`
+  and `key<T>("name")`, are gone. Put state for the whole app in the top section with `watch`.
+  `main()` and tests write `State<int> count{0}`.
 - **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no

@@ -164,7 +164,7 @@ void test_characters() {
 
 void test_text_field_keeps_typing() {
     int space = 0, letters = 0, save = 0, f2 = 0;
-    State<std::string> text = mutableStateOf(std::string());
+    State<std::string> text = State(std::string());
     Scene s(elementRoot([&, text]() -> Element {
         return Column(Modifier{}
                           .shortcut(Char{' '}, [&] { ++space; })
@@ -220,7 +220,7 @@ void test_order() {
             return use;
         };
     };
-    State<bool> innerUses = mutableStateOf(true);
+    State<bool> innerUses = State(true);
     Scene s(elementRoot([&, innerUses]() -> Element {
         return Column(Modifier{}.onKey(handler("root ", false)),
                       Box(Modifier{}.onKey(handler("first ", false)), Text("a")),
@@ -263,7 +263,7 @@ void test_several_handlers() {
 void test_tab_and_escape() {
     bool takeTab = false;
     int escapes = 0;
-    State<bool> escapeShortcut = mutableStateOf(false);
+    State<bool> escapeShortcut = State(false);
     Scene s(elementRoot([&, escapeShortcut]() -> Element {
         Modifier m;
         m.onKey([&](const KeyEvent& e) { return takeTab && e.key == Key::Tab; });
@@ -292,8 +292,8 @@ void test_tab_and_escape() {
 }
 
 void test_state_and_recomposition() {
-    State<int> speed = mutableStateOf(1);
-    State<bool> playing = mutableStateOf(false);
+    State<int> speed = State(1);
+    State<bool> playing = State(false);
     Scene s(elementRoot([speed, playing]() -> Element {
         const int sp = speed.get();
         return Column(Modifier{}
@@ -319,11 +319,10 @@ void test_state_and_recomposition() {
 
 void test_removed_and_added() {
     int count = 0;
-    State<bool> shown = mutableStateOf(true);
+    State<bool> shown = State(true);
     Scene s(elementRoot([&, shown]() -> Element {
-        return Column(If(shown.get(), [&count] {
-                          return Box(Modifier{}.shortcut(Char{'k'}, [&count] { ++count; }), Text("k"));
-                      }),
+        return Column(If(shown.get(),
+                         Box(Modifier{}.shortcut(Char{'k'}, [&] { ++count; }), Text("k"))),
                       Text("x"));
     }));
     CHECK(s.type('k'));
@@ -354,7 +353,7 @@ void test_handler_throws() {
 
 void test_popup_escape() {
     int escapes = 0;
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     Scene s(elementRoot([&, sel]() -> Element {
         return Column(Modifier{}.shortcut(Key::Escape, [&] { ++escapes; }),
                       Dropdown(sel, {"a", "b"}));

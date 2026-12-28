@@ -174,11 +174,11 @@ static void test_noop_frame_no_damage() {
 // ---- 3. removing conditional content damages its old area ----
 static void test_removed_content_damages_old_bounds() {
     HeadlessCanvas cv;
-    State<bool> show = mutableStateOf(true);
+    State<bool> show = State(true);
     Composer comp(elementRoot([show]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth().padding(16),
-            If(show, [] { return Box(Modifier{}.size(120, 60).background(Colors::primary)); }),
+            If(show, Box(Modifier{}.size(120, 60).background(Colors::primary))),
             Button("go", Modifier{}.clickable([show]() mutable { show = !show; })));
     }));
     comp.setMeasureCanvas(&cv);
@@ -230,7 +230,7 @@ static void test_scroll_damages_viewport() {
 // ---- 5. a whole-screen change (theme flip) damages everything ----
 static void test_theme_flip_damages_everything() {
     HeadlessCanvas cv;
-    State<bool> dark = mutableStateOf(false);
+    State<bool> dark = State(false);
     Composer comp(elementRoot([dark]() -> Element {
         return WithTheme(
             dark ? Theme::Dark() : Theme::Light(),

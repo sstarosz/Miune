@@ -167,8 +167,8 @@ static void test_dsl_basic_tree() {
 // not parents or unrelated siblings.
 static void test_dsl_targeted_recomposition() {
     int rootRuns = 0, aRuns = 0, bRuns = 0;
-    auto a = mutableStateOf(0);
-    auto b = mutableStateOf(0);
+    auto a = State(0);
+    auto b = State(0);
 
     auto sectionA = [&]() -> Element {
         ++aRuns;
@@ -210,7 +210,7 @@ static void test_dsl_targeted_recomposition() {
 
 // Conditional content via `cond ? Section(fn) : Element::none()`.
 static void test_dsl_conditional() {
-    auto show = mutableStateOf(true);
+    auto show = State(true);
     int visibleRuns = 0;
 
     auto visible = [&]() -> Element {
@@ -245,8 +245,8 @@ static void test_dsl_conditional() {
 // groups ran in marking order, so a removed section ran once more after its
 // condition had become false.)
 static void test_dsl_parent_recomposes_first() {
-    auto value = mutableStateOf(0);
-    auto show = mutableStateOf(true);
+    auto value = State(0);
+    auto show = State(true);
     int sectionRuns = 0;
     bool ranWhileHidden = false;
     auto section = [&]() -> Element {
@@ -271,7 +271,7 @@ static void test_dsl_parent_recomposes_first() {
 // store() and watch() persist across recomposition of a section.
 static void test_dsl_store() {
     int factoryCalls = 0;
-    auto tick = mutableStateOf(0);
+    auto tick = State(0);
     State<int> captured;
 
     auto section = [&]() -> Element {
@@ -305,7 +305,7 @@ static void test_dsl_store() {
 // (interaction state preserved), exactly like the classic API.
 static void test_dsl_click_and_reuse() {
     int clicks = 0;
-    auto count = mutableStateOf(0);
+    auto count = State(0);
     Composer comp(elementRoot([&]() -> Element {
         count->get();
         return Button("Go", Modifier{}.clickable([&] {
@@ -339,8 +339,8 @@ static void test_dsl_click_and_reuse() {
 // recomposition, so clicks on a constantly-animating UI never fired.
 static void test_click_survives_mid_press_recomposition() {
     int clicks = 0;
-    auto count = mutableStateOf(0);
-    auto tick = mutableStateOf(0);
+    auto count = State(0);
+    auto tick = State(0);
     Composer comp(elementRoot([&]() -> Element {
         tick->get();
         return Button("Go", Modifier{}.clickable([&] {
@@ -519,7 +519,7 @@ static void test_dsl_bare_static_function() {
 // captured by value (State handles share storage) and deferred into a group.
 static void test_dsl_section_with_args() {
     int runs = 0;
-    auto tick = mutableStateOf(0);
+    auto tick = State(0);
     auto section = [&](State<int> s) -> Element {
         ++runs;
         s->get();                       // read records a dep on this group
@@ -564,65 +564,15 @@ static void test_dsl_state_sink_export() {
     std::printf("ok: DSL state sink export (runs=%d)\n", runs);
 }
 
-// Named state store: state<T>(key) returns the same State anywhere, so shared
-// state needs no parameter passing; an external write recomposes the section
-// that read it.
-static void test_dsl_named_state_store() {
-    int runs = 0;
-    auto section = [&]() -> Element {
-        ++runs;
-        int v = state<int>("test.counter");   // read records a dep
-        return Text(std::to_string(v));
-    };
-    Composer comp(elementRoot([&]() -> Element {
-        return Column(Modifier{}.padding(4), section, Text("tail"));
-    }));
-    comp.setViewport(200, 100);
-    comp.update();
-    CHECK(runs == 1);
-
-    state<int>("test.counter") = 5;           // external write by key
-    comp.update();
-    CHECK(runs == 2);                          // section recomposed
-
-    // Same key returns the same storage everywhere.
-    CHECK(state<int>("test.counter") == 5);
-    std::printf("ok: DSL named state store (runs=%d)\n", runs);
-}
-
-// Typed keys: state(key) accesses the same named state without repeating the
-// type or the name; external writes recompose the reading section.
-static void test_dsl_typed_state_key() {
-    static constexpr auto kCount = key<int>("test.keyed");
-    int runs = 0;
-    auto section = [&]() -> Element {
-        ++runs;
-        int v = state(kCount);              // read via typed key
-        return Text(std::to_string(v));
-    };
-    Composer comp(elementRoot([&]() -> Element {
-        return Column(Modifier{}.padding(4), section, Text("tail"));
-    }));
-    comp.setViewport(200, 100);
-    comp.update();
-    CHECK(runs == 1);
-
-    state(kCount) = 7;                      // write via typed key
-    comp.update();
-    CHECK(runs == 2);
-    CHECK(state(kCount) == 7);              // same storage everywhere
-    std::printf("ok: DSL typed state key (runs=%d)\n", runs);
-}
-
 // If(cond, then, else) conditional content: hides when false, chooses the
 // else branch when given.
 static void test_dsl_if_conditional() {
-    auto show = mutableStateOf(true);
+    auto show = State(true);
     Composer comp(elementRoot([&]() -> Element {
         return Column(
             Modifier{}.padding(4),
-            If(show->get(), [] { return Text("yes"); }),
-            If(show->get(), [] { return Text("then"); }, [] { return Text("else"); }),
+            If(show->get(), Text("yes")),
+            If(show->get(), Text("then"), Text("else")),
             Text("tail")
         );
     }));
@@ -639,7 +589,7 @@ static void test_dsl_if_conditional() {
     std::printf("ok: DSL If conditional (nodes %lld -> %lld)\n", nOn, nOff);
 }
 
-// For(count, fn) and ForEach(range, fn) flatten into the container.
+// For(count, fn) and ForEach(range, key, fn) flatten into the container.
 static void test_dsl_for_and_foreach() {
     RecordingCanvas cv;
     auto names = std::vector<std::string>{"a", "b", "c"};
@@ -649,7 +599,7 @@ static void test_dsl_for_and_foreach() {
             For(3, [](int i) -> Element {
                 return Text("i" + std::to_string(i));
             }),
-            ForEach(names, [](const std::string& n) -> Element {
+            ForEach(names, keyedBy(std::identity{}), [](const std::string& n) -> Element {
                 return Text("s" + n);
             })
         );
@@ -803,7 +753,7 @@ static void test_dsl_theme_nested() {
 // that read themed defaults, so their widgets re-resolve colors.
 static void test_dsl_theme_change_recomposes() {
     RecordingCanvas cv;
-    auto dark = mutableStateOf(false);
+    auto dark = State(false);
     Composer comp(elementRoot([dark]() -> Element {
         return Column(
             Modifier{},
@@ -871,7 +821,7 @@ static Element ThemeNestedTick(State<int> ticks) {
 // theme context cannot depend on the WithTheme wrapper re-materializing.
 static void test_dsl_theme_survives_isolated_recompose() {
     RecordingCanvas cv;
-    auto ticks = mutableStateOf(0);
+    auto ticks = State(0);
     Composer comp(elementRoot([ticks]() -> Element {
         return WithTheme(Theme::Dark(), [ticks]() -> Element {
             return Column(Modifier{}, Section(ThemeNestedTick, ticks));
@@ -902,8 +852,8 @@ static void test_dsl_theme_survives_isolated_recompose() {
 // ThemeNode (dangling -> access violation).
 static void test_dsl_theme_toggle_then_isolated_recompose() {
     RecordingCanvas cv;
-    auto dark = mutableStateOf(false);
-    auto ticks = mutableStateOf(0);
+    auto dark = State(false);
+    auto ticks = State(0);
     Composer comp(elementRoot([dark, ticks]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [ticks]() -> Element {
             return Column(Modifier{}, Section(ThemeNestedTick, ticks));
@@ -939,8 +889,8 @@ static void test_dsl_theme_toggle_then_isolated_recompose() {
 // the combination the pure-theme tests never exercised.
 static void test_theme_toggle_with_effect() {
     RecordingCanvas cv;
-    auto n = mutableStateOf(0);
-    auto dark = mutableStateOf(false);
+    auto n = State(0);
+    auto dark = State(false);
     Composer comp(elementRoot([n, dark]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [n]() -> Element {
             LaunchedEffect(0, [n]() mutable -> Effect {
@@ -986,8 +936,8 @@ static void test_theme_toggle_with_effect() {
 // few seconds of interaction" report if any theme bookkeeping corrupts memory.
 static void test_theme_demo_stress() {
     RecordingCanvas cv;
-    auto dark = mutableStateOf(false);
-    auto n = mutableStateOf(0);
+    auto dark = State(false);
+    auto n = State(0);
     Composer comp(elementRoot([dark, n]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [n]() -> Element {
             LaunchedEffect(0, [n]() mutable -> Effect {   // ≈ ProgressCard delay loop
@@ -1079,8 +1029,6 @@ int main() {
     test_dsl_bare_static_function();
     test_dsl_section_with_args();
     test_dsl_state_sink_export();
-    test_dsl_named_state_store();
-    test_dsl_typed_state_key();
     test_dsl_if_conditional();
     test_dsl_for_and_foreach();
     test_dsl_draw();
