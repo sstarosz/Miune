@@ -59,9 +59,12 @@ bool shows(const test::Scene& scene, std::string_view text) {
 void NoArguments(WorkerThread<int>&) {}
 void TwoArguments(WorkerThread<int>&, std::string, const std::vector<int>&) {}
 
-static_assert(std::is_same_v<decltype(startSectionThread(NoArguments)), SectionThread<int>>);
-static_assert(std::is_same_v<decltype(prepareSectionThread(TwoArguments)),
-                             SectionThread<int, std::string, const std::vector<int>&>>);
+[[maybe_unused]] Element Handles() {
+    static_assert(std::is_same_v<decltype(startSectionThread(NoArguments)), SectionThread<int>>);
+    static_assert(std::is_same_v<decltype(prepareSectionThread(TwoArguments)),
+                                 SectionThread<int, std::string, const std::vector<int>&>>);
+    return Text("types");
+}
 static_assert(std::is_same_v<decltype(std::declval<SectionThread<std::string>>().value()),
                              const std::string&>);
 
@@ -279,6 +282,36 @@ void test_start_in_a_section_is_an_error() {
     CHECK(runs == 0);
 }
 
+// A thread in an `if` ends when the `if` turns off.
+void test_thread_in_an_if() {
+    const auto measuring = mutableStateOf(false);
+    std::atomic<int> started{0};
+    std::atomic<int> ended{0};
+    test::Scene scene(elementRoot([&, measuring] {
+        if (measuring.value()) {
+            (void)startSectionThread([&](WorkerThread<int>& thread) {
+                ++started;
+                while (thread.running()) {
+                    std::this_thread::yield();
+                }
+                ++ended;
+            });
+        }
+        return Text(std::to_string(watch(5)));
+    }));
+    measuring = true;
+    scene.frame();
+    while (started == 0) {
+        std::this_thread::yield();
+    }
+    CHECK(ended == 0);
+    measuring = false;
+    scene.frame();
+    CHECK(ended == 1);
+    CHECK(scene.canvas.findText("5") != nullptr);
+    CHECK(scene.errors.empty());
+}
+
 } // namespace
 
 int main() {
@@ -291,6 +324,7 @@ int main() {
     test_start_while_running_and_stop();
     test_exception_is_reported();
     test_start_in_a_section_is_an_error();
+    test_thread_in_an_if();
     std::printf("Section thread tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

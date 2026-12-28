@@ -39,6 +39,17 @@ While the version is 0.x, a minor release may break the API.
   values, and the section reads the newest with `value()`, without a copy. The thread ends with
   the section at the latest. Its exceptions go to the error handler, and so does an end that
   holds up the window for more than 100 ms.
+- **`watch()`, `store()` and `startSectionThread()` work in an `if`.** They took the
+  value of the call after them. What they keep is destroyed when the `if` turns off.
+- **`watch()` in a helper function does not compile**, unless it returns an `Element`. The same
+  goes for a global. The same `watch()` or `store()` twice in one run of a section, as in a
+  loop, is an error.
+- **`LazyColumn` and `WithTheme` keep their own state** when another one before them in the
+  section comes or goes.
+- **Mistakes that are errors now:** a `watch()`, `store()` or `startSectionThread()` in an action,
+  and a `State` on the screen that another thread writes. They
+  gave wrong values or a crash; now each one throws a `std::logic_error` that says what to write
+  instead.
 - **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
   and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.

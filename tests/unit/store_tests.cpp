@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -58,11 +59,58 @@ struct Witness {
     char name;
 };
 
-static_assert(std::is_same_v<decltype(watch(1)), State<int>>);
-static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), SharedState<int>>);
-static_assert(std::is_same_v<decltype(store<Engine>(1)), Engine&>);
-static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; })), StoredResult<int>>);
-static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; }).value()), const int&>);
+// Does the compiler's name of the function say that watch() may be called here?
+#define MAY_WATCH_HERE                                                                             \
+    detail::mayReturnElement(std::source_location::current().function_name())
+
+static_assert(!MAY_WATCH_HERE);   // a global
+
+[[maybe_unused]] int Helper(Element) {
+    static_assert(!MAY_WATCH_HERE);
+    return 0;
+}
+[[maybe_unused]] void Nothing() { static_assert(!MAY_WATCH_HERE); }
+template <typename T>
+State<T> SharedHelper(T value) {
+    static_assert(!MAY_WATCH_HERE);
+    return mutableStateOf(value);
+}
+template State<int> SharedHelper(int);
+
+struct Page {
+    [[maybe_unused]] static Element Title() {
+        static_assert(MAY_WATCH_HERE);
+        return Text("title");
+    }
+};
+template <typename T>
+Element Gauge(T) {
+    static_assert(MAY_WATCH_HERE);
+    return Text("gauge");
+}
+template Element Gauge(int);
+
+[[maybe_unused]] Element Types() {
+    static_assert(MAY_WATCH_HERE);
+    [[maybe_unused]] const auto lambda = [] { static_assert(MAY_WATCH_HERE); };
+    static_assert(std::is_same_v<decltype(watch(1)), State<int>>);
+    static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), SharedState<int>>);
+    static_assert(std::is_same_v<decltype(store<Engine>(1)), Engine&>);
+    static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; })), StoredResult<int>>);
+    static_assert(
+        std::is_same_v<decltype(storeResultOf([] { return 1; }).value()), const int&>);
+    return Text("types");
+}
+
+// The names that the compilers give.
+static_assert(detail::mayReturnElement("miune::v1::Element Ship(int)"));
+static_assert(detail::mayReturnElement("class miune::v1::Element __cdecl Ship(int)"));
+static_assert(detail::mayReturnElement("static miune::v1::Element Page::Title()"));
+static_assert(detail::mayReturnElement("auto Ship(int)"));
+static_assert(!detail::mayReturnElement("int Boost()"));
+static_assert(!detail::mayReturnElement("int __cdecl Boost(class miune::v1::Element)"));
+static_assert(!detail::mayReturnElement("int MakeElement()"));
+static_assert(!detail::mayReturnElement("std::vector<miune::v1::Element> Rows()"));
 
 void test_watch_redraws() {
     int runs = 0;
@@ -272,6 +320,204 @@ void test_sections_that_take_turns() {
     CHECK(scene.canvas.findText("size 4") != nullptr);
 }
 
+bool contains(const std::vector<std::string>& errors, std::string_view text) {
+    return errors.size() == 1 && errors[0].find(text) != std::string::npos;
+}
+
+// A call in an `if` takes nothing from the calls after it, and starts again each time.
+void test_watch_in_an_if() {
+    const auto showDepth = mutableStateOf(false);
+    std::optional<State<int>> depth;
+    test::Scene scene(elementRoot([&, showDepth] {
+        std::string text;
+        if (showDepth.value()) {
+            depth = watch(12);
+            text = "depth " + std::to_string(depth->value()) + " ";
+        }
+        const auto speed = watch(5);
+        return Text(text + "speed " + std::to_string(speed.value()));
+    }));
+    CHECK(scene.canvas.findText("speed 5") != nullptr);
+    showDepth = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("depth 12 speed 5") != nullptr);
+    depth->set(20);
+    scene.frame();
+    CHECK(scene.canvas.findText("depth 20 speed 5") != nullptr);
+    showDepth = false;
+    scene.frame();
+    showDepth = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("depth 12 speed 5") != nullptr);
+    CHECK(scene.errors.empty());
+}
+
+struct Tracked {
+    Tracked(std::vector<std::string>& log, std::string name) : log(log), name(std::move(name)) {
+        log.push_back("+" + this->name);
+    }
+    ~Tracked() { log.push_back("-" + name); }
+    Tracked(const Tracked&) = delete;
+    Tracked& operator=(const Tracked&) = delete;
+    std::vector<std::string>& log;
+    std::string name;
+};
+
+// Two calls that keep the same type are told apart, and only the one in the `if` goes.
+void test_store_in_an_if() {
+    const auto turbo = mutableStateOf(false);
+    std::vector<std::string> log;
+    test::Scene scene(elementRoot([&log, turbo] {
+        std::string names;
+        if (turbo.value()) {
+            names += store<Tracked>(log, "boost").name + " ";
+        }
+        names += store<Tracked>(log, "engine").name;
+        return Text(names);
+    }));
+    turbo = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("boost engine") != nullptr);
+    turbo = false;
+    scene.frame();
+    CHECK(scene.canvas.findText("engine") != nullptr);
+    CHECK((log == std::vector<std::string>{"+engine", "+boost", "-boost"}));
+    CHECK(scene.errors.empty());
+}
+
+// A section inside may use what the `if` around it keeps, so it goes first.
+void test_section_in_an_if_goes_before_what_it_uses() {
+    const auto turbo = mutableStateOf(true);
+    std::vector<std::string> log;
+    test::Scene scene(elementRoot([&log, turbo]() -> Element {
+        if (turbo.value()) {
+            store<Tracked>(log, "outer");
+            return Column(Section([&log] { return Text(store<Tracked>(log, "inner").name); }));
+        }
+        return Text("off");
+    }));
+    turbo = false;
+    scene.frame();
+    CHECK((log == std::vector<std::string>{"+outer", "+inner", "-inner", "-outer"}));
+}
+
+Element Clicks(std::string name) {
+    const auto clicks = watch(0);
+    return Button(name + " " + std::to_string(clicks.value()),
+                  Modifier{}.clickable([clicks] { clicks = clicks + 1; }));
+}
+
+// Two calls of a function are the same watch, so the second one is an error, and neither
+// takes the value of the other.
+void test_function_called_twice() {
+    const auto both = mutableStateOf(false);
+    test::Scene scene(elementRoot([both] {
+        return both.value() ? Column(Clicks("front"), Clicks("rear")) : Column(Clicks("rear"));
+    }));
+    scene.clickText("rear 0");
+    scene.frame();
+    both = true;
+    scene.frame();
+    CHECK(contains(scene.errors, "ran twice in one run of a section"));
+    CHECK(contains(scene.errors, "store_tests.cpp:"));
+    CHECK(scene.canvas.findText("rear 1") != nullptr);   // the last good screen stays
+
+    scene.errors.clear();
+    both = false;
+    scene.frame();
+    CHECK(scene.errors.empty());
+    CHECK(scene.canvas.findText("rear 1") != nullptr);
+}
+
+void test_section_for_each_call() {
+    test::Scene scene(elementRoot([] {
+        return Column(Section(Clicks, std::string("front")), Section(Clicks, std::string("rear")));
+    }));
+    scene.clickText("rear 0");
+    scene.frame();
+    CHECK(scene.canvas.findText("front 0") != nullptr);
+    CHECK(scene.canvas.findText("rear 1") != nullptr);
+    CHECK(scene.errors.empty());
+}
+
+void test_loop_is_an_error() {
+    const auto count = mutableStateOf(1);
+    test::Scene scene(elementRoot([count] {
+        int sum = 0;
+        for (int i = 0; i < count.value(); ++i) {
+            sum += watch(i + 1).value();
+            store<Engine>(i);
+        }
+        return Text("sum " + std::to_string(sum));
+    }));
+    CHECK(scene.errors.empty());
+    count = 3;
+    scene.frame();
+    CHECK(contains(scene.errors, "ran twice in one run of a section"));
+}
+
+// Two lists in one section are two calls: each keeps its own place.
+void test_lists_keep_their_own_place() {
+    const auto both = mutableStateOf(false);
+    const auto row = [](int i) { return Text("row " + std::to_string(i)); };
+    test::Scene scene(elementRoot([both, row] {
+        const auto size = Modifier{}.height(40);
+        return Column(both.value() ? LazyColumn(size, 100, 20, row) : Element::none(),
+                      LazyColumn(size, 100, 20, row));
+    }));
+    scene.composer.handleMouseWheel(5, 5, -5);
+    scene.frame();
+    CHECK(scene.canvas.findText("row 0") == nullptr);
+    both = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("row 0") != nullptr);   // the new list starts at its top
+    CHECK(scene.errors.empty());
+}
+
+void test_watch_outside_a_section() {
+    test::Scene scene(elementRoot(
+        [] { return Button("go", Modifier{}.clickable([] { watch(0).set(1); })); }));
+    scene.clickText("go");
+    CHECK(contains(scene.errors, "work only while its function runs"));
+
+    bool thrown = false;
+    try {
+        [] { (void)watch(0); }();
+    } catch (const std::logic_error&) {
+        thrown = true;
+    }
+    CHECK(thrown);
+}
+
+// Another thread may not write what the screen shows, but may write a State that
+// nothing shows.
+void test_state_written_by_another_thread() {
+    const auto level = mutableStateOf(0);
+    const auto write = [level](int value) {
+        bool thrown = false;
+        std::thread([&] {
+            try {
+                level.set(value);
+            } catch (const std::logic_error&) {
+                thrown = true;
+            }
+        }).join();
+        return !thrown;
+    };
+    CHECK(write(1));
+    {
+        test::Scene scene(
+            elementRoot([level] { return Text("level " + std::to_string(level.value())); }));
+        CHECK(!write(2));
+        CHECK(level.value() == 1);
+        level.set(3);
+        scene.frame();
+        CHECK(scene.canvas.findText("level 3") != nullptr);
+        scene.composer.close();
+    }
+    CHECK(write(4));
+}
+
 void test_across_threads() {
     std::optional<SharedState<int>> shared;
     test::Scene scene(elementRoot([&shared] {
@@ -297,6 +543,15 @@ int main() {
     test_close();
     test_a_hidden_part_keeps_its_place();
     test_sections_that_take_turns();
+    test_watch_in_an_if();
+    test_store_in_an_if();
+    test_section_in_an_if_goes_before_what_it_uses();
+    test_function_called_twice();
+    test_section_for_each_call();
+    test_loop_is_an_error();
+    test_lists_keep_their_own_place();
+    test_watch_outside_a_section();
+    test_state_written_by_another_thread();
     test_across_threads();
     std::printf("Store tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

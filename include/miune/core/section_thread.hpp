@@ -28,6 +28,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <stdexcept>
 #include <stop_token>
 #include <string>
@@ -275,18 +276,17 @@ constexpr void checkThreadWork() {
 
 // The worker of this place in the section, made on the first run.
 template <typename F>
-auto& keepWorker(F&& work, bool start) {
+auto& keepWorker(F&& work, bool start, const std::source_location& where) {
     using Worker = typename decltype(sectionThreadTypes<std::decay_t<F>>())::Worker;
-    Composer& composer = *tlsCurrentComposer;
-    return composer.keep<std::shared_ptr<Worker>>([&] {
-        auto worker = std::make_shared<Worker>(composer, std::forward<F>(work));
+    return keepInSection<std::shared_ptr<Worker>>([&] {
+        auto worker = std::make_shared<Worker>(*tlsCurrentComposer, std::forward<F>(work));
         if constexpr (requires { worker->startThread(); }) {
             if (start) {
                 worker->startThread();
             }
         }
         return worker;
-    });
+    }, where);
 }
 
 } // namespace detail
@@ -295,25 +295,27 @@ auto& keepWorker(F&& work, bool start) {
 // the screen, work is asked to return, and the UI thread waits until it has. A covered or
 // minimized window does not end it.
 template <typename F>
-[[nodiscard]] auto startSectionThread(F&& work) {
+[[nodiscard]] auto startSectionThread(
+    F&& work, detail::CallInSection call = std::source_location::current()) {
     using Types = decltype(detail::sectionThreadTypes<std::decay_t<F>>());
     detail::checkThreadWork<std::decay_t<F>>();
     if constexpr (Types::valid) {
         static_assert(Types::noArguments,
                       "miune: startSectionThread starts the thread itself and has no arguments "
                       "for it. Use prepareSectionThread() and startThread(arguments).");
-        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), true));
+        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), true, call.where));
     }
 }
 
 // Makes a section thread without starting it. startThread() does that, such as in a
 // button's action, and again after it has ended. It ends with the section.
 template <typename F>
-[[nodiscard]] auto prepareSectionThread(F&& work) {
+[[nodiscard]] auto prepareSectionThread(
+    F&& work, detail::CallInSection call = std::source_location::current()) {
     using Types = decltype(detail::sectionThreadTypes<std::decay_t<F>>());
     detail::checkThreadWork<std::decay_t<F>>();
     if constexpr (Types::valid) {
-        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), false));
+        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), false, call.where));
     }
 }
 

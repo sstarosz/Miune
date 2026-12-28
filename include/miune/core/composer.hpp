@@ -21,6 +21,8 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <source_location>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -61,46 +63,122 @@ inline std::string describeException(std::exception_ptr ep) {
 
 namespace detail {
 
-// The objects one group keeps, each on the heap so that a reference to one stays
-// valid as more are added. They are destroyed in reverse order, because an
-// object may use the ones made before it.
+[[noreturn]] inline void throwRanTwice(const std::source_location& where) {
+    std::string place;
+    if (where.line() != 0) {
+        place = " (" + std::string(where.file_name()) + ":" + std::to_string(where.line()) + ")";
+    }
+    throw std::logic_error(
+        "miune: the same watch(), store() or the like" + place +
+        " ran twice in one run of a section, so what it keeps could be mixed up. A function "
+        "called twice needs a section for each call, Section(Gauge, speed). For a loop use "
+        "ForEach, with a section for each item.");
+}
+
+// Whether a function returns an Element, by its name as std::source_location gives it:
+// "miune::v1::Element Ship(int)". Each compiler writes that in its own way. A name that
+// does not tell, such as of a lambda or an auto function, counts as yes.
+constexpr bool mayReturnElement(std::string_view function) {
+    // CallInSection: Clang also asks with the name of watch() itself, for a call in a lambda.
+    for (const std::string_view unknown :
+         {"lambda", "operator()", "operator ()", "(anonymous class", "CallInSection"}) {
+        if (function.contains(unknown)) {
+            return true;
+        }
+    }
+    const std::string_view result = function.substr(0, function.find('('));
+    if (!result.contains(' ') || result.starts_with("auto ") || result.contains(" auto ")) {
+        return !function.empty();   // without a function, it is a global
+    }
+    constexpr std::string_view element = "Element ";
+    const std::size_t at = result.find(element);
+    return at != std::string_view::npos &&
+           (at == 0 || result[at - 1] == ' ' || result[at - 1] == ':');
+}
+
+// Not constexpr, so that a call of it does not compile where a CallInSection is made.
+inline void this_works_only_in_a_function_that_returns_an_Element() {}
+
+// The place of a watch() or the like in the code. It does not compile in a function that
+// is no section, such as a helper that returns an int.
+struct CallInSection {
+    // Not explicit: it is made from the default argument of the call.
+    consteval CallInSection(std::source_location place) : where(place) {
+        if (!mayReturnElement(place.function_name())) {
+            this_works_only_in_a_function_that_returns_an_Element();
+        }
+    }
+    std::source_location where;
+};
+
+// The objects one group keeps, each on the heap so that a reference to one stays valid
+// as more are added. An object belongs to the call that made it, its place in the code, so
+// a call in an `if` takes nothing from the calls after it. The same call twice in one run
+// is an error: nothing tells the two apart when one of them is left out.
 class KeptObjects {
 public:
     KeptObjects() = default;
     KeptObjects(const KeptObjects&) = delete;
     KeptObjects& operator=(const KeptObjects&) = delete;
-    ~KeptObjects() { shrinkTo(0); }
+    ~KeptObjects() { clear(); }
 
-    // The object at index, made by make() if it is not there yet or has another type.
+    void startRun() {
+        for (const auto& kept : m_objects) {
+            kept->reached = false;
+        }
+    }
+
+    // The object of this call, made by make() the first time.
     template <typename T, typename F>
-    T& at(std::size_t index, F& make) {
-        if (index < m_objects.size()) {
-            if (auto* kept = dynamic_cast<Kept<T>*>(m_objects[index].get())) {
+    T& at(F& make, const std::source_location& where) {
+        for (const auto& any : m_objects) {
+            if (!sameCall(any->where, where)) {
+                continue;
+            }
+            if (auto* kept = dynamic_cast<Kept<T>*>(any.get())) {
+                if (kept->reached) {
+                    throwRanTwice(where);
+                }
+                kept->reached = true;
                 return kept->object;
             }
         }
         auto made = std::make_unique<Kept<T>>(make);
+        made->where = where;
         T& object = made->object;
-        if (index < m_objects.size()) {
-            m_objects[index] = std::move(made);
-        } else {
-            m_objects.push_back(std::move(made));
-        }
+        m_objects.push_back(std::move(made));
         return object;
     }
 
-    void shrinkTo(std::size_t count) {
-        while (m_objects.size() > count) {
+    // Destroys what this run did not reach, the last one made first, because an object may
+    // use the ones made before it.
+    void endRun() {
+        for (std::size_t i = m_objects.size(); i-- > 0;) {
+            if (!m_objects[i]->reached) {
+                m_objects.erase(m_objects.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+
+    void clear() {
+        while (!m_objects.empty()) {
             m_objects.pop_back();
         }
     }
 
 private:
+    static bool sameCall(const std::source_location& a, const std::source_location& b) {
+        return a.line() == b.line() && a.column() == b.column() &&
+               std::string_view(a.file_name()) == b.file_name();
+    }
+
     struct AnyKept {
         AnyKept() = default;
         AnyKept(const AnyKept&) = delete;
         AnyKept& operator=(const AnyKept&) = delete;
         virtual ~AnyKept() = default;
+        std::source_location where;
+        bool reached = true;
     };
     // Made in place, so T needs neither a copy nor a move.
     template <typename T>
@@ -112,6 +190,14 @@ private:
 
     std::vector<std::unique_ptr<AnyKept>> m_objects;
 };
+
+[[noreturn]] inline void throwOutsideSection() {
+    throw std::logic_error(
+        "miune: watch(), store() and the like keep something for a section, so they work only "
+        "while its function runs, not in an action, a drawing function or a global. Call them at "
+        "the top of the section and use the result there. For a state outside of every section, "
+        "use mutableStateOf().");
+}
 
 // Which function a section is. Two sections that take turns at one place in the
 // tree must not get what the other one keeps.
@@ -150,7 +236,7 @@ struct Group {
     // States this group read during its last run. Mirrors
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
-    int keepCursor = 0;
+    bool building = false;   // its function runs now
     std::function<void()> onDeactivate;  // called when the group leaves composition
     // The theme in effect when this group last composed (a State copy, set
     // while inside a ThemeNode's subtree). State copies share storage with the
@@ -175,9 +261,8 @@ struct Group {
         section = {};
         children.clear();
         fresh.clear();
-        kept.shrinkTo(0);
+        kept.clear();
         deps.clear();
-        keepCursor = 0;
         onDeactivate = nullptr;
         hasTheme = false;
         themeState = State<Theme>();
@@ -459,7 +544,7 @@ public:
     // The object of this call in the current group, made by make() the first
     // time. App code calls watch(), store() and storeResultOf() instead.
     template <typename T, typename F>
-    T& keep(F&& make);
+    T& keep(F&& make, const std::source_location& where = {});
 
 private:
     friend class ComposeScope;
@@ -737,6 +822,7 @@ inline int currentComposerGroupId() {
 inline void StateBase::recordRead(int groupId) const {
     Composer* c = detail::tlsCurrentComposer;
     if (!c || groupId < 0) return;
+    readBy_.store(std::this_thread::get_id(), std::memory_order_relaxed);
     if (readers_[c].insert(groupId).second) {
         c->groups_[static_cast<size_t>(groupId)]->deps.insert(this);
     }
@@ -755,6 +841,16 @@ inline void StateBase::forgetReader(Composer* composer, int groupId) const {
     if (it != readers_.end()) {
         it->second.erase(groupId);
         if (it->second.empty()) readers_.erase(it);
+        if (readers_.empty()) readBy_.store({}, std::memory_order_relaxed);
+    }
+}
+
+inline void StateBase::checkWriter() const {
+    const std::thread::id reader = readBy_.load(std::memory_order_relaxed);
+    if (reader != std::thread::id{} && reader != std::this_thread::get_id()) {
+        throw std::logic_error(
+            "miune: another thread wrote a State that the screen shows. Use "
+            "watchAcrossThreads() or a SharedState for a value that other threads write.");
     }
 }
 
@@ -854,10 +950,23 @@ inline T& Composer::emitKeyed(std::string key, Modifier m, Args&&... args) {
 }
 
 template <typename T, typename F>
-inline T& Composer::keep(F&& make) {
-    Group& group = *groupStack_.back();
-    return group.kept.at<T>(static_cast<std::size_t>(group.keepCursor++), make);
+inline T& Composer::keep(F&& make, const std::source_location& where) {
+    if (groupStack_.empty() || !groupStack_.back()->building) {
+        detail::throwOutsideSection();
+    }
+    return groupStack_.back()->kept.at<T>(make, where);
 }
+
+namespace detail {
+// The object that watch(), store() and the like keep for the section that runs now.
+template <typename T, typename F>
+T& keepInSection(F&& make, const std::source_location& where = {}) {
+    if (tlsCurrentComposer == nullptr) {
+        throwOutsideSection();
+    }
+    return tlsCurrentComposer->template keep<T>(std::forward<F>(make), where);
+}
+} // namespace detail
 
 template <typename F>
 inline void Composer::trackReads(int groupId, F&& fn) {
@@ -890,7 +999,8 @@ inline void Composer::runGroupBody(Group& g) {
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
     g.fresh.clear();
-    g.keepCursor = 0;
+    g.kept.startRun();
+    g.building = true;
 
     // Theme context: a group inside a ThemeNode's subtree records the theme
     // that was active when it composed. If the group later recomposes on its
@@ -917,17 +1027,19 @@ inline void Composer::runGroupBody(Group& g) {
     try {
         if (g.fn) g.fn(scope());
     } catch (...) {
+        g.building = false;
         groupStack_.pop_back();
         detail::tlsCurrentComposer = prevTls;
         detail::tlsThemeState = prevTheme;
         throw;
     }
+    g.building = false;
     groupStack_.pop_back();
     detail::tlsCurrentComposer = prevTls;
     detail::tlsThemeState = prevTheme;
 
-    g.kept.shrinkTo(static_cast<std::size_t>(g.keepCursor));
     reconcileGroup(g);
+    g.kept.endRun();   // after the sections inside that left, which may use it
     g.dirty = false;
 }
 
@@ -1072,7 +1184,7 @@ inline void Composer::deactivateGroup(Group& g) {
     g.children.clear();
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
-    g.kept.shrinkTo(0);
+    g.kept.clear();
     // The slot is reusable: lazy-list item groups leave composition as the
     // window shifts; without recycling them the registry grows unboundedly.
     freeGroupSlots_.push_back(static_cast<size_t>(g.id));
@@ -1566,7 +1678,10 @@ inline void Composer::focusNext(bool reverse) {
 inline void Composer::recomposeAll() {
     ++generation_;
     if (!compositionDone_) {
-        if (!root_) root_ = createGroup(nullptr, rootFn_);
+        if (!root_) {
+            root_ = createGroup(nullptr, rootFn_);
+            root_->section = detail::SectionId::of(rootFn_);
+        }
         try {
             runGroupBody(*root_);
             compositionDone_ = true;

@@ -321,6 +321,8 @@ const Choice mine = choice.copy();               // a copy to keep
 - **A `SharedState`** has `set`, `update` and `copy`, but no `value()`, `+=` or `++`: another
   thread may write it at any moment, so `view.value()` does not compile. A copy of a small value
   costs little; keep a large one in a `SharedState<std::shared_ptr<const T>>`.
+- **Another thread** that writes a `State` on the screen gets a `std::logic_error`. A value that
+  other threads write is a `SharedState`, or `watchAcrossThreads()`.
 - The older forms (`*count`, `count.get()`, `count->set(5)`) still work.
 
 ## Sections
@@ -384,7 +386,16 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   closes, before `App::run()` returns. Sections inside go before the section around them,
   and within one section the last one made goes first. So a stored thread may use an object
   stored above it, and an inner section may use what an outer one stores.
-- Call them on every run of the section, not inside an `if`: they are found by their order.
+- **In an `if`:** what a call keeps is destroyed when the section runs without reaching the
+  call, and made anew the next time. To keep a value while it is hidden, call `watch` above
+  the `if`.
+- **In a function that a section calls:** `watch` works only in a function that returns an
+  `Element`. In a helper that returns an `int` it does not compile, nor does it for a global.
+- **Twice in one run** is an error, as nothing tells the two calls apart when one is left out.
+  Give each its own section: `Column(Section(Gauge, speed), Section(Gauge, depth))`, not
+  `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach`, with a section
+  for each item.
+- A call in a button's action is an error.
 
 ## Theming
 
