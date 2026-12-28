@@ -266,7 +266,7 @@ Rules of the road:
   runs a real C++20 coroutine while the section is composed: `co_await delay(ms)`
   is the timer, `co_await withFrameMillis()` / `withFrameNanos()` the per-frame
   one. It restarts when a `State` key changes and cancels when the section
-  leaves composition. The window wakes up by itself when an effect is due;
+  leaves composition, or when an `if` around it turns off. The window wakes up by itself when an effect is due;
   set `.timerIntervalMs(ms)` only if you want a fixed tick instead:
   ```cpp
   LaunchedEffect(0, [progress]() -> Effect {   // key 0: start once

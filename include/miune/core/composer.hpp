@@ -238,7 +238,6 @@ struct Group {
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
     bool building = false;   // its function runs now
-    std::function<void()> onDeactivate;  // called when the group leaves composition
     // The theme in effect when this group last composed (a State copy, set
     // while inside a ThemeNode's subtree). State copies share storage with the
     // theme, so this never dangles — unlike a raw pointer into a ThemeNode,
@@ -264,7 +263,6 @@ struct Group {
         fresh.clear();
         kept.clear();
         deps.clear();
-        onDeactivate = nullptr;
         hasTheme = false;
         themeState = State<Theme>();
     }
@@ -471,6 +469,18 @@ public:
     // onDraw runs while painting. Passes on what fn throws.
     template <typename F>
     void trackReads(int groupId, F&& fn);
+
+    // Run fn in the middle of a section, but not as a part of it: what fn reads
+    // does not recompose the section.
+    template <typename F>
+    void outsideSection(F&& fn) {
+        struct Restore {
+            Composer& self;
+            std::vector<Group*> sections = std::exchange(self.groupStack_, {});
+            ~Restore() { self.groupStack_ = std::move(sections); }
+        } restore{*this};
+        fn();
+    }
 
     // Id of the group whose section body is currently executing.
     int activeGroupId() const {
@@ -1029,8 +1039,7 @@ inline void Composer::runGroupBody(Group& g) {
         detail::tlsThemeState = &g.themeState;
     }
 
-    // Save the previous TLS composer: a nested group (e.g. a LaunchedEffect
-    // group or a section) can be run in the middle of an enclosing
+    // Save the previous TLS composer: a nested group (a section) can be run in the middle of an enclosing
     // composition. Unconditionally resetting to nullptr here would leave the
     // enclosing group's LATER state reads untracked, so they'd never trigger
     // recomposition.
@@ -1169,13 +1178,11 @@ inline void Composer::reconcileGroup(Group& g) {
     g.fresh.clear();
 }
 
-// Recursively marks a group and its subtree as no longer in the tree, firing
-// any onDeactivate hooks (used to cancel LaunchedEffect coroutines), then
-// releases the group's committed entries.
+// Recursively marks a group and its subtree as no longer in the tree, then
+// releases the group's committed entries and what it keeps.
 inline void Composer::deactivateGroup(Group& g) {
     if (!g.active) return;
     g.active = false;
-    if (g.onDeactivate) g.onDeactivate();
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node && e.node->contentGroup)
             deactivateGroup(*e.node->contentGroup);

@@ -2,7 +2,7 @@
 //
 // Verifies the Compose-style semantics with a deterministic virtual clock:
 //   - delay() fires only after the deadline (driven by Composer::runEffects)
-//   - State keys are compared by value and subscribe the effect group
+//   - State keys are compared by value and subscribe the section
 //   - key changes cancel and restart the coroutine
 //   - removing a section from the tree cancels its effect
 //   - withFrameNanos() resumes on the next frame
@@ -17,6 +17,7 @@
 #include "miune/core/composer.hpp"
 #include "miune/core/effect.hpp"
 #include "miune/core/element.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -119,7 +120,7 @@ static void test_cancel_on_remove() {
     CHECK((int)fired == 0);              // cancelled — nothing fires
 }
 
-// Re-entering composition creates a fresh effect group, so the effect runs
+// Re-entering composition creates a fresh effect, so it runs
 // again even with the same key.
 static void test_reenable_relaunches() {
     State<bool> show = State(true);
@@ -175,9 +176,7 @@ static void test_frame_waiter_millis() {
 }
 
 // A state read AFTER a LaunchedEffect in the same section must still be
-// tracked: writing it recomposes the section. (Regression: the nested
-// effect group's runGroupBody used to null the TLS composer, so later reads
-// in the enclosing group were never recorded.)
+// tracked: writing it recomposes the section.
 static void test_read_after_effect_recomposes() {
     State<float> p = State(0.0f);
     State<int> runs = State(0);
@@ -324,6 +323,108 @@ static void test_next_effect_deadline() {
     CHECK(comp.nextEffectDeadlineMs() == -1);     // cancelled with its section
 }
 
+// An effect in an `if` starts and ends on its own: the effects and the sections after it
+// go on, and keep what they have.
+static Element EffectCounter() {
+    const auto count = watch(0);
+    return Box(Modifier{}.clickable([count] { count = count + 1; }), Text("count {}", count));
+}
+
+static void test_effect_in_an_if() {
+    int blinks = 0, clocks = 0;
+    const State<bool> blinking{false};
+    test::Scene s(elementRoot([&, blinking]() -> Element {
+        if (blinking) {
+            LaunchedEffect([&]() -> Effect {
+                while (true) {
+                    ++blinks;
+                    co_await delay(10);
+                }
+            });
+        }
+        LaunchedEffect([&]() -> Effect {
+            ++clocks;
+            co_await delay(100000);
+        });
+        return Column(EffectCounter);
+    }));
+    CHECK(s.clickText("count 0"));
+    s.frame();
+    CHECK(s.canvas.findText("count 1"));
+    CHECK(blinks == 0 && clocks == 1);
+
+    blinking = true;
+    s.frame();
+    CHECK(blinks == 1 && clocks == 1);
+    CHECK(s.canvas.findText("count 1"));
+
+    blinking = false;
+    s.frame();
+    s.advance(50);
+    CHECK(blinks == 1 && clocks == 1);   // stopped
+    CHECK(s.canvas.findText("count 1"));
+}
+
+// The same call twice in one run: nothing tells the two effects apart.
+static void test_effect_in_a_loop_is_an_error() {
+    std::vector<std::string> errors;
+    Composer comp(elementRoot([]() -> Element {
+        for (int i = 0; i < 2; ++i) {
+            LaunchedEffect([]() -> Effect { co_await delay(10); });
+        }
+        return Text("x");
+    }));
+    comp.setErrorHandler([&errors](const std::string& m) { errors.push_back(m); });
+    try {
+        comp.update();
+    } catch (const std::exception& e) {
+        errors.push_back(e.what());
+    }
+    CHECK(!errors.empty() && errors[0].contains("ran twice"));
+}
+
+// What the block reads before its first co_await does not redraw the section.
+static void test_block_reads_do_not_redraw() {
+    int runs = 0;
+    const State<int> count{0};
+    Composer comp(elementRoot([&runs, count]() -> Element {
+        ++runs;
+        LaunchedEffect([count]() -> Effect {
+            while (count.value() < 100) {
+                co_await delay(10);
+            }
+        });
+        return Text("x");
+    }));
+    comp.update();
+    count = 1;
+    comp.update();
+    CHECK(runs == 1);
+}
+
+// An effect ends before the objects that its section made first, which it may use.
+static void test_effect_ends_before_what_it_uses() {
+    std::vector<std::string> ended;
+    struct Note {
+        std::vector<std::string>* to;
+        std::string name;
+        Note(std::vector<std::string>* to_, std::string name_) : to(to_), name(std::move(name_)) {}
+        ~Note() { to->push_back(name); }
+    };
+    {
+        Composer comp(elementRoot([&ended]() -> Element {
+            store<Note>(&ended, "engine");
+            LaunchedEffect([&ended]() -> Effect {
+                const Note note(&ended, "effect");
+                co_await delay(10);
+            });
+            return Text("x");
+        }));
+        comp.update();
+    }
+    CHECK((ended == std::vector<std::string>{"effect", "engine"}));
+}
+
 int main() {
     test_delay_loop();
     test_key_restart();
@@ -337,6 +438,10 @@ int main() {
     test_effect_throws_on_resume();
     test_zero_delay_loop_returns();
     test_next_effect_deadline();
+    test_effect_in_an_if();
+    test_effect_in_a_loop_is_an_error();
+    test_block_reads_do_not_redraw();
+    test_effect_ends_before_what_it_uses();
     std::printf("Effect tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
