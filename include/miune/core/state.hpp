@@ -2,11 +2,13 @@
 #pragma once
 
 #include <any>
+#include <atomic>
 #include <concepts>
 #include <format>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -42,6 +44,9 @@ public:
     // Called when a group recomposes and no longer reads this state.
     void forgetReader(Composer* composer, int groupId) const;
 
+    // Throws when a section on another thread shows this state.
+    void checkWriter() const;
+
     // Mark every reading group dirty and request a recomposition pass.
     void notifyChanged() const;
 
@@ -50,6 +55,9 @@ public:
 private:
     // composer -> set of group ids currently reading this state.
     mutable std::unordered_map<Composer*, std::unordered_set<int>> readers_;
+    // The thread of the sections that read this, or none. Atomic, as the thread
+    // that must not write here asks for it.
+    mutable std::atomic<std::thread::id> readBy_{};
 
     friend class Composer;
 };
@@ -70,6 +78,7 @@ public:
 
     // Write a new value and invalidate every group that read this state.
     void set(T v) {
+        checkWriter();
         value_ = std::move(v);
         notifyChanged();
     }
@@ -77,6 +86,7 @@ public:
     // Changes the value in place and invalidates every group that read it.
     template <typename F>
     void update(F&& change) {
+        checkWriter();
         std::forward<F>(change)(value_);
         notifyChanged();
     }

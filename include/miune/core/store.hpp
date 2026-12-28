@@ -8,14 +8,16 @@
 // leaves: the last one made goes first, so an object may use the ones above it.
 // A value that another thread writes: watchAcrossThreads() in shared_state.hpp.
 //
-// Like the hooks of other libraries, these find their object by the order of
-// the calls: call them on every run of the part, not inside an `if`.
+// An object belongs to its call, the place in the code. So a call may be in an `if`, and
+// what it keeps is destroyed after a run that does not reach it. The same call twice in one
+// run, and a call outside of a section, throw a std::logic_error.
 
 #pragma once
 
 #include <concepts>
 #include <memory>
 #include <ranges>
+#include <source_location>
 #include <type_traits>
 #include <utility>
 
@@ -31,6 +33,12 @@ template <typename T>
 inline constexpr bool borrowsData =
     std::ranges::view<T> || std::is_same_v<T, const char*> || std::is_same_v<T, char*>;
 
+// Made in place, so T needs neither a copy nor a move.
+template <typename T, typename Call>
+struct ObjectOf {
+    T value;
+};
+
 template <typename T>
 constexpr void checkWatched() {
     static_assert(std::copy_constructible<T>,
@@ -45,14 +53,15 @@ constexpr void checkWatched() {
 
 // Keeps a value, and redraws what reads it when it changes.
 template <typename T>
-[[nodiscard]] State<T> watch(T value) {
+[[nodiscard]] State<T> watch(T value,
+                             detail::CallInSection call = std::source_location::current()) {
     detail::checkWatched<T>();
-    return detail::tlsCurrentComposer->template keep<State<T>>(
-        [&] { return State<T>(std::make_shared<MutableState<T>>(std::move(value))); });
+    return detail::keepInSection<State<T>>(
+        [&] { return State<T>(std::make_shared<MutableState<T>>(std::move(value))); }, call.where);
 }
 
 // Keeps an object made from args. Changing it redraws nothing.
-template <typename T, typename... Args>
+template <typename T, typename Call = decltype([] {}), typename... Args>
 T& store(Args&&... args) {
     static_assert(std::is_object_v<T> && !std::is_const_v<T>,
                   "miune: store keeps an object. For one that is only read, write "
@@ -62,8 +71,9 @@ T& store(Args&&... args) {
                   "itself, such as std::string or std::vector.");
     static_assert(std::is_constructible_v<T, Args...>,
                   "miune: the object cannot be made from these arguments.");
-    return detail::tlsCurrentComposer->template keep<T>(
-        [&]() -> T { return T(std::forward<Args>(args)...); });
+    // Call is another type for each call in the code, which tells them apart.
+    return detail::keepInSection<detail::ObjectOf<T, Call>>(
+        [&] { return detail::ObjectOf<T, Call>{T(std::forward<Args>(args)...)}; }).value;
 }
 
 // What storeResultOf() returns. Copies share the one value.
@@ -80,7 +90,8 @@ private:
 
 // Calls make once, and keeps what it returned, only to read.
 template <typename F>
-[[nodiscard]] auto storeResultOf(F&& make) {
+[[nodiscard]] auto storeResultOf(F&& make,
+                                 detail::CallInSection call = std::source_location::current()) {
     static_assert(std::invocable<F&>,
                   "miune: pass the function itself, storeResultOf(load). With load() the work "
                   "would be done again on every redraw.");
@@ -89,8 +100,8 @@ template <typename F>
         static_assert(!detail::borrowsData<T>,
                       "miune: the function returns a type that only points at data. Return the "
                       "data itself, such as std::string or std::vector.");
-        return StoredResult<T>(detail::tlsCurrentComposer->template keep<StoredResult<T>>(
-            [&] { return StoredResult<T>(std::make_shared<const T>(make())); }));
+        return StoredResult<T>(detail::keepInSection<StoredResult<T>>(
+            [&] { return StoredResult<T>(std::make_shared<const T>(make())); }, call.where));
     }
 }
 

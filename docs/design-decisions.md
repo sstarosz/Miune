@@ -113,6 +113,49 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
 - `std::execution`: it is C++26, and Miune is C++23.
 
+## What a section keeps belongs to its place in the code
+
+```cpp
+if (showDepth) {
+    const auto depth = watch(12);
+    text = std::format("Depth {} m, ", depth);
+}
+const auto speed = watch(5);   // stays 5
+```
+
+A section finds what `watch`, `store` and the like keep by the file, the line and the column of
+the call. What a run does not reach is destroyed after it.
+
+```cpp
+int Boost() { return watch(0); }       // does not compile: Boost returns no Element
+
+Column(Gauge(speed), Gauge(depth));    // an error at run time: one watch, twice in one run
+Column(Section(Gauge, speed), Section(Gauge, depth));   // right
+```
+
+**Why**
+
+- Found by the order of the calls, `depth` took the value of `speed`. An `if` is plain C++, so
+  it should do what it says.
+- An `if` around `watch` then acts as `If` around a section: what is inside goes when it turns
+  off, a thread too.
+
+**What it gives up**
+
+- A value in an `if` starts again when the `if` turns on. To keep it, watch it above the `if`.
+- A `watch` in a loop is an error. Each item needs a section.
+- A helper cannot make a state and return it. The function that returns the `Element` watches it.
+- The check reads the function's name as the compiler writes it, from
+  `std::source_location`. A lambda does not tell what it returns, so it compiles there. For
+  `store` only the check at run time works, as it has no room for the place of the call.
+
+**Not chosen**
+
+- The rule of React's hooks, never in an `if`, with an error at run time: it asks the reader to
+  know how the library finds things.
+- To tell two calls of a function apart by their order: when one of them is in an `if`, the
+  other takes its value.
+- A name for each `watch`: a name has to be kept in step by hand.
 ## If takes functions
 
 **Decision:** each branch of `If` is a function, by name or as a lambda. A ready element does not
@@ -128,11 +171,13 @@ compile.
 
 - A short text needs a lambda: `If(open, [] { return Text("Open"); })`.
 - A lambda runs after the function around it has returned. `[&]` with a local variable compiles and
-  then reads memory that is gone, and C++ gives a library no way to see it. The rule is the same as
-  for actions: capture by value.
+  then reads memory that is gone. The rule is the same as for actions: capture by value, or by
+  reference what lives long enough.
 
 **Not chosen**
 
+- Refusing a lambda that captures by reference, which `std::is_standard_layout` shows on GCC, Clang
+  and MSVC: a `const&` to something that lives long enough is a good capture.
 - No `If`, only `open ? Section(Details) : Element::none()`: it is safe, but says less clearly that
   nothing is shown otherwise.
 
