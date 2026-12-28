@@ -206,4 +206,7 @@ ForEach(ships, keyedBy(&Ship::id), ShipRow)
 - Comparing the items: "renamed" and "replaced by another one" look the same.
 - A member that must be called `id`, or a concept for it: a struct may have another name for
   it, or none.
+- Rows, sections and actions that may capture nothing, and get what they need as arguments: it
+  would stop a dangling `[&]`, but also a safe `[units]`, and short lambdas would get long. C++
+  users know what `[&]` does.
 - `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.
