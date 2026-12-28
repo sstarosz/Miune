@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <mutex>
 #include <optional>
+#include <source_location>
 #include <string>
 #include <thread>
 #include <type_traits>
@@ -58,11 +59,58 @@ struct Witness {
     char name;
 };
 
-static_assert(std::is_same_v<decltype(watch(1)), State<int>>);
-static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), SharedState<int>>);
-static_assert(std::is_same_v<decltype(store<Engine>(1)), Engine&>);
-static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; })), StoredResult<int>>);
-static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; }).value()), const int&>);
+// Does the compiler's name of the function say that watch() may be called here?
+#define MAY_WATCH_HERE                                                                             \
+    detail::mayReturnElement(std::source_location::current().function_name())
+
+static_assert(!MAY_WATCH_HERE);   // a global
+
+[[maybe_unused]] int Helper(Element) {
+    static_assert(!MAY_WATCH_HERE);
+    return 0;
+}
+[[maybe_unused]] void Nothing() { static_assert(!MAY_WATCH_HERE); }
+template <typename T>
+State<T> SharedHelper(T value) {
+    static_assert(!MAY_WATCH_HERE);
+    return State<T>(value);
+}
+template State<int> SharedHelper(int);
+
+struct Page {
+    [[maybe_unused]] static Element Title() {
+        static_assert(MAY_WATCH_HERE);
+        return Text("title");
+    }
+};
+template <typename T>
+Element Gauge(T) {
+    static_assert(MAY_WATCH_HERE);
+    return Text("gauge");
+}
+template Element Gauge(int);
+
+[[maybe_unused]] Element Types() {
+    static_assert(MAY_WATCH_HERE);
+    [[maybe_unused]] const auto lambda = [] { static_assert(MAY_WATCH_HERE); };
+    static_assert(std::is_same_v<decltype(watch(1)), State<int>>);
+    static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), SharedState<int>>);
+    static_assert(std::is_same_v<decltype(store<Engine>(1)), Engine&>);
+    static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; })), StoredResult<int>>);
+    static_assert(
+        std::is_same_v<decltype(storeResultOf([] { return 1; }).value()), const int&>);
+    return Text("types");
+}
+
+// The names that the compilers give.
+static_assert(detail::mayReturnElement("miune::v1::Element Ship(int)"));
+static_assert(detail::mayReturnElement("class miune::v1::Element __cdecl Ship(int)"));
+static_assert(detail::mayReturnElement("static miune::v1::Element Page::Title()"));
+static_assert(detail::mayReturnElement("auto Ship(int)"));
+static_assert(!detail::mayReturnElement("int Boost()"));
+static_assert(!detail::mayReturnElement("int __cdecl Boost(class miune::v1::Element)"));
+static_assert(!detail::mayReturnElement("int MakeElement()"));
+static_assert(!detail::mayReturnElement("std::vector<miune::v1::Element> Rows()"));
 
 void test_watch_redraws() {
     int runs = 0;
@@ -353,22 +401,76 @@ void test_section_in_an_if_goes_before_what_it_uses() {
     CHECK((log == std::vector<std::string>{"+outer", "+inner", "-inner", "-outer"}));
 }
 
-// Each turn of a loop keeps its own object, and the loop may grow and shrink.
-void test_watch_in_a_loop() {
+Element Clicks(std::string name) {
+    const auto clicks = watch(0);
+    return Button(name + " " + std::to_string(clicks.value()),
+                  Modifier{}.clickable([clicks] { clicks = clicks + 1; }));
+}
+
+// Two calls of a function are the same watch, so the second one is an error, and neither
+// takes the value of the other.
+void test_function_called_twice() {
+    const auto both = State(false);
+    test::Scene scene(elementRoot([both] {
+        return both.value() ? Column(Clicks("front"), Clicks("rear")) : Column(Clicks("rear"));
+    }));
+    scene.clickText("rear 0");
+    scene.frame();
+    both = true;
+    scene.frame();
+    CHECK(contains(scene.errors, "ran twice in one run of a section"));
+    CHECK(contains(scene.errors, "store_tests.cpp:"));
+    CHECK(scene.canvas.findText("rear 1") != nullptr);   // the last good screen stays
+
+    scene.errors.clear();
+    both = false;
+    scene.frame();
+    CHECK(scene.errors.empty());
+    CHECK(scene.canvas.findText("rear 1") != nullptr);
+}
+
+void test_section_for_each_call() {
+    test::Scene scene(elementRoot([] {
+        return Column(Section(Clicks, std::string("front")), Section(Clicks, std::string("rear")));
+    }));
+    scene.clickText("rear 0");
+    scene.frame();
+    CHECK(scene.canvas.findText("front 0") != nullptr);
+    CHECK(scene.canvas.findText("rear 1") != nullptr);
+    CHECK(scene.errors.empty());
+}
+
+void test_loop_is_an_error() {
     const auto count = State(1);
     test::Scene scene(elementRoot([count] {
         int sum = 0;
         for (int i = 0; i < count.value(); ++i) {
             sum += watch(i + 1).value();
+            store<Engine>(i);
         }
-        return Text("sum " + std::to_string(sum) + " last " + std::to_string(watch(9).value()));
+        return Text("sum " + std::to_string(sum));
     }));
+    CHECK(scene.errors.empty());
     count = 3;
     scene.frame();
-    CHECK(scene.canvas.findText("sum 6 last 9") != nullptr);
-    count = 2;
+    CHECK(contains(scene.errors, "ran twice in one run of a section"));
+}
+
+// Two lists in one section are two calls: each keeps its own place.
+void test_lists_keep_their_own_place() {
+    const auto both = State(false);
+    const auto row = [](int i) { return Text("row " + std::to_string(i)); };
+    test::Scene scene(elementRoot([both, row] {
+        const auto size = Modifier{}.height(40);
+        return Column(both.value() ? LazyColumn(size, 100, 20, row) : Element::none(),
+                      LazyColumn(size, 100, 20, row));
+    }));
+    scene.composer.handleMouseWheel(5, 5, -5);
     scene.frame();
-    CHECK(scene.canvas.findText("sum 3 last 9") != nullptr);
+    CHECK(scene.canvas.findText("row 0") == nullptr);
+    both = true;
+    scene.frame();
+    CHECK(scene.canvas.findText("row 0") != nullptr);   // the new list starts at its top
     CHECK(scene.errors.empty());
 }
 
@@ -380,7 +482,7 @@ void test_watch_outside_a_section() {
 
     bool thrown = false;
     try {
-        (void)watch(0);
+        [] { (void)watch(0); }();
     } catch (const std::logic_error&) {
         thrown = true;
     }
@@ -444,7 +546,10 @@ int main() {
     test_watch_in_an_if();
     test_store_in_an_if();
     test_section_in_an_if_goes_before_what_it_uses();
-    test_watch_in_a_loop();
+    test_function_called_twice();
+    test_section_for_each_call();
+    test_loop_is_an_error();
+    test_lists_keep_their_own_place();
     test_watch_outside_a_section();
     test_state_written_by_another_thread();
     test_across_threads();

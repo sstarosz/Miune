@@ -63,10 +63,58 @@ inline std::string describeException(std::exception_ptr ep) {
 
 namespace detail {
 
+[[noreturn]] inline void throwRanTwice(const std::source_location& where) {
+    std::string place;
+    if (where.line() != 0) {
+        place = " (" + std::string(where.file_name()) + ":" + std::to_string(where.line()) + ")";
+    }
+    throw std::logic_error(
+        "miune: the same watch(), store() or the like" + place +
+        " ran twice in one run of a section, so what it keeps could be mixed up. A function "
+        "called twice needs a section for each call, Section(Gauge, speed). For a loop use "
+        "ForEach, with a section for each item.");
+}
+
+// Whether a function returns an Element, by its name as std::source_location gives it:
+// "miune::v1::Element Ship(int)". Each compiler writes that in its own way. A name that
+// does not tell, such as of a lambda or an auto function, counts as yes.
+constexpr bool mayReturnElement(std::string_view function) {
+    // CallInSection: Clang also asks with the name of watch() itself, for a call in a lambda.
+    for (const std::string_view unknown :
+         {"lambda", "operator()", "operator ()", "(anonymous class", "CallInSection"}) {
+        if (function.contains(unknown)) {
+            return true;
+        }
+    }
+    const std::string_view result = function.substr(0, function.find('('));
+    if (!result.contains(' ') || result.starts_with("auto ") || result.contains(" auto ")) {
+        return !function.empty();   // without a function, it is a global
+    }
+    constexpr std::string_view element = "Element ";
+    const std::size_t at = result.find(element);
+    return at != std::string_view::npos &&
+           (at == 0 || result[at - 1] == ' ' || result[at - 1] == ':');
+}
+
+// Not constexpr, so that a call of it does not compile where a CallInSection is made.
+inline void this_works_only_in_a_function_that_returns_an_Element() {}
+
+// The place of a watch() or the like in the code. It does not compile in a function that
+// is no section, such as a helper that returns an int.
+struct CallInSection {
+    // Not explicit: it is made from the default argument of the call.
+    consteval CallInSection(std::source_location place) : where(place) {
+        if (!mayReturnElement(place.function_name())) {
+            this_works_only_in_a_function_that_returns_an_Element();
+        }
+    }
+    std::source_location where;
+};
+
 // The objects one group keeps, each on the heap so that a reference to one stays valid
-// as more are added. An object belongs to the call that made it: its place in the code,
-// and for a call in a loop, how many times it ran before in this run. So a call in an
-// `if` takes nothing from the calls after it.
+// as more are added. An object belongs to the call that made it, its place in the code, so
+// a call in an `if` takes nothing from the calls after it. The same call twice in one run
+// is an error: nothing tells the two apart when one of them is left out.
 class KeptObjects {
 public:
     KeptObjects() = default;
@@ -84,10 +132,13 @@ public:
     template <typename T, typename F>
     T& at(F& make, const std::source_location& where) {
         for (const auto& any : m_objects) {
-            if (any->reached || !sameCall(any->where, where)) {
+            if (!sameCall(any->where, where)) {
                 continue;
             }
             if (auto* kept = dynamic_cast<Kept<T>*>(any.get())) {
+                if (kept->reached) {
+                    throwRanTwice(where);
+                }
                 kept->reached = true;
                 return kept->object;
             }
