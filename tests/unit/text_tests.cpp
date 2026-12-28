@@ -168,7 +168,7 @@ void clickNode(Composer& comp, Node& n) {
 
 static void test_typing_updates_state_and_caret() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -192,7 +192,7 @@ static void test_typing_updates_state_and_caret() {
 
 static void test_edit_keys() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -228,7 +228,7 @@ static void test_edit_keys() {
 
 static void test_utf8_editing() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -262,8 +262,8 @@ static void test_utf8_editing() {
 
 static void test_click_focus_and_defocus() {
     HeadlessCanvas cv;
-    State<std::string> a = mutableStateOf(std::string(""));
-    State<std::string> b = mutableStateOf(std::string(""));
+    State<std::string> a = State(std::string(""));
+    State<std::string> b = State(std::string(""));
     Composer comp(elementRoot([a, b]() -> Element {
         return Column(Modifier{}.padding(16), TextField(a), Spacer(Modifier{}.size(0, 8)),
                       TextField(b), Text("plain"));
@@ -304,7 +304,7 @@ static void test_click_focus_and_defocus() {
 
 static void test_caret_placement_by_click() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -335,8 +335,8 @@ static void test_caret_placement_by_click() {
 
 static void test_recomposition_preserves_caret_and_focus() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
-    State<int> tick = mutableStateOf(0);
+    State<std::string> v = State(std::string(""));
+    State<int> tick = State(0);
     Composer comp(elementRoot([v, tick]() -> Element {
         return Column(
             Modifier{}.padding(16),
@@ -367,7 +367,7 @@ static void test_recomposition_preserves_caret_and_focus() {
 
 static void test_escape_clears_focus() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -388,7 +388,7 @@ static void test_escape_clears_focus() {
 
 static void test_external_write_and_caret_clamp() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -418,7 +418,7 @@ static void test_external_write_and_caret_clamp() {
 // fonts, so the caret appeared not to move and floated past the last char.)
 static void test_caret_x_tracks_text_advance() {
     ProportionalCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -462,7 +462,7 @@ static void test_caret_x_tracks_text_advance() {
 // landed in the wrong place).
 static void test_click_placement_uses_real_metrics() {
     ProportionalCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -493,7 +493,7 @@ static void test_click_placement_uses_real_metrics() {
 // first character is typed.
 static void test_empty_field_min_height() {
     ZeroHeightCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -519,7 +519,7 @@ static void test_empty_field_min_height() {
 // next edit (typing / backspace) acts on the whole selection.
 static void test_drag_selects() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -561,7 +561,7 @@ static void test_drag_selects() {
 // selects everything.
 static void test_shift_arrows_and_select_all() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -607,7 +607,7 @@ static void test_shift_arrows_and_select_all() {
 // field with the character (the field appears wiped).
 static void test_altgr_does_not_select_all() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -646,7 +646,7 @@ static void test_altgr_does_not_select_all() {
 // into "aaaaaa" / "bbbb".
 static void test_textarea_wraps() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v, Modifier{}.width(60)));
     }));
@@ -679,7 +679,7 @@ static void test_textarea_wraps() {
 // Enter inserts a newline and moves the caret to the next line.
 static void test_textarea_enter() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -710,7 +710,7 @@ static void test_textarea_enter() {
 // Up/Down move the caret between lines keeping the horizontal position.
 static void test_textarea_up_down() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -741,7 +741,7 @@ static void test_textarea_up_down() {
 // Home/End are line-aware.
 static void test_textarea_home_end() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -776,7 +776,7 @@ static void test_textarea_home_end() {
 // across lines.
 static void test_textarea_click_and_drag_lines() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -815,7 +815,7 @@ static void test_textarea_click_and_drag_lines() {
 // Backspace at the start of a line joins it with the previous one.
 static void test_textarea_backspace_joins_lines() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -846,7 +846,7 @@ static void test_textarea_backspace_joins_lines() {
 // A height-constrained TextArea scrolls to keep the caret visible.
 static void test_textarea_scroll() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16),
                       TextArea(v, Modifier{}.width(300).height(60)));

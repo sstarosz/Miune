@@ -156,3 +156,33 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
 - To tell two calls of a function apart by their order: when one of them is in an `if`, the
   other takes its value.
 - A name for each `watch`: a name has to be kept in step by hand.
+
+## There is no global state
+
+```cpp
+Element MainScreen() {
+    const auto page = watch(Page::map);
+    return Column(Section(Menu, page), Section(Content, page));
+}
+```
+
+State for the whole app lives in the top section, which passes it down.
+
+**Why**
+
+- The arguments of a section show what it uses, and the state lives as long as the section that
+  made it. A global has neither.
+- The store with string names wrote each name twice, and a typo made a second state.
+
+**What it gives up**
+
+- A section deep inside gets the state only when it is passed down. When the sections between
+  do not use it, pass them the finished element instead: `Sidebar(Section(SpeedLabel, units))`.
+- C++ cannot forbid a global `State<T>`. Only `watch` for a global is an error.
+
+**Not chosen**
+
+- `mutableStateOf(value)`: a second way to make a state. `main()` and tests write the type,
+  `State<int> count{0}`.
+- A value that is provided at the top and found by its type below: it hides what a section
+  needs, and a missing one shows only at run time. It may come if an app needs it.

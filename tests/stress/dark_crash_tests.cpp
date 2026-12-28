@@ -139,8 +139,8 @@ void pressRecomposeRelease(Composer& comp, Node& n) {
 // ---------------------------------------------------------------------------
 static void test_pressed_node_removed() {
     HeadlessCanvas cv;
-    State<bool> show = mutableStateOf(true);
-    State<int> clicks = mutableStateOf(0);
+    State<bool> show = State(true);
+    State<int> clicks = State(0);
     Composer comp(elementRoot([show, clicks]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth(),
@@ -181,7 +181,7 @@ static void test_pressed_node_removed() {
 // ---------------------------------------------------------------------------
 static void test_section_error_boundary() {
     HeadlessCanvas cv;
-    State<int> mode = mutableStateOf(0);
+    State<int> mode = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([mode]() -> Element {
         if (mode == 1) throw std::runtime_error("boom-in-section");

@@ -288,7 +288,7 @@ std::string fieldText() {
 }
 
 void keyTests() {
-    const State<std::string> text = mutableStateOf(std::string("-"));
+    const State<std::string> text = State(std::string("-"));
     App app(Modifier{}.title("Miune key test").size(320, 260),
             elementRoot([text]() -> Element {
                 {

@@ -437,7 +437,7 @@ inline void materialize(ComposeScope& s, Element& e);
 // Call is another type for each call in the code, as in store().
 template <typename Call = decltype([] {}), typename F>
 inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
-    const auto scroll = store<State<int>, Call>(mutableStateOf(0));
+    const auto scroll = store<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -458,7 +458,7 @@ inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory
 template <typename Call = decltype([] {}), typename F>
 inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
                        int itemHeight, F&& factory) {
-    const auto scroll = store<State<int>, Call>(mutableStateOf(0));
+    const auto scroll = store<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -716,7 +716,7 @@ inline Element WithTheme(const Theme& t, Children&&... children) {
     // Stable, observable theme storage for this call site, kept in the
     // enclosing group. Update it when the requested theme changes — the write
     // notifies every group that read themed defaults.
-    const auto kept = store<State<Theme>, Call>(mutableStateOf(t));
+    const auto kept = store<State<Theme>, Call>(t);
     if (kept.get() != t) kept = t;
 
     Element e(std::make_unique<ThemeNode>(kept));  // shares storage

@@ -69,7 +69,7 @@ void test_columns_that_fit() {
 
 // A narrower window: fewer columns; never fewer than one.
 void test_wraps_with_the_width() {
-    State<int> width = mutableStateOf(650);
+    State<int> width = State(650);
     Scene s(elementRoot([width]() -> Element {
                 return Grid({.minCellWidth = 200, .spacing = 12},
                             Modifier{}.width(width.get()),

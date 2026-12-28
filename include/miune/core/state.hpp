@@ -1,13 +1,11 @@
-// Miune — observable state (mutableStateOf) with dependency tracking.
+// Miune — observable state with dependency tracking.
 #pragma once
 
-#include <any>
 #include <atomic>
 #include <concepts>
 #include <format>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -99,12 +97,12 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// State<T> — the ergonomic handle to observable state returned by
-// mutableStateOf() / watch(). Cheap to copy (copies share the same
+// State<T> — a value that redraws the sections that read it. In a section, make
+// one with watch(); in main() or a test, write the type. Cheap to copy (copies share the same
 // underlying storage), so it is safe to capture in sections and callbacks
 // by value. Reads are implicit, writes are assignment:
 //
-//   static State<int> count = mutableStateOf(0);
+//   const State<int> count{0};
 //   Text(std::format("{}", count));   // read
 //   const Track& now = track;         // read, no copy; good until the next write
 //   count = count + 1;                // write
@@ -123,8 +121,8 @@ public:
     // A fresh, valid state initialized to a default value.
     State() : inner_(std::make_shared<MutableState<T>>(T{})) {}
 
-    explicit State(std::shared_ptr<MutableState<T>> inner)
-        : inner_(std::move(inner)) {}
+    // For a state that main() or a test makes, not a section:  State<int> count{0};
+    explicit State(T value) : inner_(std::make_shared<MutableState<T>>(std::move(value))) {}
 
     State(const State&) = default;
     State& operator=(const State&) = default;
@@ -201,92 +199,6 @@ public:
 private:
     std::shared_ptr<MutableState<T>> inner_;
 };
-
-// Creates an observable state holder, e.g.:
-//   auto count = mutableStateOf(0);
-//   count += 1;                        // write
-//   Text(std::format("{}", count));    // read
-template <typename T>
-State<T> mutableStateOf(T v) {
-    return State<T>(std::make_shared<MutableState<T>>(std::move(v)));
-}
-
-// ---------------------------------------------------------------------------
-// Named state store — Compose ViewModel / CompositionLocal analog.
-//
-// state() returns the same State everywhere it is called, so shared state can
-// be reached from any section or app-loop callback without threading it
-// through parameters. Prefer a typed key so the type and name are written
-// once:
-//
-//   static constexpr auto kPasses = key<long long>("telemetry.passes");
-//
-//   static Element TelemetryRow() {
-//       auto passes = state(kPasses);                    // read side
-//       ...
-//   }
-//   // elsewhere, e.g. from the host loop:
-//   state(kPasses) = 42;                                 // write side
-//
-// (The plain form `state<T>("name", initial)` works too for one-offs.)
-//
-// The initial value is only used the first time a key is accessed; later
-// calls return the existing state (a copy that shares the same storage). A
-// key must always map to the same type. Reads/writes behave exactly like any
-// other State: reads inside a section record a dependency, writes mark the
-// reading groups dirty. The store lives for the lifetime of the app
-// (single-threaded UI loop — no locking needed).
-// ---------------------------------------------------------------------------
-namespace detail {
-inline std::unordered_map<std::string, std::any>& namedStates() {
-    static std::unordered_map<std::string, std::any> reg;
-    return reg;
-}
-
-// Shared core of the store: get the named state or create it from initial.
-template <typename T>
-State<T> getOrCreateNamedState(std::string_view name, T initial) {
-    std::string k(name);
-    auto& reg = namedStates();
-    auto it = reg.find(k);
-    if (it != reg.end()) {
-        return std::any_cast<State<T>>(it->second);
-    }
-    State<T> s(std::make_shared<MutableState<T>>(std::move(initial)));
-    reg.emplace(std::move(k), s);
-    return s;
-}
-} // namespace detail
-
-// A typed key for the named state store. constexpr: a compile-time descriptor
-// (name + type), never mutable state itself.
-template <typename T>
-struct StateKey {
-    std::string_view name;
-};
-
-// Define a named state key once, then access it anywhere via state(key).
-template <typename T>
-constexpr StateKey<T> key(std::string_view name) {
-    return StateKey<T>{name};
-}
-
-// Access a named state through its typed key.
-template <typename T>
-State<T> state(const StateKey<T>& k) {
-    return detail::getOrCreateNamedState<T>(k.name, T{});
-}
-template <typename T>
-State<T> state(const StateKey<T>& k, T initial) {
-    return detail::getOrCreateNamedState<T>(k.name, std::move(initial));
-}
-
-// Get or create a named state by string name. The initial value is only used
-// the first time the name is accessed.
-template <typename T>
-State<T> state(std::string_view key, T initial = T{}) {
-    return detail::getOrCreateNamedState<T>(key, std::move(initial));
-}
 
 } // namespace v1
 } // namespace miune

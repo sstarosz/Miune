@@ -287,7 +287,7 @@ void test_hidden_series() {
 }
 
 void test_toggle_from_legend() {
-    State<std::vector<bool>> shown = mutableStateOf(std::vector<bool>{true, true});
+    State<std::vector<bool>> shown = State(std::vector<bool>{true, true});
     std::vector<std::pair<std::size_t, bool>> calls;
     RecordingCanvas cv;
     Composer comp(elementRoot([&]() -> Element {
@@ -802,7 +802,7 @@ void test_legend_groups() {
 }
 
 void test_follows_state() {
-    State<PlotSeries> data = mutableStateOf(ramp(0, 10));
+    State<PlotSeries> data = State(ramp(0, 10));
     RecordingCanvas cv;
     Composer comp([data](ComposeScope& s) { // the classic API, for once
         LinePlot(s, {data.get()}, Modifier{}.size(300, 150));

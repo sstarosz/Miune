@@ -46,7 +46,7 @@ Look look(const Scene& s) {
 }
 
 void test_action() {
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks = State(0);
     Scene s(elementRoot([clicks]() -> Element {
         return Button("Step", [clicks] { clicks = clicks.get() + 1; });
     }));
@@ -60,7 +60,7 @@ void test_action() {
 }
 
 void test_disabled() {
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks = State(0);
     Scene s(elementRoot([clicks]() -> Element {
         return Button("Save", [clicks] { clicks = clicks.get() + 1; }, {.enabled = false});
     }));

@@ -128,11 +128,11 @@ static Node* findNode(Node& root, NodeKind kind) {
 // ---------------------------------------------------------------------------
 
 static void test_state_basics() {
-    auto st = mutableStateOf(0);
+    auto st = State(0);
     CHECK(st->get() == 0);
     st->set(42);
     CHECK(st->get() == 42);
-    auto str = mutableStateOf(std::string("hello"));
+    auto str = State(std::string("hello"));
     str->set("world");
     CHECK(str->get() == "world");
     std::printf("ok: state basics\n");
@@ -141,7 +141,7 @@ static void test_state_basics() {
 // State<T> handle: implicit reads and assignment writes sugar, with the
 // classic ->get()/->set() style still working.
 static void test_state_handle_syntax() {
-    auto n = mutableStateOf(0);
+    auto n = State(0);
     int v = n;                      // implicit read (no ->get())
     CHECK(v == 0);
     n = 42;                         // assignment write (no ->set())
@@ -151,7 +151,7 @@ static void test_state_handle_syntax() {
     CHECK(n == 43);
     n->set(7);
     CHECK(n == 7);
-    auto flag = mutableStateOf(true);
+    auto flag = State(true);
     bool b = flag;                  // implicit bool read
     CHECK(b == true);
     std::printf("ok: State handle implicit read/assign\n");
@@ -161,8 +161,8 @@ static void test_state_handle_syntax() {
 // that read it — not parents or unrelated siblings.
 static void test_targeted_recomposition() {
     int rootRuns = 0, aRuns = 0, bRuns = 0;
-    auto a = mutableStateOf(0);
-    auto b = mutableStateOf(0);
+    auto a = State(0);
+    auto b = State(0);
 
     Composer comp([&](ComposeScope& s) {
         ++rootRuns;
@@ -201,7 +201,7 @@ static void test_targeted_recomposition() {
 
 static void test_store_persistence() {
     int factoryCalls = 0;
-    auto tick = mutableStateOf(0);
+    auto tick = State(0);
     State<int> captured;
 
     Composer comp([&](ComposeScope&) {
@@ -227,7 +227,7 @@ static void test_store_persistence() {
 }
 
 static void test_conditional_composition() {
-    auto show = mutableStateOf(true);
+    auto show = State(true);
     int visibleRuns = 0;
 
     Composer comp([&](ComposeScope& s) {
@@ -339,7 +339,7 @@ static void test_button_size() {
 
 static void test_input_click_and_hover() {
     int clicks = 0;
-    auto count = mutableStateOf(0);
+    auto count = State(0);
     Composer comp([&](ComposeScope& s) {
         count->get();
         Button(s, "Go", Modifier{}.clickable([&] {
@@ -469,7 +469,7 @@ static void test_clickable_region_stack() {
 
 static void test_reuse_preserves_interaction() {
     // Pressed visual state must survive a recomposition (node reuse).
-    auto n = mutableStateOf(0);
+    auto n = State(0);
     Composer comp([&](ComposeScope& s) {
         n->get();
         Button(s, "X", Modifier{}.clickable([&] { n->set(n->get() + 1); }));
@@ -491,7 +491,7 @@ static void test_reuse_preserves_interaction() {
 
 static void test_state_not_read_outside_composition() {
     // Reading state outside composition must not crash and returns value.
-    auto st = mutableStateOf(7);
+    auto st = State(7);
     CHECK(st->get() == 7);
     st->set(8);
     CHECK(st->get() == 8);
@@ -500,8 +500,8 @@ static void test_state_not_read_outside_composition() {
 
 // A group is subscribed to what it read in its LAST run only.
 static void test_unread_state_unsubscribes() {
-    auto useB = mutableStateOf(true);
-    auto b = mutableStateOf(0);
+    auto useB = State(true);
+    auto b = State(0);
     int runs = 0;
     Composer comp([&](ComposeScope& s) {
         ++runs;
@@ -528,7 +528,7 @@ static void test_unread_state_unsubscribes() {
 // States and Composers may die in either order. (Regression: writing a state
 // after its Composer was gone was a use-after-free; the ASan jobs catch it.)
 static void test_state_and_composer_lifetimes() {
-    auto st = mutableStateOf(0);
+    auto st = State(0);
     auto makeComposer = [&st] {
         return std::make_unique<Composer>([st](ComposeScope& s) {
             Text(s, std::to_string(st->get()));
@@ -546,9 +546,9 @@ static void test_state_and_composer_lifetimes() {
     CHECK(st->get() == 2);
 
     // The other way around: a state that dies while a group still lists it.
-    auto tick = mutableStateOf(0);
+    auto tick = State(0);
     Composer comp([&tick](ComposeScope& s) {
-        auto local = mutableStateOf(7);   // gone when the body returns
+        auto local = State(7);   // gone when the body returns
         Text(s, std::to_string(tick->get() + local->get()));
     });
     comp.update();
@@ -573,7 +573,7 @@ static void test_image_content_id() {
 // A State is a handle: writing needs no non-const copy, so lambdas that captured
 // one need no `mutable`.
 static void test_write_through_const_state() {
-    const State<int> n = mutableStateOf(1);
+    const State<int> n = State(1);
     int runs = 0;
     Composer comp([&](ComposeScope& s) {
         ++runs;
@@ -586,12 +586,12 @@ static void test_write_through_const_state() {
     CHECK(comp.update() && runs == 2);   // and it notifies as usual
     n.set(5);
     CHECK(n.get() == 5);
-    const State<int> other = mutableStateOf(9);
+    const State<int> other = State(9);
     n = other;             // through const: the value, the handle stays
     CHECK(n.get() == 9);
     n = 3;
     CHECK(other.get() == 9);
-    const State<std::string> text = mutableStateOf(std::string());
+    const State<std::string> text = State(std::string());
     text = "abc";
     CHECK(text.get() == "abc");
 }

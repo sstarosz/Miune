@@ -57,7 +57,7 @@ template <typename T>
                              detail::CallInSection call = std::source_location::current()) {
     detail::checkWatched<T>();
     return detail::keepInSection<State<T>>(
-        [&] { return State<T>(std::make_shared<MutableState<T>>(std::move(value))); }, call.where);
+        [&] { return State<T>(std::move(value)); }, call.where);
 }
 
 // Keeps an object made from args. Changing it redraws nothing.

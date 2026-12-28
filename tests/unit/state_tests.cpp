@@ -82,20 +82,20 @@ static_assert(!CanIncrement<State<std::string>>);
 static_assert(!CanIncrement<SharedState<int>>);
 
 void test_reads_as_its_value() {
-    const auto track = mutableStateOf(Track{});
+    const auto track = State(Track{});
     Track::copies = 0;
     const Track& now = track;
     CHECK(&now == &track.value());
     CHECK(Track::copies == 0);
 
-    const auto speed = mutableStateOf(12.34);
+    const auto speed = State(12.34);
     CHECK(std::format("{:.1f} kn", speed) == "12.3 kn");
-    const int whole = mutableStateOf(7);
+    const int whole = State(7);
     CHECK(whole == 7);
 }
 
 void test_changes_as_its_value() {
-    const auto count = mutableStateOf(1);
+    const auto count = State(1);
     count = count + 1;
     CHECK(count == 2);
     count += 5;
@@ -109,7 +109,7 @@ void test_changes_as_its_value() {
     count += count;
     CHECK(count == 10);
 
-    const auto name = mutableStateOf(std::string("Mi"));
+    const auto name = State(std::string("Mi"));
     name += "une";
     CHECK(name.value() == "Miune");
 }
@@ -132,7 +132,7 @@ void test_operators_redraw() {
 }
 
 void test_value_does_not_copy() {
-    const auto track = mutableStateOf(Track{});
+    const auto track = State(Track{});
     Track::copies = 0;
     const Track& first = track.value();
     const Track& second = track.value();
@@ -164,7 +164,7 @@ void test_update_changes_in_place_and_redraws() {
 }
 
 void test_set() {
-    const auto count = mutableStateOf(1);
+    const auto count = State(1);
     count.set(count.value() + 1);
     CHECK(count.value() == 2);
 }

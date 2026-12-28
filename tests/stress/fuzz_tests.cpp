@@ -272,7 +272,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         s->items = std::move(items);
         sections.push_back(s);
     }
-    State<bool> dark = mutableStateOf(false);
+    State<bool> dark = State(false);
 
     std::vector<std::string> errors;
     Composer comp(elementRoot([dark, sections]() -> Element {

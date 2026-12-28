@@ -44,7 +44,7 @@ static Runner g_runner;
 
 // delay(50) must not resume before the deadline, then loops every 50ms.
 static void test_delay_loop() {
-    State<int> n = mutableStateOf(0);
+    State<int> n = State(0);
     Composer comp(elementRoot([n]() -> Element {
         LaunchedEffect(0, [n]() mutable -> Effect {
             while (true) {
@@ -76,8 +76,8 @@ static void test_delay_loop() {
 // A State key is compared by value and subscribed: changing it restarts the
 // effect; keeping it the same does not.
 static void test_key_restart() {
-    State<int> sel = mutableStateOf(0);
-    State<int> runs = mutableStateOf(0);
+    State<int> sel = State(0);
+    State<int> runs = State(0);
     Composer comp(elementRoot([sel, runs]() -> Element {
         LaunchedEffect(sel, [runs]() mutable -> Effect {   // key is a State<int>
             runs = runs + 1;
@@ -98,8 +98,8 @@ static void test_key_restart() {
 // Removing the section from the tree cancels its effect: a pending delay
 // must never fire afterwards.
 static void test_cancel_on_remove() {
-    State<bool> show = mutableStateOf(true);
-    State<int> fired = mutableStateOf(0);
+    State<bool> show = State(true);
+    State<int> fired = State(0);
     Composer comp(elementRoot([show, fired]() -> Element {
         if (show) LaunchedEffect(0, [fired]() mutable -> Effect {
             co_await delay(100);
@@ -122,8 +122,8 @@ static void test_cancel_on_remove() {
 // Re-entering composition creates a fresh effect group, so the effect runs
 // again even with the same key.
 static void test_reenable_relaunches() {
-    State<bool> show = mutableStateOf(true);
-    State<int> runs = mutableStateOf(0);
+    State<bool> show = State(true);
+    State<int> runs = State(0);
     Composer comp(elementRoot([show, runs]() -> Element {
         if (show) LaunchedEffect(0, [runs]() mutable -> Effect {
             runs = runs + 1;
@@ -142,7 +142,7 @@ static void test_reenable_relaunches() {
 
 // withFrameNanos resumes on the next runEffects call with the frame time.
 static void test_frame_waiter() {
-    State<long long> t = mutableStateOf(0LL);
+    State<long long> t = State(0LL);
     Composer comp(elementRoot([t]() -> Element {
         LaunchedEffect(0, [t]() mutable -> Effect {
             long long ns = co_await withFrameNanos();
@@ -159,7 +159,7 @@ static void test_frame_waiter() {
 
 // withFrameMillis returns the frame time in milliseconds, not nanoseconds.
 static void test_frame_waiter_millis() {
-    State<long long> t = mutableStateOf(0LL);
+    State<long long> t = State(0LL);
     Composer comp(elementRoot([t]() -> Element {
         LaunchedEffect(0, [t]() mutable -> Effect {
             long long ms = co_await withFrameMillis();
@@ -179,8 +179,8 @@ static void test_frame_waiter_millis() {
 // effect group's runGroupBody used to null the TLS composer, so later reads
 // in the enclosing group were never recorded.)
 static void test_read_after_effect_recomposes() {
-    State<float> p = mutableStateOf(0.0f);
-    State<int> runs = mutableStateOf(0);
+    State<float> p = State(0.0f);
+    State<int> runs = State(0);
     Composer comp(elementRoot([p, runs]() mutable -> Element {
         LaunchedEffect(0, [p]() mutable -> Effect {
             while (true) { co_await delay(1000000); }   // suspend forever
@@ -200,7 +200,7 @@ static void test_read_after_effect_recomposes() {
 
 // An effect with no awaits completes synchronously and is cleaned up.
 static void test_sync_completion() {
-    State<int> v = mutableStateOf(0);
+    State<int> v = State(0);
     Composer comp(elementRoot([v]() -> Element {
         LaunchedEffect(0, [v]() mutable -> Effect { v = 7; co_return; });
         return Column(Text("x"));
@@ -218,7 +218,7 @@ static void test_sync_completion() {
 // instead of std::terminate(): the app stays alive, the effect is dead, and
 // later passes do not relaunch or re-throw it.
 static void test_effect_throws_reports() {
-    State<int> runs = mutableStateOf(0);
+    State<int> runs = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([runs]() -> Element {
         LaunchedEffect(0, [runs]() mutable -> Effect {
@@ -246,7 +246,7 @@ static void test_effect_throws_reports() {
 // An exception inside a delayed (suspended) effect body — the throw happens
 // on resume, not at creation — is reported the same way.
 static void test_effect_throws_on_resume() {
-    State<int> runs = mutableStateOf(0);
+    State<int> runs = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([runs]() -> Element {
         LaunchedEffect(0, [runs]() mutable -> Effect {
@@ -295,7 +295,7 @@ static void test_zero_delay_loop_returns() {
 // The host arms its timer from nextEffectDeadlineMs(): the earliest pending
 // deadline, now for frame waiters, -1 when nothing waits.
 static void test_next_effect_deadline() {
-    auto show = mutableStateOf(0);
+    auto show = State(0);
     Composer comp(elementRoot([show]() -> Element {
         if (show.get() >= 1) LaunchedEffect(0, []() -> Effect {
             co_await delay(500);

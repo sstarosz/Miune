@@ -22,6 +22,9 @@ While the version is 0.x, a minor release may break the API.
 
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
+- **No global state:** `mutableStateOf(value)` and the store with string names, `state("name")`
+  and `key<T>("name")`, are gone. Put state for the whole app in the top section with `watch`.
+  `main()` and tests write `State<int> count{0}`.
 - **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no

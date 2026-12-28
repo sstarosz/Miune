@@ -154,7 +154,7 @@ static void test_one_value_per_frame() {
 // What is not on the screen does not wake the window.
 static void test_hidden_reader_sleeps() {
     SharedState<int> value(0);
-    auto visible = mutableStateOf(true);
+    auto visible = State(true);
     int seen = -1;
     Composer comp(elementRoot([&]() -> Element {
         return Column(If(visible, [&]() -> Element {
@@ -287,7 +287,7 @@ static void test_last_copy_dropped_elsewhere() {
         }
     });
     {
-        auto again = mutableStateOf(0);
+        auto again = State(0);
         int seen = 0;
         Composer comp(elementRoot([&]() -> Element {
             SharedState<int> mine;
