@@ -401,11 +401,13 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
 - **In an `if`:** what a call keeps is destroyed when the section runs without reaching the
   call, and made anew the next time. To keep a value while it is hidden, call `watch` above
   the `if`.
-- **In a loop:** each turn keeps its own object, found by its position. For a list whose items
-  come and go, use `ForEach` with a key.
-- **In a plain function that a section calls twice:** the two calls share one place in the code
-  and are told apart by their order. Make it a section if one of the calls is in an `if`.
-- A call in a button's action or for a global is an error.
+- **In a function that a section calls:** `watch` works only in a function that returns an
+  `Element`. In a helper that returns an `int` it does not compile, nor does it for a global.
+- **Twice in one run** is an error, as nothing tells the two calls apart when one is left out.
+  Give each its own section: `Column(Section(Gauge, speed), Section(Gauge, depth))`, not
+  `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach` with
+  a key.
+- A call in a button's action is an error.
 
 ## Theming
 

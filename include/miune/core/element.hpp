@@ -412,9 +412,10 @@ namespace detail {
 // nothing).
 inline void materialize(ComposeScope& s, Element& e);
 }
-template <typename F>
+// Call is another type for each call in the code, as in store().
+template <typename Call = decltype([] {}), typename F>
 inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
-    const auto scroll = watch(0);
+    const auto scroll = store<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -432,10 +433,10 @@ inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory
 // Element sized to itemHeight. Only the visible window is composed and item
 // nodes are recycled as the list scrolls. (Defined here, not in widgets.hpp,
 // because it needs Element.)
-template <typename F>
+template <typename Call = decltype([] {}), typename F>
 inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
                        int itemHeight, F&& factory) {
-    const auto scroll = watch(0);
+    const auto scroll = store<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -773,7 +774,7 @@ inline Composer::RootFn elementRoot(Element root) {
 // read themed defaults. Pre-built (non-deferred) Elements are not re-themed —
 // put theme-dependent content in sections.
 // ---------------------------------------------------------------------------
-template <typename... Children>
+template <typename Call = decltype([] {}), typename... Children>
 inline Element WithTheme(const Theme& t, Children&&... children) {
     std::vector<Element> kids;
     detail::appendChildren(kids,
@@ -782,7 +783,7 @@ inline Element WithTheme(const Theme& t, Children&&... children) {
     // Stable, observable theme storage for this call site, kept in the
     // enclosing group. Update it when the requested theme changes — the write
     // notifies every group that read themed defaults.
-    const auto kept = watch(t);
+    const auto kept = store<State<Theme>, Call>(t);
     if (kept.get() != t) kept = t;
 
     Element e(std::make_unique<ThemeNode>(kept));  // shares storage

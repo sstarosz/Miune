@@ -124,7 +124,14 @@ const auto speed = watch(5);   // stays 5
 ```
 
 A section finds what `watch`, `store` and the like keep by the file, the line and the column of
-the call, and in a loop also by the turn. What a run does not reach is destroyed after it.
+the call. What a run does not reach is destroyed after it.
+
+```cpp
+int Boost() { return watch(0); }       // does not compile: Boost returns no Element
+
+Column(Gauge(speed), Gauge(depth));    // an error at run time: one watch, twice in one run
+Column(Section(Gauge, speed), Section(Gauge, depth));   // right
+```
 
 **Why**
 
@@ -136,15 +143,18 @@ the call, and in a loop also by the turn. What a run does not reach is destroyed
 **What it gives up**
 
 - A value in an `if` starts again when the `if` turns on. To keep it, watch it above the `if`.
-- A plain function called twice in one section is one place in the code. If one of the calls is
-  in an `if`, the other may take its value. Make the function a section.
-- In a loop, a turn is found by its position, so a removed item moves the values. For a list,
-  use `ForEach` with a key.
+- A `watch` in a loop is an error. Use `ForEach` with a key.
+- A helper cannot make a state and return it. The function that returns the `Element` watches it.
+- The check reads the function's name as the compiler writes it, from
+  `std::source_location`. A lambda does not tell what it returns, so it compiles there. For
+  `store` only the check at run time works, as it has no room for the place of the call.
 
 **Not chosen**
 
 - The rule of React's hooks, never in an `if`, with an error at run time: it asks the reader to
   know how the library finds things.
+- To tell two calls of a function apart by their order: when one of them is in an `if`, the
+  other takes its value.
 - A name for each `watch`: a name has to be kept in step by hand.
 
 ## There is no global state
