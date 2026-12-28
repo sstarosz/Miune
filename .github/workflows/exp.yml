@@ -1,0 +1,27 @@
+name: Experiment
+on:
+  push:
+    branches: [ exp/lambda-layout ]
+jobs:
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Layout
+        shell: cmd
+        run: |
+          mkdir exp\miune
+          echo.> exp\miune\version.hpp
+          cl /nologo /std:c++latest /EHsc /permissive- /utf-8 /DNOMINMAX /Iinclude /Iexp exp\layout.cpp /Fe:layout.exe
+          layout.exe
+      - name: Helpers
+        if: always()
+        shell: cmd
+        run: |
+          for %%n in (0 1 2 3) do (
+            echo == %%n
+            cl /nologo /std:c++latest /EHsc /permissive- /utf-8 /DNOMINMAX /DWHICH=%%n /Iinclude /Iexp /Zs exp\helper.cpp
+          )
+          exit /b 0

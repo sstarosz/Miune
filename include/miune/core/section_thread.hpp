@@ -296,14 +296,14 @@ auto& keepWorker(F&& work, bool start, const std::source_location& where) {
 // minimized window does not end it.
 template <typename F>
 [[nodiscard]] auto startSectionThread(
-    F&& work, const std::source_location& where = std::source_location::current()) {
+    F&& work, detail::CallInSection call = std::source_location::current()) {
     using Types = decltype(detail::sectionThreadTypes<std::decay_t<F>>());
     detail::checkThreadWork<std::decay_t<F>>();
     if constexpr (Types::valid) {
         static_assert(Types::noArguments,
                       "miune: startSectionThread starts the thread itself and has no arguments "
                       "for it. Use prepareSectionThread() and startThread(arguments).");
-        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), true, where));
+        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), true, call.where));
     }
 }
 
@@ -311,11 +311,11 @@ template <typename F>
 // button's action, and again after it has ended. It ends with the section.
 template <typename F>
 [[nodiscard]] auto prepareSectionThread(
-    F&& work, const std::source_location& where = std::source_location::current()) {
+    F&& work, detail::CallInSection call = std::source_location::current()) {
     using Types = decltype(detail::sectionThreadTypes<std::decay_t<F>>());
     detail::checkThreadWork<std::decay_t<F>>();
     if constexpr (Types::valid) {
-        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), false, where));
+        return typename Types::Handle(detail::keepWorker(std::forward<F>(work), false, call.where));
     }
 }
 
