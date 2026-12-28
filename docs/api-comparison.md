@@ -101,7 +101,7 @@ static Element CounterApp() {
 | `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
 | automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
-| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |
+| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(items, keyedBy(&Item::id), ItemRow)` | removed sections are deactivated |
 | `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a section is enough |
 | `produceState { ... }` | `startSectionThread(f)` | on a thread of its own, which ends with the section |
 | `flow.update { it + 1 }` | `shared.update([](int& n) { ++n; })` | changes the value in place |

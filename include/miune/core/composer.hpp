@@ -72,7 +72,7 @@ namespace detail {
         "miune: the same watch(), store() or the like" + place +
         " ran twice in one run of a section, so what it keeps could be mixed up. A function "
         "called twice needs a section for each call, Section(Gauge, speed). For a loop use "
-        "ForEach, with a section for each item.");
+        "ForEach(items, keyedBy(&Item::id), ItemRow).");
 }
 
 // Whether a function returns an Element, by its name as std::source_location gives it:
@@ -204,6 +204,7 @@ private:
 struct SectionId {
     std::type_index type{typeid(void)};
     void (*function)() = nullptr;   // tells functions of the same type apart
+    std::string key;                // of a row in a list, which may move
 
     template <typename F>
     static SectionId of(const F& fn) {
@@ -908,15 +909,27 @@ inline Group* Composer::createGroup(Group* parent, std::function<void(ComposeSco
 inline Group* Composer::matchChildGroup(Group& parent, size_t pos,
                                         std::function<void(ComposeScope&)> fn,
                                         const detail::SectionId& section) {
-    if (pos < parent.children.size()) {
-        SlotEntry& oe = parent.children[pos];
-        if (oe.kind == SlotEntry::Kind::Group && oe.group && oe.group->section == section) {
-            Group* g = oe.group;
-            g->fn = std::move(fn);
-            g->active = true;
-            g->parent = &parent;
-            return g;
+    const auto isTheSame = [&](size_t i) {
+        return i < parent.children.size() &&
+               parent.children[i].kind == SlotEntry::Kind::Group && parent.children[i].group &&
+               parent.children[i].group->section == section;
+    };
+    Group* same = isTheSame(pos) ? parent.children[pos].group : nullptr;
+    if (!section.key.empty()) {
+        // Outwards from where it would be, as a row seldom moves far.
+        for (size_t by = 1; !same && by <= std::max(pos, parent.children.size()); ++by) {
+            if (isTheSame(pos + by)) {
+                same = parent.children[pos + by].group;
+            } else if (by <= pos && isTheSame(pos - by)) {
+                same = parent.children[pos - by].group;
+            }
         }
+    }
+    if (same) {
+        same->fn = std::move(fn);
+        same->active = true;
+        same->parent = &parent;
+        return same;
     }
     Group* g = createGroup(&parent, std::move(fn));
     g->section = section;

@@ -143,7 +143,7 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
 **What it gives up**
 
 - A value in an `if` starts again when the `if` turns on. To keep it, watch it above the `if`.
-- A `watch` in a loop is an error. Each item needs a section.
+- A `watch` in a loop is an error. Use `ForEach` with a key.
 - A helper cannot make a state and return it. The function that returns the `Element` watches it.
 - The check reads the function's name as the compiler writes it, from
   `std::source_location`. A lambda does not tell what it returns, so it compiles there. For
@@ -186,3 +186,29 @@ State for the whole app lives in the top section, which passes it down.
   `State<int> count{0}`.
 - A value that is provided at the top and found by its type below: it hides what a section
   needs, and a missing one shows only at run time. It may come if an app needs it.
+
+## A list says what identifies a row
+
+```cpp
+ForEach(ships, keyedBy(&Ship::id), ShipRow)
+```
+
+**Why**
+
+- Without a key, a removed ship gave its state to the next row, without an error.
+- `keyedBy` says what the member is for. The key can be any field, so Miune asks nothing of the
+  struct.
+- The list names the key once, and without it the code does not compile.
+
+**What it gives up**
+
+- Every list needs a key, also one whose rows keep nothing.
+- Two items with the same key are an error only at run time.
+- A row redraws on its own, so its lambda may not capture by reference. That still compiles.
+
+**Not chosen**
+
+- Comparing the items: "renamed" and "replaced by another one" look the same.
+- A member that must be called `id`, or a concept for it: a struct may have another name for
+  it, or none.
+- `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.

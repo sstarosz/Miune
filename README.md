@@ -246,8 +246,12 @@ Rules of the road:
 - Conditional content is `If(cond, then, else)` — the `else` branch is
   optional (`If(cond, A)` shows nothing when false), and branches may be
   section functions (`If(show, ClickCounter)`).
-- Lists are built inline with `For(count, fn)` / `ForEach(range, fn)`; their
-  results flatten into the container.
+- A list has one row for each item, and says what identifies a row:
+  `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. Each row is a section, and what it keeps
+  follows the key when the list changes. The key is a number, an enum or a text. Without a key
+  it does not compile, and two items with the same key are an error. A lambda for a row captures
+  by value, as the row redraws on its own.
+- `For(count, fn)` repeats an element a number of times.
 - `watch`, `store` and `storeResultOf` keep something for as long as the section
   is on the screen: see [What a section keeps](#what-a-section-keeps).
 - **Effects** — `LaunchedEffect(key, fn)` (in `include/miune/core/effect.hpp`)
@@ -393,8 +397,8 @@ auto& engine = store<Engine>(items.value());     // changes freely, never redraw
   `Element`. In a helper that returns an `int` it does not compile, nor does it for a global.
 - **Twice in one run** is an error, as nothing tells the two calls apart when one is left out.
   Give each its own section: `Column(Section(Gauge, speed), Section(Gauge, depth))`, not
-  `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach`, with a section
-  for each item.
+  `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach` with
+  a key.
 - A call in a button's action is an error.
 
 ## Theming

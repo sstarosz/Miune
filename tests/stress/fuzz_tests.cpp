@@ -181,11 +181,11 @@ Element SectionCard(CardDataPtr s, int idx) {
         // order shuffled by the fuzzer (positional + key validation).
         ScrollColumn(
             Modifier{}.key("items-" + std::to_string(idx)).fillMaxWidth().height(48),
-            ForEach(s->items.get(), [s](const Item& it) -> Element {
+            ForEach(s->items.get(), keyedBy(&Item::id), [s](const Item& it) -> Element {
                 return Text(
                     it.label, currentTheme().captionFont,
                     currentTheme().textSecondary,
-                    Modifier{}.key("item-" + std::to_string(it.id)).clickable(
+                    Modifier{}.clickable(
                         [s, it]() mutable {
                             s->counter = s->counter + it.id + 1;
                         }));
