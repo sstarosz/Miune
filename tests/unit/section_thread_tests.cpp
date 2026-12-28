@@ -59,9 +59,12 @@ bool shows(const test::Scene& scene, std::string_view text) {
 void NoArguments(WorkerThread<int>&) {}
 void TwoArguments(WorkerThread<int>&, std::string, const std::vector<int>&) {}
 
-static_assert(std::is_same_v<decltype(startSectionThread(NoArguments)), SectionThread<int>>);
-static_assert(std::is_same_v<decltype(prepareSectionThread(TwoArguments)),
-                             SectionThread<int, std::string, const std::vector<int>&>>);
+[[maybe_unused]] Element Handles() {
+    static_assert(std::is_same_v<decltype(startSectionThread(NoArguments)), SectionThread<int>>);
+    static_assert(std::is_same_v<decltype(prepareSectionThread(TwoArguments)),
+                                 SectionThread<int, std::string, const std::vector<int>&>>);
+    return Text("types");
+}
 static_assert(std::is_same_v<decltype(std::declval<SectionThread<std::string>>().value()),
                              const std::string&>);
 
