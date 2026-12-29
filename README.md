@@ -248,7 +248,18 @@ Rules of the road:
   both sides, e.g. `show ? Section(Details) : Element::none()`.
 - Conditional content is `If(cond, then, else)` — the `else` branch is
   optional (`If(cond, A)` shows nothing when false), and branches may be
-  section functions (`If(show, ClickCounter)`).
+  section functions (`If(show, ClickCounter)`). `If` only shows or hides: a ready element is
+  built before `If` decides. A value that may be missing gets a plain `if` in its section:
+  ```cpp
+  // WRONG: reads the name also when there is no ship
+  If(ship.value().has_value(), Text("{}", ship.value()->name))
+
+  // RIGHT: ShipPanel in a container is Section(ShipPanel, ship)
+  static Element ShipPanel(State<std::optional<Ship>> ship) {
+      if (!ship.value()) return Text("No ship");
+      return Text("{}", ship.value()->name);
+  }
+  ```
 - A list has one row for each item, and says what identifies a row:
   `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. Each row is a section, and what it keeps
   follows the key when the list changes. The key is a number, an enum or a text. Without a key
@@ -371,6 +382,10 @@ as `Column(Counter())`, it is a plain function call: the button and its `count` 
 
 A state can be passed to a section inside. A change then redraws the sections that read it, and
 not the one that made it, unless that one reads it too.
+
+A section with arguments gets its own copy of each. `Section(Fill, list)` does not compile when
+`Fill` takes a `std::vector<int>&`: the change would go to the copy and be lost. Pass a `State` to
+change something of the caller.
 
 To *redraw* is to run the function again. The sections inside run again too, also when nothing
 changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a section thread.

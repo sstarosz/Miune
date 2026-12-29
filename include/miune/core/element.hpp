@@ -624,6 +624,10 @@ inline Element Section(F&& fn, Args&&... args) {
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
         "Section(fn, args...): fn must return Element");
+    static_assert(std::is_invocable_v<F&, const std::decay_t<Args>&...>,
+                  "miune: a section gets its own copy of each argument, so a change through T& "
+                  "would be lost. Take the argument by value or as const T&. To change something "
+                  "of the caller, pass a State.");
     const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
     return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),

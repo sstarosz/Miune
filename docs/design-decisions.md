@@ -157,6 +157,45 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
   other takes its value.
 - A name for each `watch`: a name has to be kept in step by hand.
 
+## If takes ready elements and sections
+
+**Decision:** `If(open, Text("Open"))` and `If(open, Details)` both work. `If` only shows or hides. A
+value that may be missing gets a plain `if` in its section.
+
+**Why**
+
+- It reads like the screen, without a lambda.
+- `watch` works in an `if`, so a section can return early: `if (!ship.value()) return Text("No ship");`.
+
+**What it gives up**
+
+- C++ computes the arguments of a call first. `If(ship.value().has_value(), Text("{}",
+  ship.value()->name))` compiles, and reads a name that is not there. A standard library with its
+  checks on, such as GCC's with `-D_GLIBCXX_ASSERTIONS`, stops there with a message.
+- A ready element is built also when it is hidden.
+
+**Not chosen**
+
+- Only functions, `If(open, [] { return Text("Open"); })`: it is safe, but the lambdas hide what is
+  on the screen.
+- `If(ship, ShipCard)`, which hands the value of a `std::optional` to the section: one type would work
+  in another way than every other condition.
+
+## A section gets copies of its arguments
+
+**Decision:** `Section(fn, args...)` copies `args`, and does not compile when `fn` takes a `T&`.
+
+**Why**
+
+- A section can redraw later without its parent, when the variables of the parent are gone.
+- A change through a `T&` would go to the copy and be lost without a word.
+
+**What it gives up**
+
+- A large argument is copied each time the parent redraws. A `State` or a `std::shared_ptr` is cheap
+  to copy.
+- `std::ref(x)` still passes a reference. `x` must then live as long as the section.
+
 ## There is no global state
 
 ```cpp

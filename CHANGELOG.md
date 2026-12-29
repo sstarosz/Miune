@@ -22,6 +22,8 @@ While the version is 0.x, a minor release may break the API.
 
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
+- **Arguments of a section:** `Section(fn, args...)` does not compile when `fn` takes a `T&`. It
+  changed a copy, and the change was lost.
 - **`ForEach` takes a key:** `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. What a row keeps
   follows its item; it moved to another row when an item was removed. Each row is a section, so
   a lambda for it captures by value. `ForEach` without a key does not compile.

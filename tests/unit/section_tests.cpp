@@ -1,6 +1,7 @@
 // Miune - tests for the rules of a section, in the order that the README gives them.
 
 #include <cstdio>
+#include <optional>
 #include <string>
 
 #include "miune/core/element.hpp"
@@ -127,6 +128,31 @@ void test_what_a_section_keeps_goes_with_it() {
     CHECK(shows(scene, "inside 0"));
 }
 
+// A value that may be missing: a plain `if` in the section, also around a watch.
+struct Ship {
+    std::string name;
+};
+
+Element ShipPanel(State<std::optional<Ship>> ship) {
+    if (!ship.value()) return Text("no ship");
+    const auto label = watch(std::string("ship"));
+    return Text("{} {}", label, ship.value()->name);
+}
+
+void test_a_value_that_may_be_missing() {
+    const State<std::optional<Ship>> ship{std::nullopt};
+    test::Scene scene(elementRoot([ship] { return Column(Section(ShipPanel, ship)); }));
+    scene.frame();
+    CHECK(shows(scene, "no ship"));
+    ship.set(Ship{"Lobo Marinho"});
+    scene.frame();
+    CHECK(shows(scene, "ship Lobo Marinho"));
+    ship.set(std::nullopt);
+    scene.frame();
+    CHECK(shows(scene, "no ship"));
+    CHECK(scene.errors.empty());
+}
+
 void test_a_call_stays_in_the_section_around_it() {
     test::Scene scene(elementRoot(OuterWithCall));
     scene.frame();
@@ -143,6 +169,7 @@ int main() {
     test_a_change_runs_the_section_and_those_inside();
     test_a_change_runs_the_section_that_reads();
     test_what_a_section_keeps_goes_with_it();
+    test_a_value_that_may_be_missing();
     test_a_call_stays_in_the_section_around_it();
     std::printf("Section tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
