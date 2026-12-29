@@ -59,7 +59,7 @@ static void test_nothing_set() {
 }
 
 static void test_checkbox() {
-    State<bool> on = mutableStateOf(false);
+    const State<bool> on(false);
     Scene s(elementRoot([on]() -> Element {
         return Column(Checkbox(on, "Show", {}, Modifier{}.size(100, 30)),
                       Checkbox(on, "Show", {}, Modifier{}.size(100, 30).cursor(Cursor::Hand)));
