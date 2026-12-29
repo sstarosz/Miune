@@ -104,7 +104,7 @@ static void test_topmost_wins() {
 }
 
 static void test_text_fields() {
-    auto text = mutableStateOf(std::string("abc"));
+    auto text = State(std::string("abc"));
     Scene s(elementRoot([text]() -> Element {
         return Row(Column(TextField(text, Modifier{}.width(150)),
                           TextArea(text, Modifier{}.size(150, 60))),
@@ -117,7 +117,7 @@ static void test_text_fields() {
 }
 
 static void test_held() {
-    auto dragging = mutableStateOf(false);
+    auto dragging = State(false);
     Scene s(elementRoot([dragging]() -> Element {
         return Row(DrawArea(Modifier{}
                                 .size(100, 100)
@@ -162,7 +162,7 @@ static void test_held() {
 }
 
 static void test_text_selection_drag() {
-    auto text = mutableStateOf(std::string("some text"));
+    auto text = State(std::string("some text"));
     Scene s(elementRoot([text]() -> Element {
         return Column(TextField(text, Modifier{}.width(150)),
                       Box(Modifier{}.size(100, 100).cursor(Cursor::Crosshair)));
@@ -176,7 +176,7 @@ static void test_text_selection_drag() {
 }
 
 static void test_changes_without_moving() {
-    auto busy = mutableStateOf(false);
+    auto busy = State(false);
     Scene s(elementRoot([busy]() -> Element {
         return Box(Modifier{}.size(100, 100).cursor(busy ? Cursor::Wait : Cursor::Arrow));
     }));
@@ -188,7 +188,7 @@ static void test_changes_without_moving() {
 }
 
 static void test_removed_while_held() {
-    auto shown = mutableStateOf(true);
+    auto shown = State(true);
     Scene s(elementRoot([shown]() -> Element {
         if (!shown) return Box(Modifier{}.size(10, 10));
         return Box(Modifier{}.size(100, 100).cursor(Cursor::Move).pointerInput(
@@ -207,12 +207,10 @@ static void test_removed_while_held() {
 }
 
 static void test_scroll() {
-    auto text = mutableStateOf(std::string("x"));
+    auto text = State(std::string("x"));
     Scene s(elementRoot([text]() -> Element {
-        std::vector<Element> rows;
-        for (int i = 0; i < 10; ++i)
-            rows.push_back(Box(Modifier{}.size(200, 40).cursor(Cursor::Hand)));
-        return Column(ScrollColumn(Modifier{}.size(200, 100), std::move(rows)),
+        const auto row = [](int) { return Box(Modifier{}.size(200, 40).cursor(Cursor::Hand)); };
+        return Column(ScrollColumn(Modifier{}.size(200, 100), For(10, row)),
                       Box(Modifier{}.size(200, 100).cursor(Cursor::Crosshair)));
     }));
     CHECK(s.at(50, 50) == Cursor::Hand);
@@ -222,7 +220,7 @@ static void test_scroll() {
 }
 
 static void test_popup() {
-    auto pick = mutableStateOf(0);
+    auto pick = State(0);
     Scene s(elementRoot([pick]() -> Element {
         return Column(Dropdown(pick, {"One", "Two", "Three"}, Modifier{}.width(150)),
                       Box(Modifier{}.size(300, 200).cursor(Cursor::Crosshair)));

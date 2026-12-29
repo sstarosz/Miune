@@ -36,8 +36,8 @@ void settle(Scene& s) {
 
 // Content that fills the rest of a 600 x 300 window, and a panel at its side.
 struct PanelScene {
-    State<bool> open = mutableStateOf(false);
-    State<int> clicks = mutableStateOf(0);
+    State<bool> open = State(false);
+    State<int> clicks = State(0);
     Scene s;
 
     explicit PanelScene(SidePanelOptions o, bool startOpen = false)
@@ -45,7 +45,7 @@ struct PanelScene {
                 return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                            Box(Modifier{}.key("content").weight(1).fillMaxHeight()),
                            SidePanel(open, o, [clicks] {
-                               return Button("Apply", [clicks] { clicks = clicks.get() + 1; });
+                               return Button("Apply", [clicks] { clicks = clicks.value() + 1; });
                            }));
             }),
             600,
@@ -64,17 +64,17 @@ struct PanelScene {
 
 void test_bar_opens_and_closes() {
     PanelScene p({.title = "Settings"});
-    CHECK(!p.open.get());
+    CHECK(!p.open.value());
     CHECK(p.contentW() == 600 - detail::kSidePanelBar);
     CHECK(p.s.canvas.findText("Settings")); // on the bar
     CHECK(!p.s.canvas.findText("Apply"));
     p.s.composer.handleMouseMove(600 - 10, 150);
     CHECK(p.s.composer.cursor() == Cursor::Default); // the arrow, as over a button
     p.clickBar();
-    CHECK(p.open.get());
+    CHECK(p.open.value());
     CHECK(p.s.canvas.findText("Apply"));
     p.clickBar();
-    CHECK(!p.open.get());
+    CHECK(!p.open.value());
     CHECK(!p.s.canvas.findText("Apply"));
     std::printf("ok: a click on the bar opens and closes the panel\n");
 }
@@ -84,8 +84,8 @@ void test_docked() {
     CHECK(p.contentW() == 600 - detail::kSidePanelBar - 200);
     p.s.clickText("Apply");
     settle(p.s);
-    CHECK(p.clicks.get() == 1);
-    CHECK(p.open.get());
+    CHECK(p.clicks.value() == 1);
+    CHECK(p.open.value());
     std::printf("ok: docked, the content is narrower and the panel takes clicks\n");
 }
 
@@ -94,20 +94,20 @@ void test_overlay() {
     CHECK(p.contentW() == 600 - detail::kSidePanelBar);
     p.s.clickText("Apply");
     settle(p.s);
-    CHECK(p.clicks.get() == 1 && p.open.get());
+    CHECK(p.clicks.value() == 1 && p.open.value());
     p.s.click(100, 150); // on the scrim, over the content
     settle(p.s);
-    CHECK(!p.open.get());
+    CHECK(!p.open.value());
     p.open = true;
     settle(p.s);
     p.s.composer.handleKeyDown(Key::Escape);
     settle(p.s);
-    CHECK(!p.open.get());
+    CHECK(!p.open.value());
     std::printf("ok: over the content, a click beside it or Escape closes it\n");
 }
 
 void test_left_edge() {
-    State<bool> open = mutableStateOf(true);
+    State<bool> open = State(true);
     Scene s(elementRoot([open]() -> Element {
                 return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                            SidePanel(open,
@@ -122,16 +122,16 @@ void test_left_edge() {
     CHECK(layer && layer->rect.x > detail::kSidePanelBar);
     s.click(10, 150); // the bar, at the left edge
     settle(s);
-    CHECK(!open.get());
+    CHECK(!open.value());
     std::printf("ok: at the left edge, the bar is on the left\n");
 }
 
 // A text field in the content, and two in the panel.
 struct FormScene {
-    State<bool> open = mutableStateOf(false);
-    State<std::string> query = mutableStateOf(std::string("q"));
-    State<std::string> first = mutableStateOf(std::string("a"));
-    State<std::string> second = mutableStateOf(std::string("b"));
+    State<bool> open = State(false);
+    State<std::string> query = State(std::string("q"));
+    State<std::string> first = State(std::string("a"));
+    State<std::string> second = State(std::string("b"));
     Scene s;
 
     explicit FormScene(SidePanelMode mode)
@@ -161,7 +161,7 @@ void test_focus_moves_in_and_back() {
     FormScene f(SidePanelMode::Docked);
     f.s.click(590, 150); // the bar
     settle(f.s);
-    CHECK(f.open.get());
+    CHECK(f.open.value());
     CHECK(f.focused("first"));
     f.s.composer.handleKeyDown(Key::Tab);
     CHECK(f.focused("second"));

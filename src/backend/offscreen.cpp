@@ -39,7 +39,7 @@ Bitmap OffscreenView::picture() const {
 
 bool OffscreenView::frame() {
     m_composer.runPosted();
-    m_composer.runEffects(m_timeMs);
+    m_composer.runCoroutines(m_timeMs);
     if (!m_composer.update() || !m_ok) return false;
     Rect dirty;
     (void)m_composer.takeDirtyRegion(dirty); // the whole picture is drawn anew

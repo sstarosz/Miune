@@ -12,8 +12,8 @@ equivalent, with real code from both sides. It assumes Jetpack Compose
 |---------|--------------------------|------------------|
 | UI is built from | `@Composable` functions | functions returning an `Element` |
 | Recompose trigger | a `MutableState` read inside a composable | same model: `MutableState` reads register dependencies |
-| Recomposition scope | every `@Composable` function (compiler-managed) | every section function placed by name, or `Composable(fn, args...)` |
-| State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `store<T>(args...)` / `storeResultOf(function)` |
+| Recomposition scope | every `@Composable` function (compiler-managed) | every section placed by name, or `Section(fn, args...)` |
+| State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `keep<T>(args...)` / `keepResultOf(function)` |
 | Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
 | Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
 | Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `WithTheme(theme, ...)` + `currentTheme()` |
@@ -95,15 +95,16 @@ static Element CounterApp() {
 
 | Jetpack Compose | Miune | Notes |
 |-----------------|------------|-------|
-| `mutableStateOf(0)` | `mutableStateOf(0)` | same name; C++ returns a `State<T>` handle (implicit read, assignment write) |
+| `mutableStateOf(0)` | `State<int>{0}` | outside of a section; a `State<T>` handle (implicit read, assignment write) |
 | `var x by remember { mutableStateOf(0) }` | `auto x = watch(0)` | slot survives recomposition |
-| `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
-| `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
+| `x` read / `x = 5` write | `x` or `x.value()` / `x = 5` or `x.set(5)` | reads/writes via the `State<T>` handle |
+| `remember { HeavyObject() }` | `keep<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
-| automatic composable boundary | `Foo` in a child list, or `Composable(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
-| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(...)` | removed sections are deactivated |
-| `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a composable is enough |
-| `flow.update { it + 1 }` | `shared.update([](int& n) { ++n; })` | changes the value in place |
+| automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
+| `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(items, keyedBy(&Item::id), ItemRow)` | removed sections are deactivated |
+| `MutableStateFlow(v)` + `collectAsState()` | `CrossThreadState<T>(v)` | written on any thread; reading it in a section is enough |
+| `produceState { ... }` | `startSectionThread(f)` | on a thread of its own, which ends with the section |
+| `flow.update { it + 1 }` | `++shared` | changes the value in place |
 | `derivedStateOf {}` | — (roadmap) | |
 | `snapshotFlow {}` | — (roadmap) | |
 | `rememberSaveable` | — (not implemented) | |
@@ -144,7 +145,7 @@ references in handlers or sections, they run after the function has returned.
 
 ---
 
-## 5. Widgets / composables
+## 5. Widgets / sections
 
 | Jetpack Compose | Miune |
 |-----------------|------------|
@@ -196,8 +197,8 @@ Both implement the same two-pass model:
 | Jetpack Compose | Miune |
 |-----------------|------------|
 | `setContent { }` on an Activity | `App(Modifier{}.title(...), Root).run()` |
-| recomposition scheduled by the frame clock | recomposition runs inside `Composer::update()` on `WM_PAINT`; the window wakes itself when an effect is due |
-| `LaunchedEffect { }` / coroutines | `LaunchedEffect(key, fn)` — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
+| recomposition scheduled by the frame clock | recomposition runs inside `Composer::update()` on `WM_PAINT`; the window wakes itself when a coroutine is due |
+| `LaunchedEffect { }` / coroutines | `startSectionCoroutine(fn, args...)`, again when an argument changes — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
 | `runOnUiThread { }` | `app.post(fn)` |
 | `withFrameNanos { }` | `withFrameMillis()` / `withFrameNanos()` (resume on the next host frame) |
 | `MaterialTheme.colorScheme` | `currentTheme().primary / surface / text / ...` |

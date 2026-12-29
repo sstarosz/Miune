@@ -52,7 +52,7 @@ struct CheckboxNode : Node {
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        const Size t = label.empty() ? Size{0, 0} : comp.measureText(label, theme.body);
+        const Size t = label.empty() ? Size{0, 0} : comp.measureText(label, theme.bodyFont);
         Size r = measureWithModifier(mod, c, [&](const Constraints&) {
             return Size{kBox + (label.empty() ? 0 : kGap + t.w), std::max(kBox, t.h) + 4};
         });
@@ -94,9 +94,9 @@ struct CheckboxNode : Node {
             cv.strokeRoundedRect(ring, kRadius + 2.f, 2.f, theme.primary);
         }
         if (label.empty()) return;
-        const Size t = cv.measureText(label, theme.body);
+        const Size t = cv.measureText(label, theme.bodyFont);
         cv.drawText(label,
-                    theme.body,
+                    theme.bodyFont,
                     dim(theme.text),
                     box.right() + kGap,
                     inner.y + (inner.h - t.h) / 2);
@@ -127,7 +127,7 @@ inline Element Checkbox(State<bool> checked,
                         CheckboxOptions options = {},
                         Modifier m = {}) {
     return Checkbox(
-        checked.get(),
+        checked.value(),
         label,
         [checked](bool on) { checked = on; },
         options,

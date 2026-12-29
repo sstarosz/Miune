@@ -10,9 +10,9 @@ them with `cmake --build --preset default` and run them from
 [`demo/main.cpp`](demo/main.cpp) · `miune_demo`
 
 A counter, a toggle with conditional content, text fields, a slider, an animated
-progress bar and a long selectable list. Every card is its own composable, so a
+progress bar and a long selectable list. Every card is its own section, so a
 click recomposes only that card. Animation and periodic work run as
-`LaunchedEffect` coroutines inside the composition.
+section coroutines inside the composition.
 
 ![The demo](../docs/images/examples/example-demo.png)
 
@@ -31,7 +31,7 @@ dragged.
 [`live/main.cpp`](live/main.cpp) · `miune_live_demo`
 
 A worker thread measures a signal a thousand times a second and publishes it
-through a `SharedState`. A `LinePlot` shows the newest seconds. The button runs
+through a `CrossThreadState`. A `LinePlot` shows the newest seconds. The button runs
 a slow job on another thread, which reports back the same way.
 
 ![The live data example](../docs/images/examples/example-live.png)
