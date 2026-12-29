@@ -96,7 +96,7 @@ struct SliderScene {
 
     explicit SliderScene(float initial = 0.f, int steps = 0, float min = 0.f,
                          float max = 1.f)
-        : value(mutableStateOf(initial)),
+        : value(State(initial)),
           comp(elementRoot([this, steps, min, max]() -> Element {
               return Column(
                   Modifier{}.padding(16),
@@ -204,7 +204,7 @@ static void test_slider_external_write() {
 // frame. The thumb must simply stay put and never crash.
 static void test_slider_draw_narrow_no_crash() {
     HeadlessCanvas cv;
-    State<float> value = mutableStateOf(0.5f);
+    State<float> value = State(0.5f);
     Composer comp(elementRoot([&]() -> Element {
         return Slider(value, Modifier{}.fillMaxWidth());
     }));
@@ -226,7 +226,7 @@ static void test_slider_draw_narrow_no_crash() {
 // nudge safely within the normalized range.
 static void test_slider_reversed_range_no_crash() {
     HeadlessCanvas cv;
-    State<float> value = mutableStateOf(0.5f);
+    State<float> value = State(0.5f);
     Composer comp(elementRoot([&]() -> Element {
         return Slider(value, Modifier{}, 1.f, 0.f, 0);   // min > max
     }));

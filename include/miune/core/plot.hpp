@@ -52,6 +52,7 @@ struct PlotMarker {
     std::optional<Color> color;   // default: the theme's text color
     PlotAxis axis = PlotAxis::Left;   // which y axis y is read against
     MarkerShape shape = MarkerShape::Circle; // of a point
+    bool visible = true;
 };
 
 // Where the labels of vertical markers go: Inside the plot at its top edge, or
@@ -488,7 +489,7 @@ inline int drawPlotLegend(DrawScope& d,
     int x = 0, y = 0;
     bool any = false;
     if (legend) legend->clear();
-    const Font heading{t.caption.family, t.caption.size, FontWeight::Bold};
+    const Font heading{t.captionFont.family, t.captionFont.size, FontWeight::Bold};
     std::string group; // the one whose heading was drawn last
     for (std::size_t i = 0; i < series.size(); ++i) {
         if (series[i].label.empty()) continue;
@@ -507,8 +508,8 @@ inline int drawPlotLegend(DrawScope& d,
             }
         }
         const bool right = series[i].axis == PlotAxis::Right;
-        const int textW = d.measureText(series[i].label, t.caption).w;
-        const int w = kMark + kGap + textW + (right ? kGap + d.measureText("R", t.caption).w : 0);
+        const int textW = d.measureText(series[i].label, t.captionFont).w;
+        const int w = kMark + kGap + textW + (right ? kGap + d.measureText("R", t.captionFont).w : 0);
         if (x > 0 && x + w > d.width()) {
             x = 0;
             y += lineHeight;
@@ -525,21 +526,21 @@ inline int drawPlotLegend(DrawScope& d,
             d.drawPolyline({{static_cast<float>(x), midY}, {static_cast<float>(x + kMark), midY}},
                            mark, {.width = 3.f, .dash = legendDash(series[i].dash, kMark)});
         const Color text = shown ? t.textSecondary : t.textSecondary.withAlpha(110);
-        d.drawText(series[i].label, t.caption, text, x + kMark + kGap, y);
-        if (right) d.drawText("R", t.caption, text, x + kMark + kGap + textW + kGap, y);
+        d.drawText(series[i].label, t.captionFont, text, x + kMark + kGap, y);
+        if (right) d.drawText("R", t.captionFont, text, x + kMark + kGap + textW + kGap, y);
         x += w + kBetween;
         any = true;
     }
     for (const PlotBand& b : bands)
         for (const auto& [text, c] : bandLegend(series, b, t)) {
-            const int w = kMark + kGap + d.measureText(text, t.caption).w;
+            const int w = kMark + kGap + d.measureText(text, t.captionFont).w;
             if (x > 0) x += kBetween / 2;
             if (x > 0 && x + w > d.width()) {
                 x = 0;
                 y += lineHeight;
             }
             d.fillRect(Rect{x, y + 2, kMark, std::max(2, lineHeight - 4)}, c);
-            d.drawText(text, t.caption, t.textSecondary, x + kMark + kGap, y);
+            d.drawText(text, t.captionFont, t.textSecondary, x + kMark + kGap, y);
             x += w + kBetween;
             any = true;
         }
@@ -550,7 +551,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
                          const PlotOptions& options, PlotLegend* legend = nullptr,
                          int hovered = -1) {
     const Theme t = currentTheme();
-    const Font& font = t.caption;
+    const Font& font = t.captionFont;
     const int lineHeight = d.measureText("0", font).h;
     constexpr int kGapX = 6, kGapY = 4;   // between the plot and its labels
 
@@ -753,6 +754,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     };
     std::vector<Above> above;
     for (const PlotMarker& m : options.markers) {
+        if (!m.visible) continue;
         const Color color = m.color.value_or(t.text);
         const PlotRange& yr = m.axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
         const bool hasX = m.x && plottable(*m.x), hasY = m.y && plottable(*m.y);
@@ -808,7 +810,7 @@ inline std::function<void(DrawScope&)> linePlotDrawing(std::vector<PlotSeries> s
 // so that the hover veil repaints only the plot.
 inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOptions options) {
     auto data = std::make_shared<const std::vector<PlotSeries>>(std::move(series));
-    return Composable([data, m, options]() -> Element {
+    return Section([data, m, options]() -> Element {
         State<int> hovered = watch(-1);
         auto legend = std::make_shared<PlotLegend>();
         const auto at = [legend](const PointerEvent& e) -> int {
@@ -821,7 +823,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
         Modifier mod = m;
         mod.pointerInput([data, options, hovered, at](const PointerEvent& e) -> bool {
             const int i = e.type == PointerEventType::Leave ? -1 : at(e);
-            if (hovered.get() != i) hovered = i;
+            if (hovered.value() != i) hovered = i;
             if (e.type == PointerEventType::Press) return i >= 0;   // else declined
             if (e.type == PointerEventType::Click && i >= 0 && options.onToggle)
                 options.onToggle(static_cast<std::size_t>(i),
@@ -829,7 +831,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
             return true;
         });
         return DrawArea(std::move(mod), [data, options, legend, hovered](DrawScope& d) {
-            drawLinePlot(d, *data, options, legend.get(), hovered.get());
+            drawLinePlot(d, *data, options, legend.get(), hovered.value());
         });
     });
 }
@@ -837,11 +839,11 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 } // namespace detail
 
 // Lines over a common x axis, with labeled axes, a grid, and a legend for the
-// series that have a label. Read the data from a State or SharedState in the
-// composable, and the plot follows it:
+// series that have a label. Read the data from a State or CrossThreadState in the
+// section, and the plot follows it:
 //
-//   static Element Speed(SharedState<PlotSeries> speed) {
-//       return LinePlot({speed.get()}, Modifier{}.fillMaxWidth().height(160),
+//   static Element Speed(CrossThreadState<PlotSeries> speed) {
+//       return LinePlot({speed.copy()}, Modifier{}.fillMaxWidth().height(160),
 //                       {.window = 60,   // the last minute
 //                        .xTitle = "Time (s)", .yTitle = "Speed (kn)"});
 //   }
@@ -858,11 +860,9 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 // onToggle; a click on a legend entry calls it:
 //
 //   auto shown = watch(std::vector<bool>{true, true});
-//   series[1].visible = shown.get()[1];
+//   series[1].visible = shown.value()[1];
 //   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
-//       auto v = shown.get();
-//       v[i] = on;
-//       shown = v;
+//       shown.update([&](std::vector<bool>& all) { all[i] = on; });
 //   }});
 inline Element LinePlot(std::vector<PlotSeries> series, Modifier m = {},
                         PlotOptions options = {}) {

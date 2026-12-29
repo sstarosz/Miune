@@ -10,15 +10,50 @@ While the version is 0.x, a minor release may break the API.
 ### Fixed
 
 - **Demo:** the cards have a gap between them; they touched each other.
+- **Hidden parts:** when an `If` hides its part, the parts after it keep their own values. They
+  took over what the hidden part kept, or lost theirs. Two sections that take turns, as in
+  `If(open, Details, Summary)`, no longer share what they keep either.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
-  before what it stores itself. When the window closes, everything is destroyed before
+  before what it keeps itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
 - **LazyColumn flicker:** the first frame, and the one after a part around the list changed or
   the window grew, showed only the first items of the list.
 
 ### Changed
 
+- **`LaunchedEffect(0, block)` is now `startSectionCoroutine(block)`**, and the block returns a
+  `SectionCoroutine` instead of an `Effect`. The name says that it is not a thread, next to
+  `startSectionThread`. The header is `miune/core/section_coroutine.hpp`. In a `Composer`,
+  `runEffects()` is `runCoroutines()`, and `nextEffectDeadlineMs()` is `nextCoroutineDeadlineMs()`.
+- **`startSectionCoroutine(ShowForAMoment, selected, shown)`** takes a function and its arguments, as
+  `Section` does, and starts again when an argument changes. The form with a key before the
+  function is gone: `startSectionCoroutine(selected, block)` does not compile.
+  Neither does a call in a function that returns no `Element`, as with `watch`.
+- **Names that say what happens:** `store<T>(args...)` is now `keep<T>(args...)`,
+  `storeResultOf(load)` is `keepResultOf(load)`, and `SharedState<T>` is `CrossThreadState<T>`. The headers are
+  `miune/core/keep.hpp` and `miune/core/cross_thread_state.hpp`.
+- **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
+  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `CrossThreadState` is read
+  with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
+  a step of another thread, does not compile.
+- **`CrossThreadState` has `+=`, `-=`, `++` and `--`**, as in `std::atomic`: each
+  is one step, so no step of another thread is lost.
+- **Section:** a function that returns an `Element` is now called a section everywhere, and
+  `Composable(fn, args...)` is now `Section(fn, args...)`.
+- **Arguments of a section:** `Section(fn, args...)` does not compile when `fn` takes a `T&`. It
+  changed a copy, and the change was lost.
+- **`ForEach` takes a key:** `ForEach(ships, keyedBy(&Ship::id), ShipRow)`. What a row keeps
+  follows its item; it moved to another row when an item was removed. Each row is a section, so
+  a lambda for it captures by value. `ForEach` without a key does not compile.
+- **No vector of elements:** `Column`, `Row`, `Box`, `Grid`, `ScrollColumn` and `ScrollRow` do
+  not take a `std::vector<Element>`. Write the list with `ForEach` or `For`. `For` makes each
+  element a section too.
+- **No global state:** `mutableStateOf(value)` and the store with string names, `state("name")`
+  and `key<T>("name")`, are gone. Put state for the whole app in the top section with `watch`.
+  `main()` and tests write `State<int> count{0}`.
+- **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
+  `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
@@ -29,6 +64,25 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Section threads:** `startSectionThread(f)` starts a thread that belongs to a section, and
+  `prepareSectionThread(f)` makes one that waits for `startThread()`. The function publishes
+  values, and the section reads the newest with `value()`, without a copy. The thread ends with
+  the section at the latest. Its exceptions go to the error handler, and so does an end that
+  holds up the window for more than 100 ms.
+- **`watch()`, `keep()` and `startSectionThread()` work in an `if`.** They took the
+  value of the call after them. What they keep is destroyed when the `if` turns off.
+- **`startSectionCoroutine()` works in an `if`.** Turning one on started the coroutine after it a second
+  time, and reset what the sections below it keep. The same call twice in one run of a section, as in a
+  loop, is an error, and so is a call outside of a section, which did nothing.
+- **`watch()` and `keep()` in a helper function do not compile**, unless it returns an `Element`. The same
+  goes for a global. The same `watch()` or `keep()` twice in one run of a section, as in a
+  loop, is an error.
+- **`LazyColumn` and `WithTheme` keep their own state** when another one before them in the
+  section comes or goes.
+- **Mistakes that are errors now:** a `watch()`, `keep()` or `startSectionThread()` in an action,
+  and a `State` on the screen that another thread writes. They
+  gave wrong values or a crash; now each one throws a `std::logic_error` that says what to write
+  instead.
 - **A window on Linux:** `App` opens a Wayland window, with the desktop's title bar, mouse
   and touchpad, keyboard with key repeat, AltGr and accents, and the desktop's pointers. It is in
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.
@@ -44,10 +98,20 @@ While the version is 0.x, a minor release may break the API.
   the user's smoothing settings. "Segoe UI", the default font, stands for the desktop's
   sans-serif font there.
 - **What a section keeps:** `watch(value)` redraws on a change, `watchAcrossThreads(value)`
-  may also be written by any thread, `store<T>(args...)` keeps an object that never redraws,
-  and `storeResultOf(load)` calls a function once and keeps its result, only to read.
+  may also be written by any thread, `keep<T>(args...)` keeps an object that never redraws,
+  and `keepResultOf(load)` calls a function once and keeps its result, only to read.
   They replace `remember`, `rememberState` and `rememberSharedState`, which are gone. A
-  stored object needs neither a copy nor a move, and the last one made is destroyed first.
+  kept object needs neither a copy nor a move, and the last one made is destroyed first.
+- **Words for a state:** `value()` looks at a `State` without a copy, `update(fn)` changes it
+  in place, and `copy()` makes a copy; `set(v)` writes, as before. A `CrossThreadState` has
+  `set`, `update` and `copy`, but no `value()`, since another thread may write it.
+- **A `State` acts as its value:** `count += 1`, `-=`, `++` and `--` change it, and
+  `std::format("{}", count)` prints it. `const Track& now = track;` no longer copies the value.
+- **Hidden plot markers:** `{.y = 30, .label = "Limit", .visible = showLimit}` shows a marker
+  only when it should, as `visible` does for a series.
+- **`Title` and values in a `Text`:** `Title("Device")` is a heading in the theme's title font.
+  `Text("{:.1f} °C", celsius)` puts values into a text as `std::format` does, checked by the
+  compiler.
 - **Self-contained examples:** each example is one `main.cpp`, with its UI and its window
   host together; `examples/demo/demo_ui.hpp` is gone. `examples/README.md` shows a
   picture of each, which `--screenshot FILE` draws with no window.
@@ -113,7 +177,7 @@ While the version is 0.x, a minor release may break the API.
 - **Tooltips:** `Modifier::tooltip(text)` shows the text in a small box near
   the pointer once it has rested on the element for half a second, until it
   leaves or a button or key is pressed. Long text wraps. The window host now
-  also arms its effect timer after input, so waits that input starts run.
+  also arms its coroutine timer after input, so waits that input starts run.
 - **Pictures without a window:** `renderToBitmap(root, width, height, scale)`
   and `OffscreenView` (`<miune/backend/win32/offscreen.hpp>`) draw a UI into a
   `Bitmap` with Direct2D and DirectWrite, as a window does, but with no window;
@@ -156,7 +220,7 @@ While the version is 0.x, a minor release may break the API.
   caps. `strokePolygon`, `strokeCircle` and `strokeArc` draw closed lines,
   circles and arcs with it. A custom `Canvas` that only has the plain
   `drawPolyline` keeps working and draws them solid, or one dash at a time.
-- **Data from other threads:** `SharedState<T>` can be written on any thread and
+- **Data from other threads:** `CrossThreadState<T>` can be written on any thread and
   wakes the window, which shows the newest value once per frame. `App::post(fn)`
   runs a function on the UI thread. A custom host calls `Composer::runPosted()`
   when the `Composer::setPostWake()` callback asks for it.
