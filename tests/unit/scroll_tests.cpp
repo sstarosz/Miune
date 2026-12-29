@@ -622,7 +622,7 @@ void test_covered_scrollbar_takes_no_press() {
         test::Scene scene(elementRoot([=]() -> Element { return longList(); }));
         CHECK(scrolledByPress(scene, "list") > 0); // nothing over it
     }
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks(0);
     const Modifier counts = Modifier{}.clickable([clicks] { clicks = clicks.value() + 1; });
     {
         test::Scene scene(elementRoot([=]() -> Element {
@@ -646,7 +646,7 @@ void test_covered_scrollbar_takes_no_press() {
                               return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                                          longList(),
                                          Spacer(Modifier{}.weight(1)),
-                                         SidePanel(mutableStateOf(true),
+                                         SidePanel(State<bool>(true),
                                                    {.width = 250, .mode = SidePanelMode::Overlay},
                                                    [] { return Text("panel"); }));
                           }),
