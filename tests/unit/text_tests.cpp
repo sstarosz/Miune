@@ -688,7 +688,7 @@ static void test_textarea_long_line() {
     } canvas;
     Composer composer(elementRoot([] { return Text(""); }));
     composer.setMeasureCanvas(&canvas);
-    TextAreaNode area(Modifier{}, mutableStateOf(std::string()));
+    TextAreaNode area(Modifier{}, State<std::string>(std::string()));
 
     std::string text;
     for (int word = 0; word < 400; ++word) {
