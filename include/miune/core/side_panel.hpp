@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
@@ -197,14 +197,14 @@ inline Element sidePanelBar(const SidePanelOptions& o, bool open, std::function<
                         // Toward the content closes it; away from it opens it.
                         const bool pointsRight = open != atLeft;
                         const char* chevron = pointsRight ? "\xE2\x80\xBA" : "\xE2\x80\xB9";
-                        const Size cs = d.measureText(chevron, t.title);
-                        d.drawText(chevron, t.title, t.textSecondary, (d.width() - cs.w) / 2, 6);
+                        const Size cs = d.measureText(chevron, t.titleFont);
+                        d.drawText(chevron, t.titleFont, t.textSecondary, (d.width() - cs.w) / 2, 6);
                         if (title.empty()) return;
-                        const Size ts = d.measureText(title, t.label);
+                        const Size ts = d.measureText(title, t.labelFont);
                         const Point pivot{w / 2.f, 44.f};
                         d.pushTransform(Affine2D::rotate(90.f, pivot));
                         d.drawText(title,
-                                   t.label,
+                                   t.labelFont,
                                    t.text,
                                    static_cast<int>(pivot.x),
                                    static_cast<int>(pivot.y - static_cast<float>(ts.h) / 2.f));
@@ -240,7 +240,7 @@ inline Element sidePanelNow(bool open,
             Modifier{}.key("side panel").background(t.surface).border(t.border),
             o.title.empty()
                 ? Element::none()
-                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title, t.label, t.text)),
+                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title, t.labelFont, t.text)),
             Box(Modifier{}.fillMaxWidth().weight(1).padding(12, 4, 12, 12),
                 Element(std::move(content)))));
     }
@@ -250,7 +250,19 @@ inline Element sidePanelNow(bool open,
     return e;
 }
 
-// Slides the panel out and back in over kSidePanelSlideMs as `open` changes.
+// Slides the panel out or back in, over kSidePanelSlideMs.
+inline SectionCoroutine slidePanel(bool open, State<float> shown) {
+    const float target = open ? 1.f : 0.f;
+    const float start = shown.value();
+    if (start == target) co_return;
+    const long long t0 = co_await withFrameMillis();
+    for (float f = 0.f; f < 1.f;) {
+        const long long now = co_await withFrameMillis();
+        f = std::min(1.f, static_cast<float>(now - t0) / kSidePanelSlideMs);
+        shown = start + (target - start) * f;
+    }
+}
+
 inline Element sidePanel(bool open,
                          std::function<void(bool)> setOpen,
                          SidePanelOptions o,
@@ -262,18 +274,8 @@ inline Element sidePanel(bool open,
                                              content = std::move(content),
                                              m = std::move(m)] {
         auto shown = watch(open ? 1.f : 0.f);
-        LaunchedEffect(open, [shown, open]() -> Effect {
-            const float target = open ? 1.f : 0.f;
-            const float start = shown.get();
-            if (start == target) co_return;
-            const long long t0 = co_await withFrameMillis();
-            for (float f = 0.f; f < 1.f;) {
-                const long long now = co_await withFrameMillis();
-                f = std::min(1.f, static_cast<float>(now - t0) / kSidePanelSlideMs);
-                shown = start + (target - start) * f;
-            }
-        });
-        return sidePanelNow(open, shown.get(), setOpen, o, content, m);
+        startSectionCoroutine(slidePanel, open, shown);
+        return sidePanelNow(open, shown.value(), setOpen, o, content, m);
     }));
 }
 
@@ -295,7 +297,7 @@ inline Element SidePanel(State<bool> open,
                          std::function<Element()> content,
                          Modifier m = {}) {
     return detail::sidePanel(
-        open.get(),
+        open.value(),
         [open](bool v) { open = v; },
         std::move(options),
         std::move(content),

@@ -135,8 +135,8 @@ struct Modifier {
     // either case and Shift must be as given, other characters ignore Shift.
     // A held key does not repeat a shortcut.
     //
-    //   Modifier{}.shortcut(Key::Space, [&] { playing = !playing.get(); })
-    //             .shortcut(Char{'+'}, [&] { speed = speed.get() * 2; })
+    //   Modifier{}.shortcut(Key::Space, [&] { playing = !playing; })
+    //             .shortcut(Char{'+'}, [&] { speed = speed * 2; })
     //             .shortcut(Key::S, Mods::Ctrl, save)
     Modifier& shortcut(Key key, Mods mods, std::function<void()> f) {
         return onKey([key, mods, f = std::move(f)](const KeyEvent& e) {

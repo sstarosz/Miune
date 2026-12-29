@@ -19,14 +19,14 @@ struct AppConfig {
     std::string title = "Miune";
     int width = 960;      // logical DIPs
     int height = 640;     // logical DIPs
-    Composer::RootFn root;                            // the root composable
-    // How LaunchedEffect's delay()/withFrameMillis() are driven:
-    //   0  = automatic: the window wakes up when the next effect is due (at
+    Composer::RootFn root;                            // the root section
+    // How startSectionCoroutine's delay()/withFrameMillis() are driven:
+    //   0  = automatic: the window wakes up when the next coroutine is due (at
     //        display-like rate for frame waiters), and not at all without one
-    //   >0 = fixed tick: effects only advance every timerIntervalMs
+    //   >0 = fixed tick: coroutines only advance every timerIntervalMs
     int timerIntervalMs = 0;
     Backend backend = Backend::Vulkan;
-    // Runtime error reporting (effect/composable/click-handler exceptions,
+    // Runtime error reporting (coroutine/section/click-handler exceptions,
     // backend failures). Default: printed to stderr.
     Composer::ErrorHandler onError;
 };
@@ -53,7 +53,7 @@ public:
     ~App();
 
     // DSL form — the window config lives on a Modifier and the second
-    // argument is the "main window" composable: a function name, a lambda, a
+    // argument is the "main window" section: a function name, a lambda, a
     // pre-built Element, or an already-adapted RootFn.
     //
     //   return App(Modifier{}.title("Hello").size(640, 480)
@@ -76,7 +76,7 @@ public:
     // for it. Any thread may call this at any time, also before run(), but only
     // while the App exists: join your threads before it goes. Functions still
     // waiting when the window closes are dropped. To publish a value, a
-    // SharedState is simpler and has no such limits.
+    // CrossThreadState is simpler and has no such limits.
     void post(std::function<void()> fn);
 
     // The system's own handle, an HWND on Windows, a wl_surface* on Linux; null while there is no window.
