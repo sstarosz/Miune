@@ -296,7 +296,8 @@ void runInSection(F&& function, const std::source_location& where, Args&&... arg
                       "std::string.");
         static_assert(!Parameters::shared,
                       "miune: the coroutine gets its own copy of each argument, so a change "
-                      "through T& would be lost. To change something of the section, pass a State.");
+                      "through T& would be lost. To change something of the section, pass "
+                      "a State.");
         if constexpr (accepted && Parameters::owned && !Parameters::shared) {
             using Kept = typename Parameters::Kept;
             using Running = RunningCoroutine<std::decay_t<F>, Kept>;
