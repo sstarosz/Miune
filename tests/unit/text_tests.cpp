@@ -848,7 +848,7 @@ static void test_textarea_backspace_joins_lines() {
 // the caret is on the line it was moved to, and never stays there for good.
 static void test_textarea_moves_over_wrapped_lines() {
     // 5 characters to a line: "aaa ", "bbb ", "ccc".
-    State<std::string> value = mutableStateOf(std::string("aaa bbb ccc"));
+    State<std::string> value("aaa bbb ccc");
     test::Scene scene(elementRoot([value]() -> Element {
         return TextArea(value, Modifier{}.width(5 * 7 + 2 * TextAreaNode::kPadH));
     }));
@@ -953,7 +953,7 @@ static void test_textarea_scroll() {
 template <typename FieldNode>
 static void replaceSelected(NodeKind kind, auto&& field) {
     const auto selectedThenReplaced = [&](const std::string& replacement, auto&& then) {
-        State<std::string> value = mutableStateOf(std::string());
+        State<std::string> value(std::string());
         test::Scene scene(elementRoot([&field, value]() -> Element { return field(value); }));
         const auto node = [&] {
             return static_cast<const FieldNode*>(scene.nodes(kind).front());
@@ -1018,7 +1018,7 @@ static void test_text_that_is_not_utf8() {
     CHECK(utf8Floor("a\xC4\x85z", 2) == 1);
     CHECK(utf8Floor("a\xC4\x85z", 3) == 3);
     CHECK(utf8Floor("a\xC4\x85z", 9) == 4);
-    State<std::string> value = mutableStateOf(cut);
+    State<std::string> value(cut);
     test::Scene scene(elementRoot([value]() -> Element { return TextField(value); }));
     scene.composer.handleKeyDown(Key::Tab);
     scene.composer.handleKeyDown(Key::Home);
