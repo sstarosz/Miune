@@ -7,7 +7,7 @@
 //   - makes paint-level assertions (exact pixels + the recorded draw ops).
 //
 // This is what catches "the bar moved but the pixels didn't" style regressions
-// (like the LaunchedEffect/TLS recomposition bug) before you ever open a
+// (like the startSectionCoroutine/TLS recomposition bug) before you ever open a
 // window.
 
 #include <cmath>
@@ -131,7 +131,7 @@ static void test_png_roundtrip() {
 static void test_progress_goldens() {
     RasterCanvas cv;
     cv.resize(400, 120);
-    State<float> p = mutableStateOf(0.0f);
+    State<float> p = State(0.0f);
     Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 120);
@@ -160,7 +160,7 @@ static void test_progress_goldens() {
 static void test_progress_fill_half_pixels() {
     RasterCanvas cv;
     cv.resize(400, 120);
-    State<float> p = mutableStateOf(0.0f);
+    State<float> p = State(0.0f);
     Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 120);
@@ -198,7 +198,7 @@ static void test_progress_fill_half_pixels() {
 static void test_progress_animation_changes_pixels() {
     RasterCanvas cv;
     cv.resize(400, 120);
-    State<float> p = mutableStateOf(0.0f);
+    State<float> p = State(0.0f);
     Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 120);
@@ -221,7 +221,7 @@ static void test_progress_animation_changes_pixels() {
 static void test_progress_paint_ops() {
     RasterCanvas cv;
     cv.resize(400, 120);
-    State<float> p = mutableStateOf(0.0f);
+    State<float> p = State(0.0f);
     Composer comp(elementRoot([p]() -> Element { return ProgressScene(p); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 120);
@@ -257,7 +257,7 @@ static Element DarkCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Dark card", currentTheme().label),
+        Text("Dark card", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 8)),
         Button("Go")
     );
@@ -316,7 +316,7 @@ static Element TextFieldScene(State<std::string> v) {
 static void test_text_field_goldens() {
     RasterCanvas cv;
     cv.resize(320, 90);
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element { return TextFieldScene(v); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(320, 90);
@@ -344,7 +344,7 @@ static void test_text_field_goldens() {
         comp.update();
         render(comp, cv);
         CHECK(EXPECT_GOLDEN("text_field_typed", cv));
-        CHECK(v.get() == "Hi");
+        CHECK(v.value() == "Hi");
 
         // The focused accent border is painted at the field's edge.
         CHECK(EXPECT_PIXEL(cv, f->bounds.x + 1, f->bounds.y + 1,
@@ -358,7 +358,7 @@ static void test_text_field_goldens() {
 static void test_text_field_clips() {
     RasterCanvas cv;
     cv.resize(160, 60);
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth().fillMaxHeight()
@@ -384,7 +384,7 @@ static void test_text_field_clips() {
     comp.handleText("abcdefghijklmnop");
     comp.update();
     render(comp, cv);
-    CHECK(v.get() == "abcdefghijklmnop");
+    CHECK(v.value() == "abcdefghijklmnop");
     // Text color must not appear just outside the field's right edge at the
     // text's vertical center (the glyphs are clipped away).
     const int textY = f->bounds.y + TextFieldNode::kPadV + 7;
@@ -407,7 +407,7 @@ static Element TextAreaScene(State<std::string> v) {
 static void test_text_area_golden() {
     RasterCanvas cv;
     cv.resize(320, 160);
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element { return TextAreaScene(v); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(320, 160);
@@ -436,7 +436,7 @@ static void test_text_area_golden() {
         comp.update();
         render(comp, cv);
         CHECK(EXPECT_GOLDEN("text_area_typed", cv));
-        CHECK(v.get().find('\n') != std::string::npos);
+        CHECK(v.value().find('\n') != std::string::npos);
     }
     std::printf("ok: text area goldens (empty/focused/typed)\n");
 }
@@ -511,7 +511,7 @@ static Element SliderScene(State<float> v) {
 static void test_slider_golden() {
     RasterCanvas cv;
     cv.resize(320, 90);
-    State<float> v = mutableStateOf(0.3f);
+    State<float> v = State(0.3f);
     Composer comp(elementRoot([v]() -> Element { return SliderScene(v); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(320, 90);
@@ -782,7 +782,7 @@ static void test_line_plot_golden() {
 static void test_choice_golden() {
     RasterCanvas cv;
     cv.resize(260, 220);
-    State<int> a = mutableStateOf(1), b = mutableStateOf(2);
+    State<int> a = State(1), b = State(2);
     Composer comp(elementRoot([a, b]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background).padding(10),

@@ -29,29 +29,36 @@
 //
 // The Element tree is *materialized* into the engine's slot tables by
 // materialize(), which reuses the exact same emit / scopedContent /
-// composable machinery as the classic API — so targeted recomposition,
+// section machinery as the classic API — so targeted recomposition,
 // watch(), and dependency tracking behave identically. State reads happen
 // while the tree is built (inside the owning group's run), so dependencies
 // are recorded exactly like before.
 //
-// Capture rule: Composable(fn) and clickable(...) callbacks may capture state
+// Capture rule: Section(fn) and clickable(...) callbacks may capture state
 // by value (shared_ptr); capturing enclosing frames by reference is unsafe
 // because groups can recompose independently, after the enclosing function
 // has returned.
 
 #pragma once
 
+#include <algorithm>
+#include <concepts>
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <memory>
+#include <ranges>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
 
@@ -59,7 +66,7 @@ namespace miune { inline namespace v1 {
 
 // ---------------------------------------------------------------------------
 // Element — one piece of UI: a leaf widget, a container with children, a
-// deferred composable group, or nothing. Move-only; owns its nodes.
+// deferred section group, or nothing. Move-only; owns its nodes.
 // ---------------------------------------------------------------------------
 class Element {
 public:
@@ -68,9 +75,15 @@ public:
     // Leaf or container widget (already constructed with a Modifier).
     Element(std::unique_ptr<Node> node) : node_(std::move(node)) {}
 
-    // Deferred composable: the callable is run inside its own group when the
+    // Deferred section: the callable is run inside its own group when the
     // tree is materialized, creating a recomposition boundary.
-    Element(std::function<Element()> fn) : fn_(std::move(fn)) {}
+    Element(std::function<Element()> fn) : section_{fn.target_type()}, fn_(std::move(fn)) {
+        if (const auto* function = fn_.target<Element (*)()>()) {
+            section_ = detail::SectionId::of(*function);
+        }
+    }
+    Element(std::function<Element()> fn, const detail::SectionId& section)
+        : section_(section), fn_(std::move(fn)) {}
 
     Element(Element&&) = default;
     Element& operator=(Element&&) = default;
@@ -81,32 +94,56 @@ public:
     //   cond ? Text("yes") : Element::none()
     static Element none() { return Element(); }
 
-    bool isEmpty() const { return !node_ && !fn_; }
-    bool isComposable() const { return fn_ != nullptr; }
+    bool isEmpty() const { return !node_ && !fn_ && children.empty(); }
+    bool isSection() const { return fn_ != nullptr; }
+    bool isList() const { return !node_ && !fn_ && !children.empty(); }
 
     std::unique_ptr<Node>& node() { return node_; }
-    std::function<Element()>& composableFn() { return fn_; }
+    std::function<Element()>& sectionFn() { return fn_; }
+    const detail::SectionId& section() const { return section_; }
 
-    std::vector<Element> children;  // children of a container node
+    std::vector<Element> children;  // of a container node, or the rows of a list
 
 private:
     std::unique_ptr<Node> node_;
+    detail::SectionId section_;   // of fn_
     std::function<Element()> fn_;
 };
 
 // ---------------------------------------------------------------------------
 // Leaf widget builders — plain expressions, no scope.
 // ---------------------------------------------------------------------------
-inline Element Text(std::string_view text, Font font = currentTheme().body,
+inline Element Text(std::string_view text, Font font = currentTheme().bodyFont,
                     Color color = currentTheme().text, Modifier m = {}) {
     return Element(std::make_unique<TextNode>(std::move(m), std::string(text),
                                               std::move(font), color));
 }
 
+// A text with values in it, as in std::format; a wrong format does not compile:
+//
+//   Text("{:.1f} °C at {} V", now.celsius, now.volts)
+//
+// With no values the text is shown as it is, braces too.
+template <typename First, typename... Rest>
+    requires std::formattable<std::remove_cvref_t<First>, char>
+inline Element Text(std::format_string<First, Rest...> text, First&& first, Rest&&... rest) {
+    return Text(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
+}
+
+// A heading, in the title font of the theme:   Title("Device")
+inline Element Title(std::string_view text, Modifier m = {}) {
+    return Text(text, currentTheme().titleFont, currentTheme().text, std::move(m));
+}
+template <typename First, typename... Rest>
+    requires std::formattable<std::remove_cvref_t<First>, char>
+inline Element Title(std::format_string<First, Rest...> text, First&& first, Rest&&... rest) {
+    return Title(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
+}
+
 inline Element Button(std::string_view label, Modifier m = {},
                       Color bg = currentTheme().primary,
                       Color fg = currentTheme().onPrimary,
-                      Font font = currentTheme().label) {
+                      Font font = currentTheme().labelFont) {
     return Element(std::make_unique<ButtonNode>(std::move(m), std::string(label),
                                                 bg, fg, std::move(font)));
 }
@@ -140,7 +177,7 @@ inline Element Button(std::string_view label, std::function<void()> onClick,
                      : look == ButtonStyle::Secondary ? t.text
                                                       : t.primary;
     if (options.enabled && onClick) m.clickable(std::move(onClick));
-    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.label);
+    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.labelFont);
     if (look == ButtonStyle::Secondary) node->line = t.border;
     node->enabled = options.enabled;
     return Element(std::move(node));
@@ -164,10 +201,10 @@ inline Element Spacer(Modifier m = {}) {
 //   })
 //
 // It has no size of its own, so give it one through the Modifier. onDraw runs
-// on every repaint, after the composable has returned: capture by value.
-// States and currentTheme() read in it belong to the composable that built the
+// on every repaint, after the section has returned: capture by value.
+// States and currentTheme() read in it belong to the section that built the
 // element, so a write recomposes that section and draws again. Do not write
-// state or call watch() or store() in onDraw.
+// state or call watch() or keep() in onDraw.
 inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
     return Element(std::make_unique<DrawAreaNode>(std::move(m), std::move(onDraw)));
 }
@@ -221,10 +258,10 @@ inline Element Slider(State<float> value, Modifier m = {},
 // ---------------------------------------------------------------------------
 namespace detail {
 // True when T is a zero-argument callable whose result converts to Element
-// and T itself is not an Element — i.e. a "section" function that should be
+// and T itself is not an Element — i.e. a section that should be
 // deferred into its own recomposition group.
 template <typename T>
-struct isComposableCallable {
+struct isSectionCallable {
 private:
     template <typename U>
     static auto probe(int) -> decltype(std::declval<U&>()(), std::true_type{});
@@ -237,23 +274,29 @@ public:
 };
 
 // Convert a single child into an appendable item: an Element moves in, a
-// zero-argument function returning Element becomes a deferred composable
-// (so bare section names work, `TelemetryRow,` == `Composable(TelemetryRow)`),
-// and a vector of Elements (e.g. from For/ForEach) passes through to be
-// flattened by appendChildren.
+// zero-argument function returning Element becomes a deferred section
+// (so bare section names work, `TelemetryRow,` == `Section(TelemetryRow)`).
 //
 //   Column(Modifier{}.padding(16),
 //          Text("Hello"),
-//          TelemetryRow,     // == Composable(TelemetryRow)
+//          TelemetryRow,     // == Section(TelemetryRow)
 //          For(4, ...),      // expands into several children
 //          CounterCard)
 inline Element asElement(Element&& e) { return std::move(e); }
 inline Element asElement(const Element&) = delete;  // Elements are move-only
-inline std::vector<Element> asElement(std::vector<Element>&& v) { return std::move(v); }
+
+template <typename V>
+    requires std::same_as<std::remove_cvref_t<V>, std::vector<Element>>
+Element asElement(V&&) {
+    static_assert(sizeof(V) == 0,
+                  "miune: a container does not take a vector of elements. Write the list as "
+                  "ForEach(items, keyedBy(&Item::id), ItemRow).");
+    return Element::none();
+}
 
 template <typename F,
           typename std::enable_if<
-              isComposableCallable<typename std::decay<F>::type>::value, int>::type = 0>
+              isSectionCallable<typename std::decay<F>::type>::value, int>::type = 0>
 inline Element asElement(F&& f) {
     return Element(std::function<Element()>(std::forward<F>(f)));
 }
@@ -269,21 +312,11 @@ struct isContainerFirstArg {
         std::is_same<typename std::decay<T>::type, ComposeScope>::value;
 };
 
-// Append one already-converted child: an Element, or a vector of Elements
-// (flattened).
-inline void appendItem(std::vector<Element>& out, Element&& e) {
-    out.emplace_back(std::move(e));
-}
-inline void appendItem(std::vector<Element>& out, std::vector<Element>&& v) {
-    for (auto& e : v) out.emplace_back(std::move(e));
-}
-
-// Append any number of already-converted children (Elements or vectors).
-inline void appendChildren(std::vector<Element>&) {}
-template <typename Head, typename... Tail>
-inline void appendChildren(std::vector<Element>& out, Head&& head, Tail&&... tail) {
-    appendItem(out, std::forward<Head>(head));
-    appendChildren(out, std::forward<Tail>(tail)...);
+// Appends any number of already-converted children.
+template <std::same_as<Element>... Children>
+void appendChildren(std::vector<Element>& out, Children&&... children) {
+    out.reserve(out.size() + sizeof...(children));
+    (out.push_back(std::move(children)), ...);
 }
 } // namespace detail
 
@@ -292,11 +325,6 @@ inline Element Column(Modifier m, Children&&... children) {
     Element e(std::make_unique<ColumnNode>(std::move(m)));
     detail::appendChildren(e.children,
                            detail::asElement(std::forward<Children>(children))...);
-    return e;
-}
-inline Element Column(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<ColumnNode>(std::move(m)));
-    e.children = std::move(children);
     return e;
 }
 // Children-only form: Column(Text(...), Text(...)) — requires the first
@@ -315,11 +343,6 @@ inline Element Row(Modifier m, Children&&... children) {
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-inline Element Row(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<RowNode>(std::move(m)));
-    e.children = std::move(children);
-    return e;
-}
 template <typename First, typename... Rest,
           typename std::enable_if<!detail::isContainerFirstArg<First>::value, int>::type = 0>
 inline Element Row(First&& first, Rest&&... rest) {
@@ -331,11 +354,6 @@ inline Element Box(Modifier m, Children&&... children) {
     Element e(std::make_unique<BoxNode>(std::move(m)));
     detail::appendChildren(e.children,
                            detail::asElement(std::forward<Children>(children))...);
-    return e;
-}
-inline Element Box(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<BoxNode>(std::move(m)));
-    e.children = std::move(children);
     return e;
 }
 template <typename First, typename... Rest,
@@ -356,11 +374,6 @@ inline Element ScrollColumn(Modifier m, Children&&... children) {
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-inline Element ScrollColumn(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<ScrollColumnNode>(std::move(m)));
-    e.children = std::move(children);
-    return e;
-}
 template <typename First, typename... Rest,
           typename std::enable_if<!detail::isContainerFirstArg<First>::value, int>::type = 0>
 inline Element ScrollColumn(First&& first, Rest&&... rest) {
@@ -379,11 +392,6 @@ inline Element ScrollRow(Modifier m, Children&&... children) {
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-inline Element ScrollRow(Modifier m, std::vector<Element>&& children) {
-    Element e(std::make_unique<ScrollRowNode>(std::move(m)));
-    e.children = std::move(children);
-    return e;
-}
 template <typename First, typename... Rest,
           typename std::enable_if<!detail::isContainerFirstArg<First>::value, int>::type = 0>
 inline Element ScrollRow(First&& first, Rest&&... rest) {
@@ -396,7 +404,7 @@ inline Element ScrollRow(First&& first, Rest&&... rest) {
 // state kept by this call site, so scrolling recomposes just the list
 // window. The factory takes the item index and returns an Element sized to
 // itemHeight (e.g. a Box with .height(itemHeight) or content that fits).
-// Build inside a composable (like WithTheme).
+// Build inside a section (like WithTheme).
 namespace detail {
 // Forward declaration — materialize() converts an Element tree into slot
 // entries. The LazyColumn factory wrappers emit each item through it so the
@@ -404,9 +412,10 @@ namespace detail {
 // nothing).
 inline void materialize(ComposeScope& s, Element& e);
 }
-template <typename F>
+// Call is another type for each call in the code, which tells them apart.
+template <typename Call = decltype([] {}), typename F>
 inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
-    const auto scroll = watch(0);
+    const auto scroll = detail::keepForCall<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -424,10 +433,10 @@ inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory
 // Element sized to itemHeight. Only the visible window is composed and item
 // nodes are recycled as the list scrolls. (Defined here, not in widgets.hpp,
 // because it needs Element.)
-template <typename F>
+template <typename Call = decltype([] {}), typename F>
 inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
                        int itemHeight, F&& factory) {
-    const auto scroll = watch(0);
+    const auto scroll = detail::keepForCall<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -462,30 +471,115 @@ inline Element If(bool cond, T&& then) {
 }
 
 // ---------------------------------------------------------------------------
-// For / ForEach — build a list of children from a count or a range. The
-// result is a vector that flattens into the container, so loops read inline:
+// ForEach — one row for each item, and what identifies a row:
 //
-//   Column(Modifier{}.fillMaxWidth(),
-//          For(4, [](int i) -> Element { return Text(...); }),
-//          ForEach(names, [](const std::string& n) -> Element { ... }))
+//   Column(ForEach(ships, keyedBy(&Ship::id), ShipRow))
+//
+// Each row is a section. What it keeps follows its key, wherever the item
+// stands in the list, and is destroyed when the item is gone. The key is a
+// number, an enum or a text, and two items may not have the same one. Items
+// that are such a value themselves are keyedBy(std::identity{}).
+//
+// The row runs again on its own, so a lambda captures by value.
 // ---------------------------------------------------------------------------
-template <typename F>
-inline std::vector<Element> For(int count, F&& factory) {
-    std::vector<Element> out;
-    out.reserve(static_cast<size_t>(count > 0 ? count : 0));
-    for (int i = 0; i < count; ++i) out.push_back(factory(i));
-    return out;
-}
+template <typename Projection>
+struct KeyedBy {
+    Projection projection;   // from an item to its key
+};
 
-template <typename Range, typename F>
-inline std::vector<Element> ForEach(Range&& range, F&& factory) {
-    std::vector<Element> out;
-    for (auto& item : range) out.push_back(factory(item));
-    return out;
+template <typename Projection>
+[[nodiscard]] constexpr KeyedBy<Projection> keyedBy(Projection projection) {
+    return {std::move(projection)};
 }
 
 namespace detail {
-// C++11-safe index sequence (unpacks Composable(fn, args...) arguments).
+template <typename K>
+concept RowKey = std::integral<K> || std::is_enum_v<K> || std::convertible_to<K, std::string_view>;
+
+template <RowKey K>
+std::string keyText(const K& key) {
+    if constexpr (std::is_enum_v<K>) {
+        return std::to_string(std::to_underlying(key));
+    } else if constexpr (std::integral<K>) {
+        return std::to_string(key);
+    } else {
+        // Marked, as an empty text is a key too.
+        return '"' + std::string(std::string_view(key)) + '"';
+    }
+}
+} // namespace detail
+
+template <std::ranges::input_range Range, typename Projection, typename F>
+[[nodiscard]] Element ForEach(Range&& items, KeyedBy<Projection> key, F row) {
+    using Item = std::ranges::range_value_t<Range>;
+    static_assert(std::invocable<Projection&, const Item&>,
+                  "miune: keyedBy takes a member of the item, keyedBy(&Item::id), or a function "
+                  "of the item.");
+    static_assert(std::is_invocable_r_v<Element, F&, const Item&>,
+                  "miune: the row takes the item and returns an Element. It gets the item to "
+                  "look at, so take it as Item or const Item&.");
+    if constexpr (std::invocable<Projection&, const Item&> &&
+                  std::is_invocable_r_v<Element, F&, const Item&>) {
+        using Key = std::remove_cvref_t<std::invoke_result_t<Projection&, const Item&>>;
+        static_assert(detail::RowKey<Key>,
+                      "miune: the key of a row is a number, an enum or a text.");
+        // The rows share one copy of the items, as each may run again later.
+        struct List {
+            std::vector<Item> items;
+            std::vector<detail::SectionId> rows;
+            F row;
+        };
+        auto list = std::make_shared<List>(List{{}, {}, std::move(row)});
+        std::unordered_set<std::string> keys;
+        for (auto&& item : items) {
+            const Item& added = list->items.emplace_back(std::forward<decltype(item)>(item));
+            auto id = detail::SectionId::of<F>(list->row);
+            id.key = detail::keyText<Key>(std::invoke(key.projection, added));
+            if (!keys.insert(id.key).second) {
+                throw std::logic_error("miune: two rows of a ForEach have the same key, " + id.key +
+                                       ". Pass keyedBy() something that differs for each item.");
+            }
+            list->rows.push_back(std::move(id));
+        }
+        // In a section of its own, so that the elements after the list keep their place when
+        // it grows.
+        const auto section = detail::SectionId::of<F>(list->row);
+        return Element(std::function<Element()>([list] {
+            Element rows;
+            rows.children.reserve(list->items.size());
+            for (std::size_t i = 0; i < list->items.size(); ++i) {
+                rows.children.push_back(Element(
+                    std::function<Element()>(
+                        [list, i] { return list->row(std::as_const(list->items[i])); }),
+                    list->rows[i]));
+            }
+            return rows;
+        }), section);
+    } else {
+        return Element::none();
+    }
+}
+
+template <typename Range, typename F>
+Element ForEach(Range&&, F&&) {
+    static_assert(sizeof(F) == 0,
+                  "miune: say what identifies a row, ForEach(items, keyedBy(&Item::id), ItemRow). "
+                  "What a row keeps, such as a watch, follows that key when the list changes.");
+    return Element::none();
+}
+
+// For — the same element a number of times. The row takes its number, from 0, which is
+// also its key:
+//
+//   Column(For(4, [](int i) { return Text("row {}", i); }))
+template <typename F>
+[[nodiscard]] Element For(int count, F row) {
+    return ForEach(std::views::iota(0, std::max(count, 0)), keyedBy(std::identity{}),
+                   std::move(row));
+}
+
+namespace detail {
+// C++11-safe index sequence (unpacks Section(fn, args...) arguments).
 template <std::size_t... Is>
 struct index_seq {};
 template <std::size_t N, std::size_t... Is>
@@ -502,41 +596,46 @@ inline Element callWithArgs(Tuple& args, F& fn, index_seq<Is...>) {
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// Composable — explicit recomposition boundary. Usually unnecessary: a
+// Section — explicit recomposition boundary. Usually unnecessary: a
 // zero-argument function returning Element placed in a child list is
-// auto-wrapped the same way (so `TelemetryRow,` == `Composable(TelemetryRow)`).
+// auto-wrapped the same way (so `TelemetryRow,` == `Section(TelemetryRow)`).
 // Keep it for conditional sections, where both ternary branches must be
 // Element:
 //
-//   show ? Composable(Section) : Element::none()
+//   show ? Section(Details) : Element::none()
 //
 // For sections that take state (or any arguments), use the argument form —
 // fn and its args are captured by value (State handles are cheap copies that
 // share the same storage) and the call is deferred into its own group:
 //
-//   Composable(TelemetryRow, passes, groups, nodes)
+//   Section(TelemetryRow, passes, groups, nodes)
 // ---------------------------------------------------------------------------
 template <typename F>
-inline Element Composable(F&& fn) {
+inline Element Section(F&& fn) {
     static_assert(std::is_convertible<decltype(std::declval<F&>()()), Element>::value,
-                  "Composable(fn): fn must be callable with no arguments and "
+                  "Section(fn): fn must be callable with no arguments and "
                   "return Element");
     return Element(std::function<Element()>(std::forward<F>(fn)));
 }
 
 template <typename F, typename... Args>
-inline Element Composable(F&& fn, Args&&... args) {
+inline Element Section(F&& fn, Args&&... args) {
     static_assert(
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
-        "Composable(fn, args...): fn must return Element");
+        "Section(fn, args...): fn must return Element");
+    static_assert(std::is_invocable_v<F&, const std::decay_t<Args>&...>,
+                  "miune: a section gets its own copy of each argument, so a change through T& "
+                  "would be lost. Take the argument by value or as const T&. To change something "
+                  "of the caller, pass a State.");
+    const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
     return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),
          args = std::make_tuple(std::forward<Args>(args)...)]() mutable {
             return detail::callWithArgs(
                 args, fn,
                 typename detail::make_index_seq<sizeof...(Args)>::type{});
-        }));
+        }), section);
 }
 
 // ---------------------------------------------------------------------------
@@ -552,14 +651,21 @@ inline void materializeChildren(ComposeScope& s, std::vector<Element>& children)
 }
 
 inline void materialize(ComposeScope& s, Element& e) {
-    if (e.isEmpty()) return;
-    if (e.isComposable()) {
+    if (e.isEmpty()) {
+        s.leaveEmpty();
+        return;
+    }
+    if (e.isSection()) {
         // Recomposition boundary: run fn inside its own group.
-        auto fn = std::move(e.composableFn());
-        s.composable([fn = std::move(fn)](ComposeScope& is) {
+        auto fn = std::move(e.sectionFn());
+        s.section([fn = std::move(fn)](ComposeScope& is) {
             Element inner = fn();
             materialize(is, inner);
-        });
+        }, e.section());
+        return;
+    }
+    if (e.isList()) {
+        materializeChildren(s, e.children);
         return;
     }
     Node* node = s.adopt(std::move(e.node()));  // ownership moves into the slot table
@@ -605,7 +711,7 @@ inline void materialize(ComposeScope& s, Element& e) {
 
 } // namespace detail
 
-// Adapts a root composable `Element F()` to the engine's RootFn. Pass it as
+// Adapts a root section `Element F()` to the engine's RootFn. Pass it as
 // AppConfig::root:
 //
 //   cfg.root = elementRoot(MainScreen);
@@ -643,14 +749,14 @@ inline Composer::RootFn elementRoot(F&& rootFn, Args&&... args) {
 // Element form — adapts a pre-built or already-deferred Element as the root:
 //
 //   cfg.root = elementRoot(MainScreen());           // pre-built tree
-//   cfg.root = elementRoot(Composable(MainScreen)); // deferred group
+//   cfg.root = elementRoot(Section(MainScreen)); // deferred group
 //
-// A deferred element (function name / Composable) is re-run each pass so the
+// A deferred element (function name / Section) is re-run each pass so the
 // root group can recompose; a pre-built tree runs once — its dynamic content
 // lives in deferred child groups, so the root itself never recomposes.
 inline Composer::RootFn elementRoot(Element root) {
-    if (root.isComposable()) {
-        auto fn = std::move(root.composableFn());
+    if (root.isSection()) {
+        auto fn = std::move(root.sectionFn());
         return [fn = std::move(fn)](ComposeScope& s) {
             Element e = fn();
             detail::materialize(s, e);
@@ -672,7 +778,7 @@ inline Composer::RootFn elementRoot(Element root) {
 // read themed defaults. Pre-built (non-deferred) Elements are not re-themed —
 // put theme-dependent content in sections.
 // ---------------------------------------------------------------------------
-template <typename... Children>
+template <typename Call = decltype([] {}), typename... Children>
 inline Element WithTheme(const Theme& t, Children&&... children) {
     std::vector<Element> kids;
     detail::appendChildren(kids,
@@ -681,8 +787,8 @@ inline Element WithTheme(const Theme& t, Children&&... children) {
     // Stable, observable theme storage for this call site, kept in the
     // enclosing group. Update it when the requested theme changes — the write
     // notifies every group that read themed defaults.
-    const auto kept = watch(t);
-    if (kept.get() != t) kept = t;
+    const auto kept = detail::keepForCall<State<Theme>, Call>(t);
+    if (kept.value() != t) kept = t;
 
     Element e(std::make_unique<ThemeNode>(kept));  // shares storage
     e.children = std::move(kids);

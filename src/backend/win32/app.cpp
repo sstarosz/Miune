@@ -33,7 +33,7 @@ namespace miune { inline namespace v1 {
 namespace {
 constexpr wchar_t kClassName[] = L"MiuneWindow";
 constexpr UINT_PTR kTickTimer = 1;     // fixed tick (AppConfig::timerIntervalMs)
-constexpr UINT_PTR kEffectTimer = 2;   // one-shot: the next effect is due
+constexpr UINT_PTR kCoroutineTimer = 2;   // one-shot: the next coroutine is due
 constexpr UINT_PTR kPostTimer = 3;     // looks for more posted functions
 constexpr UINT kPostedMessage = WM_APP + 1;   // the first one was posted
 
@@ -226,7 +226,7 @@ struct App::Window {
     void updateViewport();
     void invalidateIfNeeded();
     void updateCursor();   // shows Composer::cursor() when it changed
-    void scheduleEffectTimer();
+    void scheduleCoroutineTimer();
 
     int toDipX(int px) const;
     int toDipY(int py) const;
@@ -432,9 +432,9 @@ LRESULT App::Window::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 invalidateIfNeeded();
                 return 0;
             }
-            composer_.runEffects(static_cast<long long>(GetTickCount64()));
+            composer_.runCoroutines(static_cast<long long>(GetTickCount64()));
             invalidateIfNeeded();
-            scheduleEffectTimer();
+            scheduleCoroutineTimer();
             return 0;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {   // SYS: with Alt held, or F10
@@ -503,7 +503,7 @@ void App::Window::onPaint() {
     // everything, ignoring any partial dirty region.
     const bool canvasRecreated = !canvas_->ok();
     if (canvasRecreated) startCanvas();
-    composer_.runEffects(static_cast<long long>(GetTickCount64()));
+    composer_.runCoroutines(static_cast<long long>(GetTickCount64()));
     const bool canvasOk = canvas_->ok();
     if (composer_.update() || canvasRecreated) {
         // MIUNE_FULL_PAINT=1 forces a full redraw every frame (debugging the
@@ -517,21 +517,21 @@ void App::Window::onPaint() {
     }
     EndPaint(hwnd_, &ps);
     updateCursor();          // the elements under the mouse may have changed
-    scheduleEffectTimer();   // composition may have launched or cancelled effects
+    scheduleCoroutineTimer();   // composition may have launched or cancelled coroutines
 }
 
-// Arms a one-shot timer for the moment the next effect is due, so effects run
+// Arms a one-shot timer for the moment the next coroutine is due, so coroutines run
 // without input or a fixed tick. With nothing pending no timer exists and the
 // window stays idle.
-void App::Window::scheduleEffectTimer() {
-    if (cfg_.timerIntervalMs > 0) return;   // the fixed tick drives effects
-    const long long due = composer_.nextEffectDeadlineMs();
+void App::Window::scheduleCoroutineTimer() {
+    if (cfg_.timerIntervalMs > 0) return;   // the fixed tick drives coroutines
+    const long long due = composer_.nextCoroutineDeadlineMs();
     if (due < 0) {
-        KillTimer(hwnd_, kEffectTimer);
+        KillTimer(hwnd_, kCoroutineTimer);
         return;
     }
     const long long wait = due - static_cast<long long>(GetTickCount64());
-    SetTimer(hwnd_, kEffectTimer,
+    SetTimer(hwnd_, kCoroutineTimer,
              static_cast<UINT>(std::clamp<long long>(wait, USER_TIMER_MINIMUM,
                                                      USER_TIMER_MAXIMUM)),
              nullptr);
@@ -612,7 +612,7 @@ void App::Window::updateViewport() {
 void App::Window::invalidateIfNeeded() {
     if (hwnd_ && composer_.needsRepaint()) InvalidateRect(hwnd_, nullptr, FALSE);
     updateCursor();
-    if (hwnd_) scheduleEffectTimer();   // input may start a wait, such as a tooltip's
+    if (hwnd_) scheduleCoroutineTimer();   // input may start a wait, such as a tooltip's
 }
 
 // WM_SETCURSOR only comes when the mouse moves and the window is not capturing

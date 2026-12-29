@@ -1,9 +1,9 @@
 // Miune — randomized engine fuzzer (local stress tool).
 //
 // Drives a moderately complex app — theme toggling, conditional sections,
-// keyed list reordering, LaunchedEffect coroutines, buttons/switches/mouse
+// keyed list reordering, section coroutines, buttons/switches/mouse
 // input — with a deterministic RNG, interleaving state writes, input events,
-// and effect ticks exactly like the windowed host loop. Asserts engine
+// and coroutine ticks exactly like the windowed host loop. Asserts engine
 // invariants after every pass:
 //
 //   - no error is ever reported (the fuzzer's own UI must not throw;
@@ -35,7 +35,7 @@
 
 #include "miune/core/choice.hpp"
 #include "miune/core/composer.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/node.hpp"
 
@@ -114,7 +114,7 @@ std::vector<std::string> collectSentinels(Node& root) {
 
 // ---------------------------------------------------------------------------
 // Fuzz UI — one always-present card per section (each its own recomposition
-// group) with conditional content, a keyed item list, an effect, and several
+// group) with conditional content, a keyed item list, a coroutine, and several
 // interactive nodes.
 // ---------------------------------------------------------------------------
 struct Item {
@@ -122,32 +122,34 @@ struct Item {
     std::string label;
 };
 
-struct Section {
+struct CardData {
     State<bool> extra;                     // conditional block on/off
     State<int> counter;                    // +1 button / item clicks
     State<bool> sw;                        // switch
-    State<float> progress;                 // written by the effect
+    State<float> progress;                 // written by the coroutine
     State<float> volume;                   // written by the slider
     State<std::vector<Item>> items;        // order shuffled by the fuzzer
     State<std::string> text;               // typed into the TextField
     State<std::string> notes;              // typed into the TextArea
     State<int> choice;                     // shared by the choice widgets
 };
-using SectionPtr = std::shared_ptr<Section>;
+using CardDataPtr = std::shared_ptr<CardData>;
 
 // Incremented by every fresh kept object; the fuzzer asserts the values
 // rendered by always-present cards never change (no group recreation).
 int g_sentinelCounter = 0;
 
-Element SectionCard(SectionPtr s, int idx) {
-    LaunchedEffect(idx, [s, idx]() mutable -> Effect {
-        while (true) {
-            co_await delay(37 + idx * 7);
-            float p = s->progress + 0.05f;
-            s->progress = (p > 1.f) ? 0.f : p;
-        }
-    });
-    const int sentinel = storeResultOf([] { return ++g_sentinelCounter; }).value();
+SectionCoroutine Progress(CardDataPtr s, int idx) {
+    while (true) {
+        co_await delay(37 + idx * 7);
+        float p = s->progress + 0.05f;
+        s->progress = (p > 1.f) ? 0.f : p;
+    }
+}
+
+Element SectionCard(CardDataPtr s, int idx) {
+    startSectionCoroutine(Progress, s, idx);
+    const int sentinel = keepResultOf([] { return ++g_sentinelCounter; }).value();
     return Column(
         Modifier{}.fillMaxWidth().key("card-" + std::to_string(idx))
                   .background(Colors::surface).cornerRadius(8).padding(10)
@@ -181,11 +183,11 @@ Element SectionCard(SectionPtr s, int idx) {
         // order shuffled by the fuzzer (positional + key validation).
         ScrollColumn(
             Modifier{}.key("items-" + std::to_string(idx)).fillMaxWidth().height(48),
-            ForEach(s->items.get(), [s](const Item& it) -> Element {
+            ForEach(s->items.value(), keyedBy(&Item::id), [s](const Item& it) -> Element {
                 return Text(
-                    it.label, currentTheme().caption,
+                    it.label, currentTheme().captionFont,
                     currentTheme().textSecondary,
-                    Modifier{}.key("item-" + std::to_string(it.id)).clickable(
+                    Modifier{}.clickable(
                         [s, it]() mutable {
                             s->counter = s->counter + it.id + 1;
                         }));
@@ -208,21 +210,24 @@ Element SectionCard(SectionPtr s, int idx) {
     );
 }
 
-Element MainScreen(State<bool> dark, std::vector<SectionPtr> sections) {
-    std::vector<Element> kids;
-    kids.push_back(Row(
+Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
+    return Column(
+    Modifier{}.fillMaxWidth().fillMaxHeight()
+              .background(currentTheme().background).padding(12),
+    Row(
         Modifier{}.fillMaxWidth(),
         Text("Miune fuzz"),
         Spacer(Modifier{}.weight(1)),
-        Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))));
-    kids.push_back(Spacer(Modifier{}.size(0, 8)));
-    for (size_t i = 0; i < sections.size(); ++i) {
-        kids.push_back(Composable(SectionCard, sections[i], static_cast<int>(i)));
-        kids.push_back(Spacer(Modifier{}.size(0, 8)));
-    }
+        Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))),
+    Spacer(Modifier{}.size(0, 8)),
+    For(static_cast<int>(sections.size()), [sections](int i) {
+        return Column(Modifier{}.fillMaxWidth(),
+                      Section(SectionCard, sections[static_cast<size_t>(i)], i),
+                      Spacer(Modifier{}.size(0, 8)));
+    }),
     // A LAZY list at the root: only the visible window is composed, and
     // items recycle as the fuzzer's wheel events scroll it.
-    kids.push_back(Box(
+    Box(
         Modifier{}.fillMaxWidth().height(140).background(Colors::surface)
                   .cornerRadius(8).border(Colors::border),
         LazyColumn(Modifier{}.fillMaxWidth().height(120), 60, 24,
@@ -230,10 +235,10 @@ Element MainScreen(State<bool> dark, std::vector<SectionPtr> sections) {
                        return Box(Modifier{}.fillMaxWidth().height(24)
                                              .padding(4, 2),
                                   Text("lazy " + std::to_string(i)));
-                   })));
+                   })),
     // A horizontally scrollable strip of colored swatches.
-    kids.push_back(Spacer(Modifier{}.size(0, 8)));
-    kids.push_back(Box(
+    Spacer(Modifier{}.size(0, 8)),
+    Box(
         Modifier{}.fillMaxWidth().height(44).background(Colors::surface)
                   .cornerRadius(8).border(Colors::border),
         ScrollRow(Modifier{}.fillMaxWidth().height(40),
@@ -244,15 +249,11 @@ Element MainScreen(State<bool> dark, std::vector<SectionPtr> sections) {
                                             (uint32_t)((i * 41) % 0xFFFFFF))),
                                  Text(""));
                   }))));
-    return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight()
-                  .background(currentTheme().background).padding(12),
-        std::move(kids));
 }
 
-Element FuzzApp(State<bool> dark, std::vector<SectionPtr> sections) {
+Element FuzzApp(State<bool> dark, std::vector<CardDataPtr> sections) {
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Composable(MainScreen, dark, sections));
+                     Section(MainScreen, dark, sections));
 }
 
 // ---------------------------------------------------------------------------
@@ -262,9 +263,9 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
     g_sentinelCounter = 0;
     Rng rng(seed);
 
-    std::vector<SectionPtr> sections;
+    std::vector<CardDataPtr> sections;
     for (int i = 0; i < sectionCount; ++i) {
-        auto s = std::make_shared<Section>();
+        auto s = std::make_shared<CardData>();
         std::vector<Item> items;
         for (int j = 0; j < 3; ++j) {
             items.push_back(Item{j, "i" + std::to_string(i) + "-" + std::to_string(j)});
@@ -272,7 +273,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         s->items = std::move(items);
         sections.push_back(s);
     }
-    State<bool> dark = mutableStateOf(false);
+    State<bool> dark = State(false);
 
     std::vector<std::string> errors;
     Composer comp(elementRoot([dark, sections]() -> Element {
@@ -300,12 +301,12 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         const int act = rng.range(0, 100);
         if (act < 18 && !sections.empty()) {
             // Flip a random section's conditional block.
-            SectionPtr s = sections[rng.range(0, sectionCount)];
+            CardDataPtr s = sections[rng.range(0, sectionCount)];
             s->extra = !s->extra;
         } else if (act < 36 && !sections.empty()) {
             // Shuffle a random section's keyed item list.
-            SectionPtr s = sections[rng.range(0, sectionCount)];
-            std::vector<Item> items = s->items.get();
+            CardDataPtr s = sections[rng.range(0, sectionCount)];
+            std::vector<Item> items = s->items.value();
             if (items.size() >= 2) {
                 const int a = rng.range(0, static_cast<int>(items.size()));
                 const int b = rng.range(0, static_cast<int>(items.size()));
@@ -340,7 +341,7 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
                 const int cy = t->bounds.y + t->bounds.h / 2;
                 comp.handleMouseDown(cx, cy);
                 if (!sections.empty() && rng.chance(70)) {
-                    SectionPtr s = sections[rng.range(0, sectionCount)];
+                    CardDataPtr s = sections[rng.range(0, sectionCount)];
                     s->extra = !s->extra;   // may destroy the pressed node
                 }
                 comp.update();
@@ -418,9 +419,9 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         }
         // (else: nothing — an idle pass)
 
-        // One host "frame": advance the virtual clock, tick effects, compose.
+        // One host "frame": advance the virtual clock, tick coroutines, compose.
         clock += rng.range(1, 120);
-        comp.runEffects(clock);
+        comp.runCoroutines(clock);
         comp.update();
 
         // ---- invariants ----
