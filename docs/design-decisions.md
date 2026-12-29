@@ -46,8 +46,8 @@ Why the API is the way it is, and what each choice gives up.
 
 ## A state that other threads write is read with copy()
 
-**Decision:** a `SharedState<T>` is read only with `copy()`, and does not turn into its value by itself.
-`=`, `+=`, `-=`, `++`, `--` and `update()` change it, each in one step.
+**Decision:** a `CrossThreadState<T>` is read only with `copy()`, and does not turn into its value
+by itself. `=`, `+=`, `-=`, `++`, `--` and `update()` change it, each in one step.
 
 **Why**
 
@@ -63,7 +63,7 @@ Why the API is the way it is, and what each choice gives up.
 
 - `if (paused.copy())` is longer than `if (paused)`.
 - `total += 1` and `total = total + 1` look alike, and only one compiles.
-- A large value is copied for each read. A `SharedState<std::shared_ptr<const T>>` avoids it.
+- A large value is copied for each read. A `CrossThreadState<std::shared_ptr<const T>>` avoids it.
 
 **Not chosen**
 
@@ -115,7 +115,7 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - The UI thread waits for the function when the section leaves the screen. One that never
   asks whether to return holds up the window. After 100 ms the error handler is told.
 - Input that changes while the thread runs, such as a pause button, still needs a
-  `SharedState`.
+  `CrossThreadState`.
 
 **Not chosen**
 
@@ -125,6 +125,25 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - A plain `start()`: it stands in a button's action, far from the line that prepares the thread.
 - Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
 - `std::execution`: it is C++26, and Miune is C++23.
+
+## What a section keeps is named by what happens to it
+
+**Decision:** `watch(value)` redraws on a change, `keep<Engine>()` only keeps an object, and
+`keepResultOf(load)` keeps what a function returned. What several threads write is a `CrossThreadState`.
+
+**Why**
+
+- "Keep" is what a section does until it leaves the screen. "Store" sounds like a file or a
+  database that is still there later.
+- "Shared" does not say between whom: a copy of a plain `State` is shared too. "Cross thread" says when
+  to use it.
+
+**What it gives up**
+
+- `CrossThreadState` is long.
+- `keepResultOf` gives a small handle, read with `value()`, and not a `const T&`. With a reference,
+  `const auto items = keepResultOf(load)` and a lambda that captures `items` would each copy
+  the whole result on every redraw, without a word.
 
 ## What a section keeps belongs to its place in the code
 
@@ -136,8 +155,8 @@ if (showDepth) {
 const auto speed = watch(5);   // stays 5
 ```
 
-A section finds what `watch`, `store`, `LaunchedEffect` and the like keep by the file, the line and the column of
-the call. What a run does not reach is destroyed after it.
+A section finds what `watch`, `keep`, `LaunchedEffect` and the like keep by the file, the line and
+the column of the call. What a run does not reach is destroyed after it.
 
 ```cpp
 int Boost() { return watch(0); }       // does not compile: Boost returns no Element
@@ -160,7 +179,7 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
 - A helper cannot make a state and return it. The function that returns the `Element` watches it.
 - The check reads the function's name as the compiler writes it, from
   `std::source_location`. A lambda does not tell what it returns, so it compiles there. For
-  `store` only the check at run time works, as it has no room for the place of the call.
+  `keep` only the check at run time works, as it has no room for the place of the call.
 
 **Not chosen**
 

@@ -107,7 +107,7 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
 }
 
 static Element Plot(State<float> amplitude) {
-    const auto island = storeResultOf(Island);
+    const auto island = keepResultOf(Island);
     auto position = watch(0.f);
     auto view = watch(Affine2D{});
     auto grabbed = watch(false);   // the drag moves the arrow, not the view

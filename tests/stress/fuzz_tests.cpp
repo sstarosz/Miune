@@ -147,7 +147,7 @@ Element SectionCard(CardDataPtr s, int idx) {
             s->progress = (p > 1.f) ? 0.f : p;
         }
     });
-    const int sentinel = storeResultOf([] { return ++g_sentinelCounter; }).value();
+    const int sentinel = keepResultOf([] { return ++g_sentinelCounter; }).value();
     return Column(
         Modifier{}.fillMaxWidth().key("card-" + std::to_string(idx))
                   .background(Colors::surface).cornerRadius(8).padding(10)

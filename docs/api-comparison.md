@@ -13,7 +13,7 @@ equivalent, with real code from both sides. It assumes Jetpack Compose
 | UI is built from | `@Composable` functions | functions returning an `Element` |
 | Recompose trigger | a `MutableState` read inside a composable | same model: `MutableState` reads register dependencies |
 | Recomposition scope | every `@Composable` function (compiler-managed) | every section placed by name, or `Section(fn, args...)` |
-| State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `store<T>(args...)` / `storeResultOf(function)` |
+| State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `keep<T>(args...)` / `keepResultOf(function)` |
 | Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
 | Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
 | Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `WithTheme(theme, ...)` + `currentTheme()` |
@@ -98,11 +98,11 @@ static Element CounterApp() {
 | `mutableStateOf(0)` | `State<int>{0}` | outside of a section; a `State<T>` handle (implicit read, assignment write) |
 | `var x by remember { mutableStateOf(0) }` | `auto x = watch(0)` | slot survives recomposition |
 | `x` read / `x = 5` write | `x` or `x.value()` / `x = 5` or `x.set(5)` | reads/writes via the `State<T>` handle |
-| `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
+| `remember { HeavyObject() }` | `keep<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
 | automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
 | `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(items, keyedBy(&Item::id), ItemRow)` | removed sections are deactivated |
-| `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a section is enough |
+| `MutableStateFlow(v)` + `collectAsState()` | `CrossThreadState<T>(v)` | written on any thread; reading it in a section is enough |
 | `produceState { ... }` | `startSectionThread(f)` | on a thread of its own, which ends with the section |
 | `flow.update { it + 1 }` | `++shared` | changes the value in place |
 | `derivedStateOf {}` | — (roadmap) | |

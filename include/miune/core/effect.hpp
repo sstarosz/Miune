@@ -38,7 +38,7 @@
 #include <utility>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/shared_state.hpp"
+#include "miune/core/cross_thread_state.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -61,14 +61,14 @@ inline thread_local std::function<void(std::exception_ptr)> tlsEffectOnError;
 // changed key recomposes the section and restarts the effect.
 template <typename T> struct EffectKeyValue { using type = T; };
 template <typename T> struct EffectKeyValue<State<T>> { using type = T; };
-template <typename T> struct EffectKeyValue<SharedState<T>> { using type = T; };
+template <typename T> struct EffectKeyValue<CrossThreadState<T>> { using type = T; };
 
 template <typename T>
 const T& effectKeyValue(const T& key) { return key; }
 template <typename T>
 T effectKeyValue(const State<T>& key) { return key.copy(); }
 template <typename T>
-T effectKeyValue(const SharedState<T>& key) { return key.copy(); }
+T effectKeyValue(const CrossThreadState<T>& key) { return key.copy(); }
 
 // One LaunchedEffect call of a section, which keeps it. It ends with the section, or
 // when a run of the section does not reach the call.

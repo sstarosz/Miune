@@ -154,7 +154,7 @@ void test_ends_with_the_section() {
     const auto open = State(true);
     test::Scene scene(elementRoot([&, open] {
         return Column(If(open, [&] {
-            store<Engine>(alive);
+            keep<Engine>(alive);
             kept = startSectionThread([&](WorkerThread<int>& worker) {
                 WaitForever(worker);
                 aliveAtTheEnd = alive.load();

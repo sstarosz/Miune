@@ -413,7 +413,7 @@ static void test_effect_ends_before_what_it_uses() {
     };
     {
         Composer comp(elementRoot([&ended]() -> Element {
-            store<Note>(&ended, "engine");
+            keep<Note>(&ended, "engine");
             LaunchedEffect([&ended]() -> Effect {
                 const Note note(&ended, "effect");
                 co_await delay(10);

@@ -14,7 +14,7 @@
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/core/widgets.hpp"
 
 using namespace miune;
@@ -206,7 +206,7 @@ static void test_store_persistence() {
 
     Composer comp([&](ComposeScope&) {
         tick.value();
-        auto& v = store<int>(storeResultOf([&] { ++factoryCalls; return 5; }).value());
+        auto& v = keep<int>(keepResultOf([&] { ++factoryCalls; return 5; }).value());
         v = v + 1;
         captured = watch(100);
     });
@@ -223,7 +223,7 @@ static void test_store_persistence() {
     tick.set(2);
     comp.update();
     CHECK(factoryCalls == 1);
-    std::printf("ok: store persists across recomposition\n");
+    std::printf("ok: keep persists across recomposition\n");
 }
 
 static void test_conditional_composition() {

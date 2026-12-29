@@ -66,19 +66,19 @@ int runApp(Compositor& compositor, App& app, const std::function<void()>& drive)
 
 // ---- the window ---------------------------------------------------------------
 
-std::atomic<bool> g_storedIsGone{false};
-struct Stored {
-    Stored() = default;
-    Stored(const Stored&) = delete;
-    Stored& operator=(const Stored&) = delete;
-    ~Stored() { g_storedIsGone = true; }
+std::atomic<bool> g_keptIsGone{false};
+struct Kept {
+    Kept() = default;
+    Kept(const Kept&) = delete;
+    Kept& operator=(const Kept&) = delete;
+    ~Kept() { g_keptIsGone = true; }
 };
 
 void windowTests(Compositor& compositor) {
     for (int run = 0; run < 2; ++run) { // twice in one process
-        g_storedIsGone = false;
+        g_keptIsGone = false;
         App app(Modifier{}.title("Wayland test ą").size(320, 260), []() -> Element {
-            store<Stored>();
+            keep<Kept>();
             return Box(Modifier{}.fillMaxWidth().fillMaxHeight().background(kGreen));
         });
         report(app.nativeWindow() == nullptr, "there is no window before run()");
@@ -104,7 +104,7 @@ void windowTests(Compositor& compositor) {
             report(compositor.picture().count == count, "an idle window draws nothing");
         });
         report(code == 0, "closing the window exits with code 0");
-        report(g_storedIsGone, "what the screen stores is destroyed before run() returns");
+        report(g_keptIsGone, "what the screen keeps is destroyed before run() returns");
         report(!compositor.hasWindow(), "the window is gone when run() returns");
     }
 }
@@ -272,7 +272,7 @@ std::atomic<int> g_painted{0}, g_ticks{0}, g_frames{0};
 std::atomic<long long> g_value{-1};
 
 void loopTests(Compositor& compositor) {
-    const SharedState<long long> value(0);
+    const CrossThreadState<long long> value(0);
     App app(Modifier{}.size(320, 260), elementRoot([value]() -> Element {
                 LaunchedEffect([]() -> Effect {
                     while (true) {
