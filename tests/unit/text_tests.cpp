@@ -680,7 +680,7 @@ static void test_textarea_wraps() {
 // starts with a word.
 static void test_textarea_space_at_the_edge() {
     HeadlessCanvas cv; // 7 px per character
-    State<std::string> value = mutableStateOf(std::string("aaaaa bbbbb ccccc"));
+    State<std::string> value("aaaaa bbbbb ccccc");
     Composer comp(elementRoot([value]() -> Element {
         return TextArea(value, Modifier{}.width(5 * 7 + 2 * TextAreaNode::kPadH));
     }));
