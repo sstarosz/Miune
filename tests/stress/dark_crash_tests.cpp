@@ -8,7 +8,7 @@
 // writes (`n = n + 1`) as "interaction". This test instead drives the REAL
 // demo UI (tests/stress/demo_ui.hpp — the exact same code the windowed app
 // runs) through the REAL input path: handleMouseDown/handleMouseUp on the
-// actual node bounds, interleaved with effect ticks + recomposition, exactly
+// actual node bounds, interleaved with coroutine ticks + recomposition, exactly
 // like the app's WM_TIMER / WM_PAINT / WM_LBUTTONDOWN cycle.
 //
 // If the crash is in the composer/DSL it reproduces here deterministically
@@ -17,7 +17,7 @@
 //
 // The file also hosts the app-behavior regression tests that grew out of that
 // work: a pressed node removed by reconciliation must not leave a dangling
-// interaction pointer, and a throwing composable must be contained by the
+// interaction pointer, and a throwing section must be contained by the
 // engine's error boundary instead of killing the host loop.
 
 #include <cstdio>
@@ -37,7 +37,7 @@ using namespace miune;
 
 namespace {
 
-// Minimal test framework (same shape as dsl_tests.cpp / effect_tests.cpp).
+// Minimal test framework (same shape as dsl_tests.cpp / section_coroutine_tests.cpp).
 struct Runner {
     int passed = 0;
     int failed = 0;
@@ -139,8 +139,8 @@ void pressRecomposeRelease(Composer& comp, Node& n) {
 // ---------------------------------------------------------------------------
 static void test_pressed_node_removed() {
     HeadlessCanvas cv;
-    State<bool> show = mutableStateOf(true);
-    State<int> clicks = mutableStateOf(0);
+    State<bool> show = State(true);
+    State<int> clicks = State(0);
     Composer comp(elementRoot([show, clicks]() -> Element {
         return Column(
             Modifier{}.fillMaxWidth(),
@@ -174,17 +174,17 @@ static void test_pressed_node_removed() {
 }
 
 // ---------------------------------------------------------------------------
-// Error boundary: a composable that throws must not escape update() (which
+// Error boundary: a section that throws must not escape update() (which
 // would kill the host message loop). The error is reported through the error
 // handler, the previous committed tree stays on screen, and the group
 // recovers once the throwing condition clears.
 // ---------------------------------------------------------------------------
-static void test_composable_error_boundary() {
+static void test_section_error_boundary() {
     HeadlessCanvas cv;
-    State<int> mode = mutableStateOf(0);
+    State<int> mode = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([mode]() -> Element {
-        if (mode == 1) throw std::runtime_error("boom-in-composable");
+        if (mode == 1) throw std::runtime_error("boom-in-section");
         return Column(Text("fine"));
     }));
     comp.setErrorHandler([&errors](const std::string& m) { errors.push_back(m); });
@@ -196,7 +196,7 @@ static void test_composable_error_boundary() {
     mode = 1;
     comp.update();                        // must NOT throw; error reported
     CHECK(errors.size() >= 1);
-    CHECK(errors[0].find("boom-in-composable") != std::string::npos);
+    CHECK(errors[0].find("boom-in-section") != std::string::npos);
     CHECK(comp.rootNode() != nullptr);    // previous tree still intact
     mode = 0;
     comp.update();                        // recovers
@@ -208,7 +208,7 @@ static void test_composable_error_boundary() {
 
 int main() {
     test_pressed_node_removed();
-    test_composable_error_boundary();
+    test_section_error_boundary();
     if (g_runner.failed > 0) {
         std::printf("Robustness regression tests: %d passed, %d failed\n",
                     g_runner.passed, g_runner.failed);
@@ -234,11 +234,11 @@ int main() {
     int boxClicks = 0;
     bool dark = false;
 
-    // Drive exactly like the app loop: each "frame" = runEffects (WM_TIMER /
+    // Drive exactly like the app loop: each "frame" = runCoroutines (WM_TIMER /
     // WM_PAINT) + update (WM_PAINT), with real mouse events interleaved.
     for (int frame = 0; frame < 40000; ++frame) {
         now += 25;                       // 25 ms ≈ one host tick
-        comp.runEffects(now);
+        comp.runCoroutines(now);
         comp.update();
 
         if (frame == 10) {               // enable dark mode via the switch

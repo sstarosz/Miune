@@ -77,7 +77,7 @@ Screen demo() {
 Element listRow(int index) {
     return Row(Modifier{}.fillMaxWidth().padding(8, 4).hoverBackground(currentTheme().trackOff),
                Text("Item " + std::to_string(index + 1)), Spacer(Modifier{}.weight(1)),
-               Text("updated " + std::to_string(index % 60) + " min ago", currentTheme().caption,
+               Text("updated " + std::to_string(index % 60) + " min ago", currentTheme().captionFont,
                     currentTheme().textSecondary),
                Button("Open", Modifier{}.clickable([] {})));
 }
@@ -117,11 +117,11 @@ Screen plot() {
     const State<std::vector<PlotSeries>> series = mutableStateOf(std::move(start));
     return {.name = "plot",
             .root = elementRoot([series] {
-                return LinePlot(series.get(), Modifier{}.fillMaxWidth().height(kHeight),
+                return LinePlot(series.value(), Modifier{}.fillMaxWidth().height(kHeight),
                                 {.xTitle = "Time (s)", .yTitle = "Speed (kn)"});
             }),
             .change = [series](OffscreenView &view, int round) {
-                std::vector<PlotSeries> next = series.get();
+                std::vector<PlotSeries> next = series.value();
                 for (PlotSeries &line : next) {
                     line.points.push_back({(kPoints + round) * 0.01, 10.0});
                 }
@@ -137,14 +137,14 @@ Screen muchText() {
             .root = elementRoot([value] {
                 return Column(
                     Modifier{}.fillMaxWidth().fillMaxHeight().padding(12),
-                    Composable([value]() -> Element {
-                        return Text("Value: " + std::to_string(value.get()), currentTheme().title);
+                    Section([value]() -> Element {
+                        return Text("Value: " + std::to_string(value.value()), currentTheme().titleFont);
                     }),
                     Row(Modifier{}.fillMaxWidth(), For(3, [](int column) -> Element {
                             return Column(Modifier{}.weight(1), For(50, [column](int line) {
                                               return Text(std::to_string(column * 50 + line) +
                                                               ". " + kSentence.substr(0, 50),
-                                                          currentTheme().caption);
+                                                          currentTheme().captionFont);
                                           }));
                         })));
             }),

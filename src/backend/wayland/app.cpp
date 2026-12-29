@@ -36,7 +36,7 @@ using detail::Releases;
 
 // A touchpad's scrolling as wheel notches: the content follows the fingers.
 constexpr float kDipsPerNotch = 48.f;
-// An effect that waits for the next frame gets it after this long.
+// A coroutine that waits for the next frame gets it after this long.
 constexpr long long kFrameMs = 10;
 
 long long nowMs() {
@@ -108,8 +108,8 @@ private:
     void key(std::uint32_t code, bool repeat);
     void showCursor();
 
-    void runEffects();
-    long long effectsDueMs() const;
+    void runCoroutines();
+    long long coroutinesDueMs() const;
     long long nextWakeMs() const;
     bool mustPaint() const;
     void paint();
@@ -158,7 +158,7 @@ private:
     int m_repeatDelayMs = 600;
     std::optional<Repeat> m_repeat;
 
-    long long m_effectsRanMs = 0;
+    long long m_coroutinesRanMs = 0;
 };
 
 App::Window::Window(AppConfig config)
@@ -505,24 +505,24 @@ void App::Window::leaveScreen() {
 
 // ---- the loop -----------------------------------------------------------------
 
-void App::Window::runEffects() {
-    m_effectsRanMs = nowMs();
-    m_composer.runEffects(m_effectsRanMs);
+void App::Window::runCoroutines() {
+    m_coroutinesRanMs = nowMs();
+    m_composer.runCoroutines(m_coroutinesRanMs);
 }
 
-// -1 when no effect waits.
-long long App::Window::effectsDueMs() const {
-    if (m_config.timerIntervalMs > 0) return m_effectsRanMs + m_config.timerIntervalMs;
-    const long long due = m_composer.nextEffectDeadlineMs();
-    return due < 0 ? -1 : std::max(due, m_effectsRanMs + kFrameMs);
+// -1 when no coroutine waits.
+long long App::Window::coroutinesDueMs() const {
+    if (m_config.timerIntervalMs > 0) return m_coroutinesRanMs + m_config.timerIntervalMs;
+    const long long due = m_composer.nextCoroutineDeadlineMs();
+    return due < 0 ? -1 : std::max(due, m_coroutinesRanMs + kFrameMs);
 }
 
 // When the loop has to go on although nothing arrives; -1 when it need not.
 long long App::Window::nextWakeMs() const {
     if (mustPaint()) return 0;
-    const long long effects = effectsDueMs();
-    if (!m_repeat) return effects;
-    return effects < 0 ? m_repeat->dueMs : std::min(effects, m_repeat->dueMs);
+    const long long coroutines = coroutinesDueMs();
+    if (!m_repeat) return coroutines;
+    return coroutines < 0 ? m_repeat->dueMs : std::min(coroutines, m_repeat->dueMs);
 }
 
 // A new size is drawn at once; the compositor waits for it.
@@ -543,7 +543,7 @@ void App::Window::paint() {
     }
     const bool fresh = std::exchange(m_resized, false) || !started;
     m_composer.setViewport(m_target.width, m_target.height);
-    runEffects();
+    runCoroutines();
     if (!m_composer.update() && !fresh) return;
 
     // The compositor says when the next frame is worth drawing: not while the
@@ -602,8 +602,8 @@ int App::Window::run() {
             m_repeat->dueMs = now + 1000 / m_repeatPerSecond;
             key(m_repeat->code, true);
         }
-        const long long due = effectsDueMs();
-        if (due >= 0 && now >= due) runEffects();
+        const long long due = coroutinesDueMs();
+        if (due >= 0 && now >= due) runCoroutines();
         if (!m_closed && mustPaint()) paint();
         showCursor();
         if (!m_closed) wait();

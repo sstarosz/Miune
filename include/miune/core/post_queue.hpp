@@ -8,7 +8,7 @@
 
 namespace miune { inline namespace v1 { namespace detail {
 
-// Owned by a Composer, and shared with every SharedState it shows. All of it
+// Owned by a Composer, and shared with every CrossThreadState it shows. All of it
 // may be called on any thread.
 class PostQueue {
 public:
