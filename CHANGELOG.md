@@ -11,14 +11,24 @@ While the version is 0.x, a minor release may break the API.
 
 - **Plot bands:** a band of one color is filled between its two lines also where they cross;
   parts were missing, and others lay outside the lines.
+- **NumberField keeps its value:** only an edit writes it. Moving the caret or pressing Enter
+  wrote back the rounded number on show. A large number now shows all of its digits.
 - **Demo:** the cards have a gap between them; they touched each other.
 - **Hidden parts:** when an `If` hides its part, the parts after it keep their own values. They
   took over what the hidden part kept, or lost theirs. Two sections that take turns, as in
   `If(open, Details, Summary)`, no longer share what they keep either.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
+- **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
+  end and the items after it moved up.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it keeps itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+- **A text replaced while it is selected:** when the app writes a shorter text to a `TextField` or
+  `TextArea`, the caret and the selection shrink to it. The next letter ended the program.
+  Text that is not UTF-8 no longer ends or stops it either.
+- **Moving over wrapped lines in a TextArea:** Down stopped at the start of a wrapped line and a
+  click there put the caret on the line above. A click right after the app wrote a shorter
+  text read past its end.
 
 ### Changed
 
