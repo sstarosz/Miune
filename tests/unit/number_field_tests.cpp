@@ -130,7 +130,7 @@ void test_controlled() {
 // digits than the field shows.
 void test_looking_keeps_the_value() {
     const auto keeps = [](double number, NumberFieldOptions options) {
-        State<double> value = mutableStateOf(number);
+        State<double> value(number);
         Scene s(elementRoot([value, options]() -> Element { return NumberField(value, options); }));
         s.composer.handleKeyDown(Key::Tab);
         for (const Key key : {Key::Left, Key::Home, Key::Right, Key::End, Key::Enter}) {
@@ -151,7 +151,7 @@ void test_looking_keeps_the_value() {
 
 // Enter shows an edited number the way the field does, with its decimals.
 void test_enter_tidies_an_edit() {
-    State<double> value = mutableStateOf(1.0);
+    State<double> value(1.0);
     Scene s(elementRoot([value]() -> Element { return NumberField(value, {.decimals = 2}); }));
     s.composer.handleKeyDown(Key::Tab);
     clearField(s);
