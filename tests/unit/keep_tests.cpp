@@ -1,4 +1,4 @@
-// Miune - tests for what a part keeps: watch, watchAcrossThreads, store, storeResultOf.
+// Miune - tests for what a part keeps: watch, watchAcrossThreads, keep, keepResultOf.
 
 #include <cstddef>
 #include <cstdio>
@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "miune/core/element.hpp"
-#include "miune/core/shared_state.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/cross_thread_state.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
@@ -94,11 +94,11 @@ template Element Gauge(int);
     static_assert(MAY_WATCH_HERE);
     [[maybe_unused]] const auto lambda = [] { static_assert(MAY_WATCH_HERE); };
     static_assert(std::is_same_v<decltype(watch(1)), State<int>>);
-    static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), SharedState<int>>);
-    static_assert(std::is_same_v<decltype(store<Engine>(1)), Engine&>);
-    static_assert(std::is_same_v<decltype(storeResultOf([] { return 1; })), StoredResult<int>>);
+    static_assert(std::is_same_v<decltype(watchAcrossThreads(1)), CrossThreadState<int>>);
+    static_assert(std::is_same_v<decltype(keep<Engine>(1)), Engine&>);
+    static_assert(std::is_same_v<decltype(keepResultOf([] { return 1; })), KeptResult<int>>);
     static_assert(
-        std::is_same_v<decltype(storeResultOf([] { return 1; }).value()), const int&>);
+        std::is_same_v<decltype(keepResultOf([] { return 1; }).value()), const int&>);
     return Text("types");
 }
 
@@ -136,7 +136,7 @@ void test_store_keeps_one_object() {
     test::Scene scene(elementRoot([&] {
         return If(shown, [&] {
             ++runs;
-            auto& engine = store<Engine>(5);
+            auto& engine = keep<Engine>(5);
             if (first == nullptr) {
                 first = &engine;
             }
@@ -159,12 +159,12 @@ void test_store_keeps_one_object() {
     CHECK(Engine::destroyed == 1);
 }
 
-// A type that can be copied may be stored too.
+// A type that can be copied may be kept too.
 void test_store_a_vector() {
     const auto redraw = State(0);
     std::size_t size = 0;
     test::Scene scene(elementRoot([&] {
-        auto& seen = store<std::vector<int>>();
+        auto& seen = keep<std::vector<int>>();
         seen.push_back(redraw);
         size = seen.size();
         return Text("seen");
@@ -180,7 +180,7 @@ void test_result_is_made_once() {
     const int* first = nullptr;
     const auto redraw = State(0);
     test::Scene scene(elementRoot([&] {
-        const auto items = storeResultOf([&] {
+        const auto items = keepResultOf([&] {
             ++calls;
             return std::vector<int>{1, 2, 3};
         });
@@ -197,16 +197,16 @@ void test_result_is_made_once() {
     CHECK(scene.canvas.findText("3/1") != nullptr);
 }
 
-// The last one made goes first, so a thread may use an object stored above it.
+// The last one made goes first, so a thread may use an object kept above it.
 void test_destroyed_in_reverse_order() {
     std::string log;
     const auto shown = State(true);
     {
         test::Scene scene(elementRoot([&] {
             return If(shown, [&] {
-                store<Witness>(log, 'a');
-                store<Witness>(log, 'b');
-                store<Witness>(log, 'c');
+                keep<Witness>(log, 'a');
+                keep<Witness>(log, 'b');
+                keep<Witness>(log, 'c');
                 return Text("kept");
             });
         }));
@@ -228,11 +228,11 @@ void test_inner_parts_go_first() {
     std::string log;
     const auto shown = State(true);
     const auto Panel = [&log] {
-        store<Witness>(log, 'i');
+        keep<Witness>(log, 'i');
         return Text("panel");
     };
     const auto Screen = [&log, &shown, &Panel] {
-        store<Witness>(log, 'o');
+        keep<Witness>(log, 'o');
         return Column(If(shown, Panel), Section(Panel));
     };
     {
@@ -250,7 +250,7 @@ void test_close() {
     int runs = 0;
     test::Scene scene(elementRoot([&] {
         ++runs;
-        store<Witness>(log, 'o');
+        keep<Witness>(log, 'o');
         return Text("screen");
     }));
     scene.composer.close();
@@ -370,9 +370,9 @@ void test_store_in_an_if() {
     test::Scene scene(elementRoot([&log, turbo] {
         std::string names;
         if (turbo.value()) {
-            names += store<Tracked>(log, "boost").name + " ";
+            names += keep<Tracked>(log, "boost").name + " ";
         }
-        names += store<Tracked>(log, "engine").name;
+        names += keep<Tracked>(log, "engine").name;
         return Text(names);
     }));
     turbo = true;
@@ -391,8 +391,8 @@ void test_section_in_an_if_goes_before_what_it_uses() {
     std::vector<std::string> log;
     test::Scene scene(elementRoot([&log, turbo]() -> Element {
         if (turbo.value()) {
-            store<Tracked>(log, "outer");
-            return Column(Section([&log] { return Text(store<Tracked>(log, "inner").name); }));
+            keep<Tracked>(log, "outer");
+            return Column(Section([&log] { return Text(keep<Tracked>(log, "inner").name); }));
         }
         return Text("off");
     }));
@@ -419,7 +419,7 @@ void test_function_called_twice() {
     both = true;
     scene.frame();
     CHECK(contains(scene.errors, "ran twice in one run of a section"));
-    CHECK(contains(scene.errors, "store_tests.cpp:"));
+    CHECK(contains(scene.errors, "keep_tests.cpp:"));
     CHECK(scene.canvas.findText("rear 1") != nullptr);   // the last good screen stays
 
     scene.errors.clear();
@@ -446,7 +446,7 @@ void test_loop_is_an_error() {
         int sum = 0;
         for (int i = 0; i < count.value(); ++i) {
             sum += watch(i + 1).value();
-            store<Engine>(i);
+            keep<Engine>(i);
         }
         return Text("sum " + std::to_string(sum));
     }));
@@ -519,7 +519,7 @@ void test_state_written_by_another_thread() {
 }
 
 void test_across_threads() {
-    std::optional<SharedState<int>> shared;
+    std::optional<CrossThreadState<int>> shared;
     test::Scene scene(elementRoot([&shared] {
         const auto percent = watchAcrossThreads(0);
         shared = percent;

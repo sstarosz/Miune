@@ -35,7 +35,7 @@ so an idle window costs **zero** GPU work.
 - **Targeted recomposition** — a state write re-runs only the groups that
   read it; parents and siblings are untouched (verified by tests).
 - **Grouped composition** — every section is its own recomposition
-  boundary; `store` keeps an object in it.
+  boundary; `keep` keeps an object in it.
 - **Reconciliation** — nodes are matched positionally (+ optional
   `Modifier.key(...)`) and reused across recomposition, preserving
   interaction state (hover/pressed).
@@ -131,7 +131,7 @@ so an idle window costs **zero** GPU work.
 - **Section threads** — `startSectionThread(f)` starts a thread that ends with its section,
   `prepareSectionThread(f)` one that waits for `startThread()`; the section shows what
   the thread publishes.
-- **Threads** — `SharedState<T>` can be written on any thread and wakes the
+- **Threads** — `CrossThreadState<T>` can be written on any thread and wakes the
   window; `App::post(fn)` runs a function on the UI thread.
 - **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
   repaint only when dirty, DPI-aware (logical DIPs).
@@ -142,7 +142,7 @@ so an idle window costs **zero** GPU work.
   sections, keyed lists, coroutines, mouse input) with a deterministic RNG,
   interleaving state writes, input events, and coroutine ticks, and asserts
   engine invariants after every pass (no error reports, bounded node/group
-  counts, stable `store` objects). Runs in `ctest` and under ASan/UBSan in
+  counts, stable `keep` objects). Runs in `ctest` and under ASan/UBSan in
   CI; stress it locally with
   `build\tests\Release\miune_fuzz_tests.exe --iterations 200000 --seed 7 --sections 32`.
 - **Visual/golden tests** — `visual_tests` renders scenes with a software
@@ -271,7 +271,7 @@ Rules of the road:
   ```
 - `For(count, fn)` repeats an element a number of times. Its number is its key.
 - A container does not take a `std::vector<Element>`: a list is always a `ForEach` or a `For`.
-- `watch`, `store` and `storeResultOf` keep something for as long as the section
+- `watch`, `keep` and `keepResultOf` keep something for as long as the section
   is on the screen: see [What a section keeps](#what-a-section-keeps).
 - **Section coroutines:** `startSectionCoroutine(fn)` runs a C++20 coroutine on the UI thread for as
   long as the section is on the screen, or until an `if` around the call turns off:
@@ -293,14 +293,14 @@ Rules of the road:
   `const State<int> depth{0};`, and pass
   it in with `Section(fn, args...)` — `State` copies share the same
   storage, so reads and writes propagate both ways. On another thread, use a
-  [`SharedState`](#data-from-other-threads). There is no
+  [`CrossThreadState`](#data-from-other-threads). There is no
   global state: what the whole app needs goes in the top section, which passes it down. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
   factory callbacks, and the blocks of `startSectionCoroutine` — capture state by
   value (State handles are cheap copies that share the same storage). No
   `mutable` needed: a captured `State` can be written.
 - `elementRoot` reuses the exact `emit`/`scopedContent`/`section` machinery,
-  so targeted recomposition, `store`, reconciliation, and dependency
+  so targeted recomposition, `keep`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
   an argument form — `cfg.root = elementRoot(MainScreen, passes, groups, ...)`
   — so `main()` needs no lambda wrapper for the root.
@@ -342,13 +342,13 @@ const Choice mine = choice.copy();               // a copy to keep
 - **A reference** from `value()` or `const Track& now = track;` is good until the next write.
 - **`auto now = count;`** is a second handle to the same state, not its value. Write
   `const int now = count;` for the value.
-- **A `SharedState`** is read only with `copy()`, and written with `=`, `+=`, `-=`, `++`, `--` and
+- **A `CrossThreadState`** is read only with `copy()`, and written with `=`, `+=`, `-=`, `++`, `--` and
   `update`, each in one step.
   Another thread may write it at any moment, so `view.value()`, `if (view)` and `view + 1` do
   not compile. A copy of a small value costs little; keep a large one in a
-  `SharedState<std::shared_ptr<const T>>`.
+  `CrossThreadState<std::shared_ptr<const T>>`.
 - **Another thread** that writes a `State` on the screen gets a `std::logic_error`. A value that
-  other threads write is a `SharedState`, or `watchAcrossThreads()`.
+  other threads write is a `CrossThreadState`, or `watchAcrossThreads()`.
 
 ## Sections
 
@@ -390,7 +390,7 @@ A section with arguments gets its own copy of each. `Section(Fill, list)` does n
 change something of the caller.
 
 To *redraw* is to run the function again. The sections inside run again too, also when nothing
-changed for them. So keep slow work out of a section: use `storeResultOf(load)` or a section thread.
+changed for them. So keep slow work out of a section: use `keepResultOf(load)` or a section thread.
 
 ## What a section keeps
 
@@ -400,21 +400,21 @@ run to the next, and each name says what happens to it:
 ```cpp
 const auto page = watch(Page::map);              // a change redraws
 const auto view = watchAcrossThreads(View{});    // the same, and any thread may write it
-const auto items = storeResultOf(loadItems);     // called once, only read
-auto& engine = store<Engine>(items.value());     // changes freely, never redraws
+const auto items = keepResultOf(loadItems);      // called once, only read
+auto& engine = keep<Engine>(items.value());      // changes freely, never redraws
 ```
 
-- **`store<T>(args...)`** makes one `T` from `args` and returns a reference to it. `T` may
+- **`keep<T>(args...)`** makes one `T` from `args` and returns a reference to it. `T` may
   be a type that cannot be copied or moved. Write `auto&`: without the `&`, a type
   that can be copied is copied, and changes to the copy are lost.
-- **`storeResultOf(load)`** takes the function itself. `storeResultOf(load())` does not
+- **`keepResultOf(load)`** takes the function itself. `keepResultOf(load())` does not
   compile, because it would do the work again on every run.
 - **`watch(value)`** computes `value` on every run and uses it only the first time, so
   keep it cheap.
 - **Lifetime:** they are destroyed when the section leaves the screen, or when the window
   closes, before `App::run()` returns. Sections inside go before the section around them,
-  and within one section the last one made goes first. So a stored thread may use an object
-  stored above it, and an inner section may use what an outer one stores.
+  and within one section the last one made goes first. So a kept thread may use an object
+  kept above it, and an inner section may use what an outer one keeps.
 - **In an `if`:** what a call keeps is destroyed when the section runs without reaching the
   call, and made anew the next time. To keep a value while it is hidden, call `watch` above
   the `if`.
@@ -711,7 +711,7 @@ SegmentedButtons(sim.status().speed, [](Speed s) { sim.send(SetSpeed{s}); },
 ```
 
 The value must come from something that recomposes the UI when it changes, such
-as a `State` or a `SharedState`. A value that is not among the options selects
+as a `State` or a `CrossThreadState`. A value that is not among the options selects
 none. The widgets also take an index and a list of labels
 (`Dropdown(index, {"Tug", "Ferry"})`), where any number that is not an index,
 such as `-1`, selects none.
@@ -808,7 +808,7 @@ static Element LevelMeter(State<float> level) {
   fractions; `{x * w, 0, 1, d.height()}` takes ints and floats mixed.
 - **State** read in `onDraw` counts as read by the section that built the
   element, so a write repaints it. `currentTheme()` works too. Capture by
-  value, and do not write state or call `watch` or `store` in `onDraw`.
+  value, and do not write state or call `watch` or `keep` in `onDraw`.
 - **Size:** a `DrawArea` has none of its own; set it with `size`, `height`,
   `fillMaxWidth`, `weight` and so on.
 - A throwing `onDraw` is reported through `onError` and skipped.
@@ -892,7 +892,7 @@ every frame: the GPU keeps its copy.
 
 ```cpp
 static Element Map(State<Affine2D> view) {
-    const auto land = storeResultOf([] { return Mesh::polygons({coast(), lake(), island()}); });
+    const auto land = keepResultOf([] { return Mesh::polygons({coast(), lake(), island()}); });
     return DrawArea(
         Modifier{}.fillMaxWidth().weight(1),
         [view, land](DrawScope& d) {
@@ -923,7 +923,7 @@ static Element Map(State<Affine2D> view) {
 x, with labeled axes, a grid and a legend:
 
 ```cpp
-static Element Rudder(SharedState<PlotSeries> angle, SharedState<PlotSeries> order) {
+static Element Rudder(CrossThreadState<PlotSeries> angle, CrossThreadState<PlotSeries> order) {
     return LinePlot({angle.copy(), order.copy()},
                     Modifier{}.fillMaxWidth().height(160),
                     {.window = 60, .minY = -35, .maxY = 35,
@@ -931,7 +931,7 @@ static Element Rudder(SharedState<PlotSeries> angle, SharedState<PlotSeries> ord
 }
 
 // in main():
-const SharedState<PlotSeries> angle(PlotSeries{.label = "Rudder"});
+const CrossThreadState<PlotSeries> angle(PlotSeries{.label = "Rudder"});
 // on any thread, for every new value:
 angle.update([&](PlotSeries& s) {
     s.points.push_back({seconds, degrees});
@@ -1093,7 +1093,7 @@ Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder
 ## Threads that belong to a section
 
 `startSectionThread(f)` starts a thread that runs `f` and shows its result in the section. The
-app needs no lock, no join and no `SharedState` for it:
+app needs no lock, no join and no `CrossThreadState` for it:
 
 ```cpp
 void Measure(WorkerThread<Reading>& worker) {
@@ -1154,9 +1154,9 @@ static Element ExportButton() {
   the first one it is `T{}`.
 - **`publish(value)`** copies the value, or moves it with `std::move`. Of several in one
   frame only the newest is shown, so publish a large value less often.
-- **What it may use:** the thread ends before anything that the section stored above it is
+- **What it may use:** the thread ends before anything that the section keeps above it is
   destroyed, so a lambda may capture that by reference. What both threads use needs a
-  lock or a `SharedState`.
+  lock or a `CrossThreadState`.
 - **Arguments** are copied for the thread. `std::string_view`, `const char*` and `T&` do not
   compile.
 - **An exception** in the function goes to the error handler, and the thread has ended.
@@ -1166,16 +1166,16 @@ static Element ExportButton() {
 
 ## Data from other threads
 
-A `State` belongs to the UI thread. A `SharedState` may be written and read on
+A `State` belongs to the UI thread. A `CrossThreadState` may be written and read on
 any thread, and a write wakes the window:
 
 ```cpp
-static Element Speed(SharedState<float> knots) {
+static Element Speed(CrossThreadState<float> knots) {
     return Text("Speed: {:.1f}", knots.copy());
 }
 
 int main() {
-    const SharedState<float> knots(0.f);
+    const CrossThreadState<float> knots(0.f);
     std::atomic<bool> stop{false};
     std::thread sensor([&] { while (!stop) knots = readSensor(); });
     const int code = App(Modifier{}.title("Speed"), elementRoot(Speed, knots)).run();
@@ -1199,7 +1199,7 @@ int main() {
 - **Inside a section**, `watchAcrossThreads(v)` makes one. For work that belongs to
   the screen, [a section thread](#threads-that-belong-to-a-section) needs no lock and no join.
 - **Large values** are copied when read and written; share them with a
-  `SharedState<std::shared_ptr<const T>>`.
+  `CrossThreadState<std::shared_ptr<const T>>`.
 
 `app.post(fn)` runs a function on the UI thread instead, for a one-time event or
 to write a `State`. Every function runs, in the order posted. The `App` has to
@@ -1319,8 +1319,8 @@ enclosing frame has returned.
 |----------------------------|-------------------------------------------------|
 | `@Composable fun`          | section: a function returning `Element`         |
 | `mutableStateOf`           | `watch`, or `State<T>` outside of a section     |
-| `remember`                 | `store<T>(args...)`, `storeResultOf(function)`  |
-| `MutableStateFlow`         | `SharedState<T>` (written on any thread)        |
+| `remember`                 | `keep<T>(args...)`, `keepResultOf(function)`   |
+| `MutableStateFlow`         | `CrossThreadState<T>` (written on any thread)        |
 | `produceState`             | `startSectionThread(f)` (on a thread of its own) |
 | slot table / groups        | `Group` per section call site                |
 | recomposition              | dirty groups re-run in `Composer::update()`     |

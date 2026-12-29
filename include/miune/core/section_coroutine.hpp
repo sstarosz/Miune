@@ -33,7 +33,7 @@
 #include <utility>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/shared_state.hpp"
+#include "miune/core/cross_thread_state.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -56,14 +56,14 @@ inline thread_local std::function<void(std::exception_ptr)> tlsCoroutineOnError;
 // changed key recomposes the section and restarts the coroutine.
 template <typename T> struct RestartKeyValue { using type = T; };
 template <typename T> struct RestartKeyValue<State<T>> { using type = T; };
-template <typename T> struct RestartKeyValue<SharedState<T>> { using type = T; };
+template <typename T> struct RestartKeyValue<CrossThreadState<T>> { using type = T; };
 
 template <typename T>
 const T& restartKeyValue(const T& key) { return key; }
 template <typename T>
 T restartKeyValue(const State<T>& key) { return key.copy(); }
 template <typename T>
-T restartKeyValue(const SharedState<T>& key) { return key.copy(); }
+T restartKeyValue(const CrossThreadState<T>& key) { return key.copy(); }
 
 // One startSectionCoroutine() call of a section, which keeps it. It ends with the section,
 // or when a run of the section does not reach the call.

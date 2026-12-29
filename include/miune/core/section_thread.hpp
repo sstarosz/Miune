@@ -39,7 +39,7 @@
 #include "miune/core/composer.hpp"
 #include "miune/core/post_queue.hpp"
 #include "miune/core/state.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 
 namespace miune { inline namespace v1 {
 

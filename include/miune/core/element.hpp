@@ -58,7 +58,7 @@
 #include <vector>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
 
@@ -204,7 +204,7 @@ inline Element Spacer(Modifier m = {}) {
 // on every repaint, after the section has returned: capture by value.
 // States and currentTheme() read in it belong to the section that built the
 // element, so a write recomposes that section and draws again. Do not write
-// state or call watch() or store() in onDraw.
+// state or call watch() or keep() in onDraw.
 inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
     return Element(std::make_unique<DrawAreaNode>(std::move(m), std::move(onDraw)));
 }
@@ -412,10 +412,10 @@ namespace detail {
 // nothing).
 inline void materialize(ComposeScope& s, Element& e);
 }
-// Call is another type for each call in the code, as in store().
+// Call is another type for each call in the code, as in keep().
 template <typename Call = decltype([] {}), typename F>
 inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
-    const auto scroll = store<State<int>, Call>(0);
+    const auto scroll = keep<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -436,7 +436,7 @@ inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory
 template <typename Call = decltype([] {}), typename F>
 inline void LazyColumn(ComposeScope& s, const Modifier& m, int itemCount,
                        int itemHeight, F&& factory) {
-    const auto scroll = store<State<int>, Call>(0);
+    const auto scroll = keep<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;
     w->itemHeight = itemHeight;
@@ -787,7 +787,7 @@ inline Element WithTheme(const Theme& t, Children&&... children) {
     // Stable, observable theme storage for this call site, kept in the
     // enclosing group. Update it when the requested theme changes — the write
     // notifies every group that read themed defaults.
-    const auto kept = store<State<Theme>, Call>(t);
+    const auto kept = keep<State<Theme>, Call>(t);
     if (kept.value() != t) kept = t;
 
     Element e(std::make_unique<ThemeNode>(kept));  // shares storage

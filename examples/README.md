@@ -31,7 +31,7 @@ dragged.
 [`live/main.cpp`](live/main.cpp) · `miune_live_demo`
 
 A worker thread measures a signal a thousand times a second and publishes it
-through a `SharedState`. A `LinePlot` shows the newest seconds. The button runs
+through a `CrossThreadState`. A `LinePlot` shows the newest seconds. The button runs
 a slow job on another thread, which reports back the same way.
 
 ![The live data example](../docs/images/examples/example-live.png)

@@ -839,10 +839,10 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 } // namespace detail
 
 // Lines over a common x axis, with labeled axes, a grid, and a legend for the
-// series that have a label. Read the data from a State or SharedState in the
+// series that have a label. Read the data from a State or CrossThreadState in the
 // section, and the plot follows it:
 //
-//   static Element Speed(SharedState<PlotSeries> speed) {
+//   static Element Speed(CrossThreadState<PlotSeries> speed) {
 //       return LinePlot({speed.copy()}, Modifier{}.fillMaxWidth().height(160),
 //                       {.window = 60,   // the last minute
 //                        .xTitle = "Time (s)", .yTitle = "Speed (kn)"});

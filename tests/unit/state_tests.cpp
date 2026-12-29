@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "miune/core/element.hpp"
-#include "miune/core/shared_state.hpp"
+#include "miune/core/cross_thread_state.hpp"
 #include "miune/core/state.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
@@ -52,14 +52,14 @@ struct Track {
 
 static_assert(std::is_same_v<decltype(State<Track>().value()), const Track&>);
 static_assert(std::is_same_v<decltype(State<Track>().copy()), Track>);
-static_assert(std::is_same_v<decltype(SharedState<Track>().copy()), Track>);
+static_assert(std::is_same_v<decltype(CrossThreadState<Track>().copy()), Track>);
 
-// Another thread may write a SharedState at any moment, so it hands out no
+// Another thread may write a CrossThreadState at any moment, so it hands out no
 // reference to its value.
 template <typename S>
 concept HasValue = requires(const S& state) { state.value(); };
 static_assert(HasValue<State<Track>>);
-static_assert(!HasValue<SharedState<Track>>);
+static_assert(!HasValue<CrossThreadState<Track>>);
 
 // A State reads as its value without a copy, except from a temporary, which may
 // take its value with it.
@@ -79,17 +79,17 @@ template <typename S>
 concept CanIncrement = requires(const S& state) { ++state; };
 static_assert(CanIncrement<State<int>>);
 static_assert(!CanIncrement<State<std::string>>);
-static_assert(CanIncrement<SharedState<int>>);
-static_assert(!CanIncrement<SharedState<std::string>>);
+static_assert(CanIncrement<CrossThreadState<int>>);
+static_assert(!CanIncrement<CrossThreadState<std::string>>);
 
 // A state does not look like a pointer, and a shared one is read only with copy().
 template <class S>
 concept LooksLikeAPointer = requires(const S& s) { s.get(); } || requires(const S& s) { *s; } ||
                             requires(const S& s) { s.operator->(); };
 static_assert(!LooksLikeAPointer<State<int>>);
-static_assert(!LooksLikeAPointer<SharedState<int>>);
+static_assert(!LooksLikeAPointer<CrossThreadState<int>>);
 static_assert(std::is_convertible_v<State<bool>, bool>);
-static_assert(!std::is_convertible_v<SharedState<bool>, bool>);
+static_assert(!std::is_convertible_v<CrossThreadState<bool>, bool>);
 
 void test_reads_as_its_value() {
     const auto track = State(Track{});
@@ -181,7 +181,7 @@ void test_set() {
 
 // While a section is built, a state that other threads write stays the same.
 void test_shared_copy_in_a_section() {
-    const SharedState<int> count(5);
+    const CrossThreadState<int> count(5);
     int first = 0, second = 0;
     test::Scene scene(elementRoot([&] {
         first = count.copy();
@@ -196,7 +196,7 @@ void test_shared_copy_in_a_section() {
 
 // A write on another thread redraws the section that read a copy.
 void test_shared_copy_redraws() {
-    const SharedState<Track> track;
+    const CrossThreadState<Track> track;
     test::Scene scene(elementRoot(
         [track] { return Text(std::to_string(track.copy().points.size()) + " points"); }));
     CHECK(scene.canvas.findText("0 points") != nullptr);
@@ -209,7 +209,7 @@ void test_shared_copy_redraws() {
 
 // An action and another thread get the newest value.
 void test_shared_copy_elsewhere() {
-    const SharedState<int> count(5);
+    const CrossThreadState<int> count(5);
     int inAction = 0;
     test::Scene scene(elementRoot([&] {
         return Button("read", Modifier{}.clickable([&] { inAction = count.copy(); }));

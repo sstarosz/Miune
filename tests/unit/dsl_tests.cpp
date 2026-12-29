@@ -2,7 +2,7 @@
 //
 // Verifies that the DSL front-end (no content lambdas, no ComposeScope
 // parameter) produces exactly the same engine behavior as the classic API:
-// targeted recomposition, store() persistence, reconciliation/node reuse,
+// targeted recomposition, keep() persistence, reconciliation/node reuse,
 // conditional content, layout, input, and draw order.
 
 #include <cstdio>
@@ -268,7 +268,7 @@ static void test_dsl_parent_recomposes_first() {
     std::printf("ok: DSL parent recomposes before its sections\n");
 }
 
-// store() and watch() persist across recomposition of a section.
+// keep() and watch() persist across recomposition of a section.
 static void test_dsl_store() {
     int factoryCalls = 0;
     auto tick = State(0);
@@ -276,7 +276,7 @@ static void test_dsl_store() {
 
     auto section = [&]() -> Element {
         tick.value();
-        auto& v = store<int>(storeResultOf([&] { ++factoryCalls; return 5; }).value());
+        auto& v = keep<int>(keepResultOf([&] { ++factoryCalls; return 5; }).value());
         v = v + 1;
         captured = watch(100);
         return Text(std::to_string(v));
@@ -298,7 +298,7 @@ static void test_dsl_store() {
     tick.set(2);
     comp.update();
     CHECK(factoryCalls == 1);
-    std::printf("ok: DSL store persists across recomposition\n");
+    std::printf("ok: DSL keep persists across recomposition\n");
 }
 
 // Click callbacks work and the emitted node is reused across recomposition

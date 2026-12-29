@@ -413,7 +413,7 @@ static void test_coroutine_ends_before_what_it_uses() {
     };
     {
         Composer comp(elementRoot([&ended]() -> Element {
-            store<Note>(&ended, "engine");
+            keep<Note>(&ended, "engine");
             startSectionCoroutine([&ended]() -> Coroutine {
                 const Note note(&ended, "coroutine");
                 co_await delay(10);

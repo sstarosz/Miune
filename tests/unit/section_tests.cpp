@@ -5,7 +5,7 @@
 #include <string>
 
 #include "miune/core/element.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
@@ -114,7 +114,7 @@ void test_what_a_section_keeps_goes_with_it() {
     int destroyed = 0;
     const auto open = State(true);
     const auto section = [&destroyed] {
-        store<Kept>(destroyed);
+        keep<Kept>(destroyed);
         return Inner("inside");
     };
     test::Scene scene(elementRoot([&] { return Column(If(open, section)); }));

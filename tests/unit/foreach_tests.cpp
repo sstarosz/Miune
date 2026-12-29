@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "miune/core/element.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
@@ -84,7 +84,7 @@ void test_removed_row_is_destroyed() {
     const State<Ships> ships{threeShips()};
     test::Scene scene(elementRoot([ships, &ended] {
         return Column(ForEach(ships.value(), keyedBy(&Ship::id), [&ended](const Ship& ship) {
-            store<Life>(ended, ship.id);
+            keep<Life>(ended, ship.id);
             return Text(ship.name);
         }));
     }));

@@ -1,4 +1,4 @@
-// Miune: headless tests for Composer::post and SharedState, with real threads.
+// Miune: headless tests for Composer::post and CrossThreadState, with real threads.
 // The host is played by the test: it runs runPosted() and update() itself.
 
 #include <atomic>
@@ -77,7 +77,7 @@ static void test_wake() {
 }
 
 static void test_write_recomposes_readers() {
-    SharedState<int> value(1);
+    CrossThreadState<int> value(1);
     int seen = 0, runs = 0, otherRuns = 0;
     Composer comp(elementRoot([&]() -> Element {
         return Column(Section([&] {
@@ -153,7 +153,7 @@ static void test_one_value_per_frame() {
 
 // What is not on the screen does not wake the window.
 static void test_hidden_reader_sleeps() {
-    SharedState<int> value(0);
+    CrossThreadState<int> value(0);
     auto visible = State(true);
     int seen = -1;
     Composer comp(elementRoot([&]() -> Element {
@@ -183,7 +183,7 @@ static void test_hidden_reader_sleeps() {
 }
 
 static void test_outlives_composer() {
-    SharedState<int> value(5);
+    CrossThreadState<int> value(5);
     int seen = 0;
     for (int round = 0; round < 3; ++round) {
         Composer comp(elementRoot([&]() -> Element {
@@ -198,9 +198,9 @@ static void test_outlives_composer() {
     CHECK(value.copy() == 100);
 }
 
-// A State used as a coroutine key restarts the coroutine; so does a SharedState.
+// A State used as a coroutine key restarts the coroutine; so does a CrossThreadState.
 static void test_coroutine_key() {
-    SharedState<int> job(1);
+    CrossThreadState<int> job(1);
     std::vector<int> started;
     Composer comp(elementRoot([&]() -> Element {
         startSectionCoroutine(job, [&]() -> Coroutine {
@@ -218,7 +218,7 @@ static void test_coroutine_key() {
 
 // ++ and += read and write in one step, so no step of another thread is lost.
 static void test_no_step_is_lost() {
-    const SharedState<int> total(0);
+    const CrossThreadState<int> total(0);
     {
         const auto count = [total] {
             for (int i = 0; i < 20000; ++i) {
@@ -234,7 +234,7 @@ static void test_no_step_is_lost() {
     CHECK(total.copy() == 80000);
 
     // Every thread gets a number of its own.
-    const SharedState<int> next(0);
+    const CrossThreadState<int> next(0);
     std::atomic<long long> sum{0};
     {
         const auto take = [next, &sum] {
@@ -251,7 +251,7 @@ static void test_no_step_is_lost() {
     CHECK(next-- == 2001 && --next == 1999);
     CHECK((next -= 9) == 1990 && (next += 10) == 2000);
 
-    const SharedState<std::string> text("a");
+    const CrossThreadState<std::string> text("a");
     text += "b";
     static_assert(std::is_void_v<decltype(text += "b")>);   // no hidden copy
     CHECK(text.copy() == "ab");
@@ -264,8 +264,8 @@ static void test_threads() {
     std::atomic<int> finished{0};
     std::atomic<bool> bad{false};
     for (int round = 0; round < 40; ++round) {
-        SharedState<int> total(0);
-        SharedState<std::string> text(std::string(40, 'a'));
+        CrossThreadState<int> total(0);
+        CrossThreadState<std::string> text(std::string(40, 'a'));
         std::vector<std::thread> threads;
         for (int w = 0; w < 2; ++w)
             threads.emplace_back([total, text, w] {
@@ -301,24 +301,24 @@ static void test_threads() {
                 (void)u;
                 ++finished;
             });
-        total = SharedState<int>(0);   // the threads hold the last copies
-        text = SharedState<std::string>();
+        total = CrossThreadState<int>(0);   // the threads hold the last copies
+        text = CrossThreadState<std::string>();
         for (auto& t : threads) t.join();
     }
     CHECK(finished == 80);   // no wake-up was lost, or a loop would still run
     CHECK(!bad);
 }
 
-// A section reads a SharedState that it keeps no copy of, and another thread
+// A section reads a CrossThreadState that it keeps no copy of, and another thread
 // drops the last one while the window is busy with the readers.
 static void test_last_copy_dropped_elsewhere() {
     std::mutex mutex;
-    SharedState<int> current(0);   // guarded by mutex
+    CrossThreadState<int> current(0);   // guarded by mutex
     std::atomic<bool> stop{false};
     std::atomic<int> dropped{0};
     std::thread worker([&] {
         for (int i = 1; !stop; ++i) {
-            SharedState<int> old(i);
+            CrossThreadState<int> old(i);
             {
                 const std::lock_guard lock(mutex);
                 std::swap(old, current);
@@ -331,7 +331,7 @@ static void test_last_copy_dropped_elsewhere() {
         auto again = State(0);
         int seen = 0;
         Composer comp(elementRoot([&]() -> Element {
-            SharedState<int> mine;
+            CrossThreadState<int> mine;
             {
                 const std::lock_guard lock(mutex);
                 mine = current;

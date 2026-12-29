@@ -106,7 +106,7 @@ private:
 //   count = count + 1;                // write
 //   count += 1;                       // write
 //
-// Only for the UI thread. Other threads write a SharedState, or use App::post.
+// Only for the UI thread. Other threads write a CrossThreadState, or use App::post.
 //
 // Like a pointer, a const State can still be written: what is const is the
 // handle, not the value. A lambda that captured it needs no `mutable`:
