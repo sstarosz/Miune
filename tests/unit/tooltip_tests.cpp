@@ -39,13 +39,13 @@ void test_shows_after_a_rest() {
     Scene s(elementRoot(Screen), 400, 300);
     s.composer.handleMouseMove(10, 10);
     s.frame();
-    CHECK(s.composer.nextEffectDeadlineMs() == 500); // the wait started at 0
+    CHECK(s.composer.nextCoroutineDeadlineMs() == 500); // the wait started at 0
     s.advance(499);
     CHECK(!s.canvas.findText("How fast it goes"));
     CHECK(s.advance(1));
     CHECK(s.canvas.findText("How fast it goes"));
     CHECK(s.composer.tooltipNode() != nullptr);
-    CHECK(s.composer.nextEffectDeadlineMs() == -1); // nothing to wait for
+    CHECK(s.composer.nextCoroutineDeadlineMs() == -1); // nothing to wait for
     // Below the pointer, on top of everything.
     const Rect r = s.composer.tooltipRect();
     CHECK(r.x == 10 && r.y == 30);
@@ -89,7 +89,7 @@ void test_press_hides() {
     CHECK(!s.canvas.findText("How fast it goes"));
     s.advance(1000); // not again while the pointer stays
     CHECK(!s.canvas.findText("How fast it goes"));
-    CHECK(s.composer.nextEffectDeadlineMs() == -1);
+    CHECK(s.composer.nextCoroutineDeadlineMs() == -1);
     s.composer.handleMouseMove(10, 50);
     s.advance(0);
     s.advance(500);
@@ -122,9 +122,9 @@ void test_wraps_and_stays_inside() {
 }
 
 void test_element_goes_away() {
-    State<bool> shown = mutableStateOf(true);
+    State<bool> shown = State(true);
     Scene s(elementRoot([shown]() -> Element {
-                return Column(If(shown.get(), Box(Modifier{}.height(40).tooltip("tip"), Text("a"))),
+                return Column(If(shown.value(), Box(Modifier{}.height(40).tooltip("tip"), Text("a"))),
                               Text("b"));
             }),
             400,
