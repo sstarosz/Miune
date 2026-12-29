@@ -209,7 +209,7 @@ bool restsWhenIdle(OffscreenView &view, const Screen &screen) {
         }
     };
     check(!view.frame() && !view.advance(1000), "a screen at rest is drawn again");
-    check(view.composer().nextEffectDeadlineMs() < 0, "a screen at rest wakes the window");
+    check(view.composer().nextCoroutineDeadlineMs() < 0, "a screen at rest wakes the window");
     view.composer().handleMouseMove(kWidth / 2, kHeight / 2);
     view.frame();
     view.composer().handleMouseMove(kWidth / 2 + 1, kHeight / 2);
