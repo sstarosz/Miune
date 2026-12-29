@@ -68,7 +68,7 @@ While the version is 0.x, a minor release may break the API.
 - **`startSectionCoroutine()` works in an `if`.** Turning one on started the coroutine after it a second
   time, and reset what the sections below it keep. The same call twice in one run of a section, as in a
   loop, is an error, and so is a call outside of a section, which did nothing.
-- **`watch()` in a helper function does not compile**, unless it returns an `Element`. The same
+- **`watch()` and `keep()` in a helper function do not compile**, unless it returns an `Element`. The same
   goes for a global. The same `watch()` or `keep()` twice in one run of a section, as in a
   loop, is an error.
 - **`LazyColumn` and `WithTheme` keep their own state** when another one before them in the

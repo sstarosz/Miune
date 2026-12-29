@@ -533,7 +533,33 @@ void test_across_threads() {
 
 } // namespace
 
+// The arguments go to the constructor as they are: moved, by reference, and into an object
+// that cannot move itself.
+static void test_keep_forwards_arguments() {
+    struct Part {
+        Part(std::unique_ptr<int> size_, int& made, const std::string& name_)
+            : size(std::move(size_)), name(name_) {
+            ++made;
+        }
+        Part(const Part&) = delete;
+        std::unique_ptr<int> size;
+        std::string name;
+    };
+    int made = 0;
+    const State<int> redraws(0);
+    test::Scene s(elementRoot([&made, redraws]() -> Element {
+        const auto& part = keep<Part>(std::make_unique<int>(7), made, "mast");
+        return Text("{} {} {}", part.name, *part.size, redraws);
+    }));
+    CHECK(s.canvas.findText("mast 7 0") != nullptr);
+    redraws = 1;
+    s.frame();
+    CHECK(s.canvas.findText("mast 7 1") != nullptr);
+    CHECK(made == 1);
+}
+
 int main() {
+    test_keep_forwards_arguments();
     test_watch_redraws();
     test_store_keeps_one_object();
     test_store_a_vector();
