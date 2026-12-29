@@ -250,7 +250,19 @@ inline Element sidePanelNow(bool open,
     return e;
 }
 
-// Slides the panel out and back in over kSidePanelSlideMs as `open` changes.
+// Slides the panel out or back in, over kSidePanelSlideMs.
+inline SectionCoroutine slidePanel(bool open, State<float> shown) {
+    const float target = open ? 1.f : 0.f;
+    const float start = shown.value();
+    if (start == target) co_return;
+    const long long t0 = co_await withFrameMillis();
+    for (float f = 0.f; f < 1.f;) {
+        const long long now = co_await withFrameMillis();
+        f = std::min(1.f, static_cast<float>(now - t0) / kSidePanelSlideMs);
+        shown = start + (target - start) * f;
+    }
+}
+
 inline Element sidePanel(bool open,
                          std::function<void(bool)> setOpen,
                          SidePanelOptions o,
@@ -262,17 +274,7 @@ inline Element sidePanel(bool open,
                                              content = std::move(content),
                                              m = std::move(m)] {
         auto shown = watch(open ? 1.f : 0.f);
-        startSectionCoroutine(open, [shown, open]() -> SectionCoroutine {
-            const float target = open ? 1.f : 0.f;
-            const float start = shown.value();
-            if (start == target) co_return;
-            const long long t0 = co_await withFrameMillis();
-            for (float f = 0.f; f < 1.f;) {
-                const long long now = co_await withFrameMillis();
-                f = std::min(1.f, static_cast<float>(now - t0) / kSidePanelSlideMs);
-                shown = start + (target - start) * f;
-            }
-        });
+        startSectionCoroutine(slidePanel, open, shown);
         return sidePanelNow(open, shown.value(), setOpen, o, content, m);
     }));
 }

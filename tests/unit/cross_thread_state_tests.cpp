@@ -198,15 +198,15 @@ static void test_outlives_composer() {
     CHECK(value.copy() == 100);
 }
 
-// A State used as a coroutine key restarts the coroutine; so does a CrossThreadState.
-static void test_coroutine_key() {
+// The value of a CrossThreadState as an argument starts the coroutine again when it changes.
+static void test_coroutine_argument() {
     CrossThreadState<int> job(1);
     std::vector<int> started;
     Composer comp(elementRoot([&]() -> Element {
-        startSectionCoroutine(job, [&]() -> SectionCoroutine {
-            started.push_back(job.copy());
+        startSectionCoroutine([&started](int number) -> SectionCoroutine {
+            started.push_back(number);
             co_await delay(1000);
-        });
+        }, job.copy());
         return Text("x");
     }));
     comp.update();
@@ -357,7 +357,7 @@ int main() {
     test_one_value_per_frame();
     test_hidden_reader_sleeps();
     test_outlives_composer();
-    test_coroutine_key();
+    test_coroutine_argument();
     test_no_step_is_lost();
     test_threads();
     test_last_copy_dropped_elsewhere();

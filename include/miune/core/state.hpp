@@ -189,6 +189,9 @@ public:
     void set(const T& v) const { inner_->set(v); }
     void set(T&& v) const { inner_->set(std::move(v)); }
 
+    // Whether both are handles of one state, whatever its value is.
+    [[nodiscard]] bool isSameState(const State& other) const { return inner_ == other.inner_; }
+
 private:
     std::shared_ptr<MutableState<T>> inner_;
 };

@@ -139,14 +139,16 @@ using CardDataPtr = std::shared_ptr<CardData>;
 // rendered by always-present cards never change (no group recreation).
 int g_sentinelCounter = 0;
 
+SectionCoroutine Progress(CardDataPtr s, int idx) {
+    while (true) {
+        co_await delay(37 + idx * 7);
+        float p = s->progress + 0.05f;
+        s->progress = (p > 1.f) ? 0.f : p;
+    }
+}
+
 Element SectionCard(CardDataPtr s, int idx) {
-    startSectionCoroutine(idx, [s, idx]() mutable -> SectionCoroutine {
-        while (true) {
-            co_await delay(37 + idx * 7);
-            float p = s->progress + 0.05f;
-            s->progress = (p > 1.f) ? 0.f : p;
-        }
-    });
+    startSectionCoroutine(Progress, s, idx);
     const int sentinel = keepResultOf([] { return ++g_sentinelCounter; }).value();
     return Column(
         Modifier{}.fillMaxWidth().key("card-" + std::to_string(idx))

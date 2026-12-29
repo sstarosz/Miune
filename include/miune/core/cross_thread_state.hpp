@@ -134,6 +134,11 @@ public:
                                   "Write total -= 1, or read with total.copy() - 1.");
     }
 
+    // Whether both are handles of one state, whatever its value is.
+    [[nodiscard]] bool isSameState(const CrossThreadState& other) const {
+        return data_ == other.data_;
+    }
+
 private:
     // Changes the value with fn, and returns it when a copy is cheap.
     template <typename F>

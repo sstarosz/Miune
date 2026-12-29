@@ -74,26 +74,82 @@ static void test_delay_loop() {
     CHECK((int)n == 3);
 }
 
-// A State key is compared by value and subscribed: changing it restarts the
-// coroutine; keeping it the same does not.
-static void test_key_restart() {
-    State<int> sel = State(0);
-    State<int> runs = State(0);
-    Composer comp(elementRoot([sel, runs]() -> Element {
-        startSectionCoroutine(sel, [runs]() mutable -> SectionCoroutine {   // key is a State<int>
-            runs = runs + 1;
-            co_await delay(1000000);   // never resumes in this test
-        });
-        return Column(Text("x"));
-    }));
-    comp.update();
-    CHECK((int)runs == 1);               // first launch
-    sel = 1;
-    comp.update();                       // key changed → restart
-    CHECK((int)runs == 2);
-    sel = 1;
-    comp.update();                       // same value → no restart
-    CHECK((int)runs == 2);
+static SectionCoroutine Remember(int item, State<std::vector<int>> started) {
+    std::vector<int> all = started.copy();
+    all.push_back(item);
+    started = all;
+    co_await delay(10);
+    all.push_back(-item);
+    started = all;
+}
+
+// A State for an int parameter is its value: another value starts the coroutine again. A State
+// for a State parameter is the state itself, which the coroutine may write.
+static void test_changed_argument_restarts() {
+    const State<int> selected(1);
+    const State<std::vector<int>> started(std::vector<int>{});
+    test::Scene s(elementRoot([selected, started]() -> Element {
+        startSectionCoroutine(Remember, selected, started);
+        return Text("{}", started.value().size());
+    }), 200, 100);
+    s.frame();
+    CHECK((started.copy() == std::vector<int>{1}));
+    selected = 2;
+    s.frame();
+    CHECK((started.copy() == std::vector<int>{1, 2}));   // the first one never went on
+    selected = 2;
+    s.advance(20);
+    s.frame();
+    CHECK((started.copy() == std::vector<int>{1, 2, -2}));
+}
+
+// Another state is another argument, also when it holds the same value.
+static void test_another_state_restarts() {
+    const State<int> a(0);
+    const State<int> b(0);
+    const State<bool> second(false);
+    test::Scene s(elementRoot([a, b, second]() -> Element {
+        startSectionCoroutine([](State<int> n) -> SectionCoroutine {
+            n = n + 1;
+            co_await delay(1000);
+        }, second ? b : a);
+        return Text("x");
+    }), 200, 100);
+    s.frame();
+    CHECK(a.value() == 1);
+    second = true;
+    s.frame();
+    CHECK(a.value() == 1);
+    CHECK(b.value() == 1);
+}
+
+// A parameter that is a const reference refers to what the section keeps, not to the argument.
+static void test_reference_parameter_stays_valid() {
+    std::string seen;
+    test::Scene s(elementRoot([&seen]() -> Element {
+        startSectionCoroutine([&seen](const std::string& name) -> SectionCoroutine {
+            co_await delay(10);
+            seen = name;
+        }, std::string("a name that is too long for the small buffer"));
+        return Text("x");
+    }), 200, 100);
+    s.frame();
+    s.advance(20);
+    s.frame();
+    CHECK(seen == "a name that is too long for the small buffer");
+}
+
+// Two calls of one function next to each other are two coroutines.
+static void test_two_calls_of_one_function() {
+    const State<std::vector<int>> started(std::vector<int>{});
+    test::Scene s(elementRoot([started]() -> Element {
+        startSectionCoroutine(Remember, 1, started);
+        startSectionCoroutine(Remember, 2, started);
+        return Text("x");
+    }), 200, 100);
+    s.frame();
+    s.frame();
+    CHECK((started.copy() == std::vector<int>{1, 2}));
 }
 
 // Removing the section from the tree cancels its coroutine: a pending delay
@@ -427,7 +483,10 @@ static void test_coroutine_ends_before_what_it_uses() {
 
 int main() {
     test_delay_loop();
-    test_key_restart();
+    test_changed_argument_restarts();
+    test_another_state_restarts();
+    test_reference_parameter_stays_valid();
+    test_two_calls_of_one_function();
     test_cancel_on_remove();
     test_reenable_relaunches();
     test_frame_waiter();

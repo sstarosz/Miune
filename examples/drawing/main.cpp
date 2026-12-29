@@ -106,6 +106,18 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
                t.textSecondary, 8, 6);
 }
 
+// Moves the arrow along the curve while playing.
+static SectionCoroutine MoveArrow(bool playing, State<float> position) {
+    if (!playing) co_return;
+    long long last = co_await withFrameMillis();
+    while (true) {
+        const long long now = co_await withFrameMillis();
+        const float p = position + static_cast<float>(now - last) / 8000.f;
+        position = p > 1.f ? 0.f : p;
+        last = now;
+    }
+}
+
 static Element Plot(State<float> amplitude) {
     const auto island = keepResultOf(Island);
     auto position = watch(0.f);
@@ -113,16 +125,7 @@ static Element Plot(State<float> amplitude) {
     auto grabbed = watch(false);   // the drag moves the arrow, not the view
     auto holding = watch(false);   // the left button is held on the plot
     auto playing = watch(true);
-    startSectionCoroutine(playing, [position, playing]() -> SectionCoroutine {
-        if (!playing) co_return;
-        long long last = co_await withFrameMillis();
-        while (true) {
-            const long long now = co_await withFrameMillis();
-            const float p = position + static_cast<float>(now - last) / 8000.f;
-            position = p > 1.f ? 0.f : p;
-            last = now;
-        }
-    });
+    startSectionCoroutine(MoveArrow, playing, position);
 
     auto onPointer = [amplitude, position, view, grabbed, holding,
                       playing](const PointerEvent& e) {
