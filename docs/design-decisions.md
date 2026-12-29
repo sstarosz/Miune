@@ -177,13 +177,13 @@ startSectionCoroutine(ShowForAMoment, selected, shown);   // again for each new 
   went on with an old value.
 - The parameter says what counts: an `int` is the value, a `State<int>` is the state itself, which
   the coroutine may write without starting itself again.
+- As `watch`, it does not compile in a function that returns no `Element`: such a helper, called
+  twice in one section, would mix up two coroutines.
 
 **What it gives up**
 
 - What a lambda captures does not start it again. Only its arguments do.
 - Each argument needs `==`.
-- With arguments, a call in a helper function that returns no `Element` is an error at run time only
-  when it runs twice in a section. Without arguments, it does not compile.
 
 ## What a section keeps is named by what happens to it
 

@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <source_location>
 #include <tuple>
@@ -276,25 +277,11 @@ inline DelayAwaiter delay(long long milliseconds) { return {milliseconds}; }
 inline FrameAwaiter withFrameNanos() { return {nullptr, true}; }
 inline FrameAwaiter withFrameMillis() { return {nullptr, false}; }
 
-// Starts a coroutine on the UI thread when the section appears. function is a function or a
-// lambda that returns a SectionCoroutine.
-template <typename F>
-void startSectionCoroutine(F&& function,
-                           detail::CallInSection call = std::source_location::current()) {
-    static_assert(std::is_invocable_r_v<SectionCoroutine, std::decay_t<F>&>,
-                  "miune: pass a function that returns a SectionCoroutine, and then its arguments: "
-                  "startSectionCoroutine(Blink, on).");
-    using Running = detail::RunningCoroutine<std::decay_t<F>, std::tuple<>>;
-    detail::keepInSection<Running>([] { return Running(*detail::tlsCurrentComposer); }, call.where)
-        .run(std::forward<F>(function), {});
-}
+namespace detail {
 
-// The same for a function with parameters. It starts again when an argument changes, as the
-// type of its parameter: a State<int> for an int is its value, and for a State<int> itself.
-template <typename Call = decltype([] {}), typename F, typename... Args>
-    requires(sizeof...(Args) > 0)
-void startSectionCoroutine(F&& function, Args&&... args) {
-    using Parameters = decltype(detail::coroutineParameters<std::decay_t<F>>());
+template <typename F, typename... Args>
+void runInSection(F&& function, const std::source_location& where, Args&&... args) {
+    using Parameters = decltype(coroutineParameters<std::decay_t<F>>());
     static_assert(Parameters::valid,
                   "miune: pass a function that returns a SectionCoroutine, and then its arguments: "
                   "startSectionCoroutine(Blink, on). A lambda needs the types of its parameters.");
@@ -312,13 +299,61 @@ void startSectionCoroutine(F&& function, Args&&... args) {
                       "through T& would be lost. To change something of the section, pass a State.");
         if constexpr (accepted && Parameters::owned && !Parameters::shared) {
             using Kept = typename Parameters::Kept;
-            using Running = detail::RunningCoroutine<std::decay_t<F>, Kept>;
-            // Call is another type for each call in the code, as in keep().
-            using Here = detail::ObjectOf<Running, Call>;
-            detail::keepInSection<Here>([] { return Here{Running(*detail::tlsCurrentComposer)}; })
-                .value.run(std::forward<F>(function), Kept(std::forward<Args>(args)...));
+            using Running = RunningCoroutine<std::decay_t<F>, Kept>;
+            keepInSection<Running>([] { return Running(*tlsCurrentComposer); }, where)
+                .run(std::forward<F>(function), Kept(std::forward<Args>(args)...));
         }
     }
+}
+
+// The function of a startSectionCoroutine() call and the place of that call, which cannot
+// follow the arguments. It lives only during the call, and refers to the function.
+template <typename... Args>
+class CoroutineFunction {
+public:
+    // Not explicit: the call makes it from the function.
+    template <typename F>
+        requires(!std::is_same_v<std::remove_cvref_t<F>, CoroutineFunction>)
+    CoroutineFunction(F&& function, CallInSection call = std::source_location::current())
+        : m_where(call.where) {
+        using Decayed = std::decay_t<F>;
+        if constexpr (std::is_function_v<std::remove_pointer_t<Decayed>>) {
+            // By value: a function has no object to refer to.
+            m_pointer = reinterpret_cast<void (*)()>(static_cast<Decayed>(function));
+            m_run = [](const CoroutineFunction& self, Args&&... args) {
+                runInSection(reinterpret_cast<Decayed>(self.m_pointer), self.m_where,
+                             std::forward<Args>(args)...);
+            };
+        } else {
+            m_object = std::addressof(function);
+            m_run = [](const CoroutineFunction& self, Args&&... args) {
+                using Object = std::remove_reference_t<F>;
+                runInSection(std::forward<F>(*const_cast<Object*>(
+                                 static_cast<const Object*>(self.m_object))),
+                             self.m_where, std::forward<Args>(args)...);
+            };
+        }
+    }
+
+    void run(Args&&... args) const { m_run(*this, std::forward<Args>(args)...); }
+
+private:
+    const void* m_object = nullptr;
+    void (*m_pointer)() = nullptr;
+    void (*m_run)(const CoroutineFunction&, Args&&...) = nullptr;
+    std::source_location m_where;
+};
+
+} // namespace detail
+
+// Starts a coroutine on the UI thread when the section appears. function is a function or a
+// lambda that returns a SectionCoroutine, and args are its arguments. It starts again when an
+// argument changes, as the type of its parameter: a State<int> for an int is its value, and
+// for a State<int> itself. Does not compile in a function that returns no Element.
+template <typename... Args>
+void startSectionCoroutine(detail::CoroutineFunction<std::type_identity_t<Args>...> function,
+                           Args&&... args) {
+    function.run(std::forward<Args>(args)...);
 }
 
 namespace detail {

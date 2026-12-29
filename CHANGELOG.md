@@ -27,6 +27,7 @@ While the version is 0.x, a minor release may break the API.
 - **`startSectionCoroutine(ShowForAMoment, selected, shown)`** takes a function and its arguments, as
   `Section` does, and starts again when an argument changes. The form with a key before the
   function is gone: `startSectionCoroutine(selected, block)` does not compile.
+  Neither does a call in a function that returns no `Element`, as with `watch`.
 - **Names that say what happens:** `store<T>(args...)` is now `keep<T>(args...)`,
   `storeResultOf(load)` is `keepResultOf(load)`, and `SharedState<T>` is `CrossThreadState<T>`. The headers are
   `miune/core/keep.hpp` and `miune/core/cross_thread_state.hpp`.
