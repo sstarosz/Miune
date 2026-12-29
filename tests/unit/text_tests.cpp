@@ -953,7 +953,7 @@ static void test_textarea_scroll() {
 template <typename FieldNode>
 static void replaceSelected(NodeKind kind, auto&& field) {
     const auto selectedThenReplaced = [&](const std::string& replacement, auto&& then) {
-        State<std::string> value(std::string());
+        State<std::string> value{std::string()};
         test::Scene scene(elementRoot([&field, value]() -> Element { return field(value); }));
         const auto node = [&] {
             return static_cast<const FieldNode*>(scene.nodes(kind).front());
