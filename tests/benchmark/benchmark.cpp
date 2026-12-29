@@ -114,7 +114,7 @@ Screen plot() {
                 {i * 0.01, std::sin(i * 0.001 * static_cast<double>(line + 1)) * 40.0});
         }
     }
-    const State<std::vector<PlotSeries>> series = mutableStateOf(std::move(start));
+    const State<std::vector<PlotSeries>> series(std::move(start));
     return {.name = "plot",
             .root = elementRoot([series] {
                 return LinePlot(series.value(), Modifier{}.fillMaxWidth().height(kHeight),
@@ -132,7 +132,7 @@ Screen plot() {
 
 // 150 lines of text in three columns, and one value that changes.
 Screen muchText() {
-    const State<int> value = mutableStateOf(0);
+    const State<int> value(0);
     return {.name = "text",
             .root = elementRoot([value] {
                 return Column(
@@ -163,7 +163,7 @@ Screen editor() {
         }
         text += '\n';
     }
-    const State<std::string> notes = mutableStateOf(std::move(text));
+    const State<std::string> notes(std::move(text));
     return {.name = "editor",
             .root = elementRoot(
                 [notes] { return TextArea(notes, Modifier{}.fillMaxWidth().height(kHeight)); }),
