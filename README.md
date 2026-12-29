@@ -273,18 +273,22 @@ Rules of the road:
 - A container does not take a `std::vector<Element>`: a list is always a `ForEach` or a `For`.
 - `watch`, `keep` and `keepResultOf` keep something for as long as the section
   is on the screen: see [What a section keeps](#what-a-section-keeps).
-- **Section coroutines:** `startSectionCoroutine(fn)` runs a C++20 coroutine on the UI thread for as
+- **Section coroutines:** `startSectionCoroutine(fn, args...)` runs a C++20 coroutine on the UI thread for as
   long as the section is on the screen, or until an `if` around the call turns off:
   ```cpp
-  startSectionCoroutine([progress]() -> SectionCoroutine {
-      while (true) { co_await delay(50); progress += 0.01f; }
-  });
+  SectionCoroutine ShowForAMoment(int item, State<int> shown) {
+      shown = item;
+      co_await delay(1200);
+      shown = -1;
+  }
+
+  startSectionCoroutine(ShowForAMoment, selected, shown);   // again for each new selected
   ```
+  It starts again when an argument changes. `selected` is a `State<int>` for an `int`, so its value
+  counts; `shown` goes in as the state itself, so the coroutine can write it. A lambda works too.
   `co_await delay(ms)` waits, and `co_await withFrameMillis()` or `withFrameNanos()` waits for the
   next frame. The window goes on meanwhile, and wakes up by itself when a coroutine is due; set
-  `.timerIntervalMs(ms)` only if you want a fixed tick instead. With a key,
-  `startSectionCoroutine(selected, fn)`, it starts again when the key changes. Slow work in it holds
-  up the window: use a [section thread](#threads-that-belong-to-a-section) for that.
+  `.timerIntervalMs(ms)` only if you want a fixed tick instead. Slow work in it holds up the window: use a [section thread](#threads-that-belong-to-a-section) for that.
 - **State scoping** — UI state lives in its section via
   `watch(...)` (e.g. a counter's value). With coroutines inside the
   composition (`startSectionCoroutine`/`delay`/`withFrameMillis`) there is usually
@@ -1327,7 +1331,7 @@ enclosing frame has returned.
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
 | `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |
 | keyed reconciliation       | `Modifier{}.key("id")` (positional by default)  |
-| `LaunchedEffect`           | `startSectionCoroutine(fn)`, or with a key first |
+| `LaunchedEffect`           | `startSectionCoroutine(fn, args...)`            |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
 | — (chart libraries)        | `LinePlot(series, modifier, options)`           |

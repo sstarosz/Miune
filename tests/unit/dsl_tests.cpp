@@ -946,7 +946,7 @@ static void test_theme_demo_stress() {
                     n = n + 1;
                 }
             });
-            startSectionCoroutine(1, [n]() mutable -> SectionCoroutine {
+            startSectionCoroutine([n]() mutable -> SectionCoroutine {
                 while (true) {
                     co_await withFrameMillis();
                     n = n + 1;

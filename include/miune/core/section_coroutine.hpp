@@ -12,8 +12,12 @@
 //   });
 //
 // It starts when the section appears, and ends when the section leaves the screen or no
-// longer reaches the call, as in an `if`. With a key, startSectionCoroutine(selected, ...),
-// it starts again when the key changes. A State as the key redraws the section too.
+// longer reaches the call, as in an `if`. A function with parameters gets them after it, and
+// starts again when one changes:
+//
+//   SectionCoroutine ShowForAMoment(int item, State<int> shown);
+//
+//   startSectionCoroutine(ShowForAMoment, selected, shown);   // again for each new item
 //
 // It is not a thread: slow work in it holds up the window. Use startSectionThread() for
 // that (section_thread.hpp).
@@ -24,16 +28,21 @@
 
 #pragma once
 
+#include <concepts>
 #include <coroutine>
+#include <cstddef>
 #include <exception>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <source_location>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include "miune/core/composer.hpp"
 #include "miune/core/cross_thread_state.hpp"
+#include "miune/core/keep.hpp"
 
 namespace miune { inline namespace v1 {
 
@@ -41,7 +50,7 @@ class SectionCoroutine;
 
 namespace detail {
 
-// TLS plumbing: set by startSectionCoroutine right before invoking the user's block
+// TLS plumbing: set by startSectionCoroutine right before calling the function
 // so the coroutine's promise can reach its coroutine state and scheduler entry.
 // inline: one definition shared by every translation unit that includes this.
 inline thread_local std::function<void()> tlsCoroutineOnComplete;
@@ -51,23 +60,69 @@ inline thread_local int tlsCoroutineEntryId = -1;
 // std::terminate().
 inline thread_local std::function<void(std::exception_ptr)> tlsCoroutineOnError;
 
-// Key handling: plain keys compare by value; State keys are unwrapped to
-// their current value. Reading a State key subscribes the section to it: a
-// changed key recomposes the section and restarts the coroutine.
-template <typename T> struct RestartKeyValue { using type = T; };
-template <typename T> struct RestartKeyValue<State<T>> { using type = T; };
-template <typename T> struct RestartKeyValue<CrossThreadState<T>> { using type = T; };
+// Whether an argument is still the same one. For a state that is the handle: its value may
+// change while the coroutine runs, which reads and writes it.
+template <typename T>
+bool sameArgument(const T& a, const T& b) {
+    static_assert(std::equality_comparable<T>,
+                  "miune: a section coroutine starts again when an argument changes, so each "
+                  "argument needs ==. Give its type one: bool operator==(const Ship&) const = "
+                  "default;");
+    if constexpr (std::equality_comparable<T>) {
+        return a == b;
+    } else {
+        return false;
+    }
+}
+template <typename T>
+bool sameArgument(const State<T>& a, const State<T>& b) {
+    return a.isSameState(b);
+}
+template <typename T>
+bool sameArgument(const CrossThreadState<T>& a, const CrossThreadState<T>& b) {
+    return a.isSameState(b);
+}
+template <typename... Ts>
+bool sameArguments(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) {
+    return [&]<std::size_t... I>(std::index_sequence<I...>) {
+        return (sameArgument(std::get<I>(a), std::get<I>(b)) && ...);
+    }(std::index_sequence_for<Ts...>{});
+}
 
-template <typename T>
-const T& restartKeyValue(const T& key) { return key; }
-template <typename T>
-T restartKeyValue(const State<T>& key) { return key.copy(); }
-template <typename T>
-T restartKeyValue(const CrossThreadState<T>& key) { return key.copy(); }
+// What the coroutine keeps for its function: each argument as the type of its parameter,
+// so a State<int> for an int is its value now.
+template <typename Function>
+struct CoroutineParameters {
+    static constexpr bool valid = false;
+};
+template <typename... Ps>
+struct CoroutineParameters<std::function<SectionCoroutine(Ps...)>> {
+    static constexpr bool valid = true;
+    static constexpr bool owned = (!borrowsData<std::decay_t<Ps>> && ...);
+    static constexpr bool shared =
+        ((std::is_lvalue_reference_v<Ps> && !std::is_const_v<std::remove_reference_t<Ps>>) || ...);
+    using Kept = std::tuple<std::decay_t<Ps>...>;
+    template <typename... Args>
+    static consteval bool accepts() {
+        if constexpr (sizeof...(Args) == sizeof...(Ps)) {
+            return (std::is_convertible_v<Args, std::decay_t<Ps>> && ...);
+        } else {
+            return false;
+        }
+    }
+};
+template <typename F>
+consteval auto coroutineParameters() {
+    if constexpr (requires(F f) { std::function{std::move(f)}; }) {
+        return CoroutineParameters<decltype(std::function{std::declval<F>()})>{};
+    } else {
+        return CoroutineParameters<void>{};
+    }
+}
 
 // One startSectionCoroutine() call of a section, which keeps it. It ends with the section,
 // or when a run of the section does not reach the call.
-template <typename Key, typename Block>
+template <typename Function, typename Arguments>
 class RunningCoroutine {
 public:
     explicit RunningCoroutine(Composer& composer) : m_composer(composer) {}
@@ -75,9 +130,9 @@ public:
     RunningCoroutine& operator=(const RunningCoroutine&) = delete;
     ~RunningCoroutine() { stop(); }
 
-    // Starts the block the first time and when the key is another one.
+    // Starts the function the first time and when an argument is another one.
     template <typename F>
-    void run(Key key, F&& block);
+    void run(F&& function, Arguments arguments);
 
 private:
     void stop() {
@@ -86,9 +141,10 @@ private:
     }
 
     Composer& m_composer;
-    std::optional<Key> m_key;
-    // The coroutine uses what the block captured, so the block stays as long as it.
-    std::optional<Block> m_block;
+    // The coroutine uses what the function captured and what it takes by reference, so both
+    // stay as long as it.
+    std::optional<Function> m_function;
+    std::optional<Arguments> m_arguments;
     std::coroutine_handle<> m_coroutine;   // null when it ran to its end
     int m_entryId = -1;                    // in the scheduler of the Composer
 };
@@ -96,7 +152,7 @@ private:
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// SectionCoroutine — what a block for startSectionCoroutine returns:
+// SectionCoroutine — what a function for startSectionCoroutine returns:
 //
 //   [](...) -> SectionCoroutine { ... co_await delay(50); ... }
 //
@@ -221,36 +277,99 @@ inline DelayAwaiter delay(long long milliseconds) { return {milliseconds}; }
 inline FrameAwaiter withFrameNanos() { return {nullptr, true}; }
 inline FrameAwaiter withFrameMillis() { return {nullptr, false}; }
 
-// Starts block on the UI thread when the section appears, and again when key changes.
-template <typename K, typename F>
-void startSectionCoroutine(K key, F&& block,
-                           detail::CallInSection call = std::source_location::current()) {
-    using Key = typename detail::RestartKeyValue<K>::type;
-    using Running = detail::RunningCoroutine<Key, std::decay_t<F>>;
-    detail::keepInSection<Running>([] { return Running(*detail::tlsCurrentComposer); }, call.where)
-        .run(detail::restartKeyValue(key), std::forward<F>(block));
+namespace detail {
+
+template <typename F, typename... Args>
+void runInSection(F&& function, const std::source_location& where, Args&&... args) {
+    using Parameters = decltype(coroutineParameters<std::decay_t<F>>());
+    static_assert(Parameters::valid,
+                  "miune: pass a function that returns a SectionCoroutine, and then its arguments: "
+                  "startSectionCoroutine(Blink, on). A lambda needs the types of its parameters.");
+    if constexpr (Parameters::valid) {
+        constexpr bool accepted = Parameters::template accepts<Args...>();
+        static_assert(accepted,
+                      "miune: these arguments do not fit the parameters of the coroutine function. "
+                      "The value of a CrossThreadState is copy().");
+        static_assert(Parameters::owned,
+                      "miune: this type only points at data that something else owns, which may be "
+                      "gone while the coroutine waits. Use a type that holds the data, such as "
+                      "std::string.");
+        static_assert(!Parameters::shared,
+                      "miune: the coroutine gets its own copy of each argument, so a change "
+                      "through T& would be lost. To change something of the section, pass "
+                      "a State.");
+        if constexpr (accepted && Parameters::owned && !Parameters::shared) {
+            using Kept = typename Parameters::Kept;
+            using Running = RunningCoroutine<std::decay_t<F>, Kept>;
+            keepInSection<Running>([] { return Running(*tlsCurrentComposer); }, where)
+                .run(std::forward<F>(function), Kept(std::forward<Args>(args)...));
+        }
+    }
 }
 
-// Runs once.
-template <typename F>
-void startSectionCoroutine(F&& block,
-                           detail::CallInSection call = std::source_location::current()) {
-    startSectionCoroutine(0, std::forward<F>(block), call);
+// The function of a startSectionCoroutine() call and the place of that call, which cannot
+// follow the arguments. It lives only during the call, and refers to the function.
+template <typename... Args>
+class CoroutineFunction {
+public:
+    // Not explicit: the call makes it from the function.
+    template <typename F>
+        requires(!std::is_same_v<std::remove_cvref_t<F>, CoroutineFunction>)
+    CoroutineFunction(F&& function, CallInSection call = std::source_location::current())
+        : m_where(call.where) {
+        using Decayed = std::decay_t<F>;
+        if constexpr (std::is_function_v<std::remove_pointer_t<Decayed>>) {
+            // By value: a function has no object to refer to.
+            m_pointer = reinterpret_cast<void (*)()>(static_cast<Decayed>(function));
+            m_run = [](const CoroutineFunction& self, Args&&... args) {
+                runInSection(reinterpret_cast<Decayed>(self.m_pointer), self.m_where,
+                             std::forward<Args>(args)...);
+            };
+        } else {
+            m_object = std::addressof(function);
+            m_run = [](const CoroutineFunction& self, Args&&... args) {
+                using Object = std::remove_reference_t<F>;
+                runInSection(std::forward<F>(*const_cast<Object*>(
+                                 static_cast<const Object*>(self.m_object))),
+                             self.m_where, std::forward<Args>(args)...);
+            };
+        }
+    }
+
+    void run(Args&&... args) const { m_run(*this, std::forward<Args>(args)...); }
+
+private:
+    const void* m_object = nullptr;
+    void (*m_pointer)() = nullptr;
+    void (*m_run)(const CoroutineFunction&, Args&&...) = nullptr;
+    std::source_location m_where;
+};
+
+} // namespace detail
+
+// Starts a coroutine on the UI thread when the section appears. function is a function or a
+// lambda that returns a SectionCoroutine, and args are its arguments. It starts again when an
+// argument changes, as the type of its parameter: a State<int> for an int is its value, and
+// for a State<int> itself. Does not compile in a function that returns no Element.
+template <typename... Args>
+void startSectionCoroutine(detail::CoroutineFunction<std::type_identity_t<Args>...> function,
+                           Args&&... args) {
+    function.run(std::forward<Args>(args)...);
 }
 
 namespace detail {
 
-template <typename Key, typename Block>
+template <typename Function, typename Arguments>
 template <typename F>
-void RunningCoroutine<Key, Block>::run(Key key, F&& block) {
-    if (m_key && *m_key == key) {
+void RunningCoroutine<Function, Arguments>::run(F&& function, Arguments arguments) {
+    if (m_arguments && sameArguments(*m_arguments, arguments)) {
         return;
     }
     stop();
-    m_key = std::move(key);
-    m_block.emplace(std::forward<F>(block));
+    m_arguments.emplace(std::move(arguments));
+    m_function.emplace(std::forward<F>(function));
 
-    // Before the block runs: its first co_await needs the id.
+    // Before the function runs: its first co_await needs the id.
     m_entryId = m_composer.addCoroutine(
         [this] {
             if (m_coroutine) {
@@ -270,9 +389,9 @@ void RunningCoroutine<Key, Block>::run(Key key, F&& block) {
     tlsCoroutineOnError = [composer = &m_composer](std::exception_ptr error) {
         composer->reportError("a section coroutine threw: " + describeException(error));
     };
-    // The section does not redraw for what the block reads.
+    // The section does not redraw for what the function reads.
     m_composer.outsideSection([this] {
-        const SectionCoroutine started = (*m_block)();
+        const SectionCoroutine started = std::apply(*m_function, std::as_const(*m_arguments));
         tlsCoroutineEntryId = -1;
         tlsCoroutineOnComplete = nullptr;
         tlsCoroutineOnError = nullptr;

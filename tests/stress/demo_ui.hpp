@@ -98,16 +98,18 @@ inline Element ProgressCard() {
     );
 }
 
+// Marks an item for a moment.
+inline SectionCoroutine FlashItem(int item, State<int> flash) {
+    flash = item;
+    co_await delay(1200);
+    flash = -1;
+}
+
 // Selectable list (built inline with For).
 inline Element ItemList() {
     auto selected = watch(-1);
     auto flash = watch(-1);
-    // Restart when the selection changes: a section coroutine with a key.
-    startSectionCoroutine(selected, [selected, flash]() -> SectionCoroutine {
-        flash = (int)selected;
-        co_await delay(1200);
-        flash = -1;
-    });
+    startSectionCoroutine(FlashItem, selected, flash);   // again for each selection
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),

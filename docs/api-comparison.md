@@ -198,7 +198,7 @@ Both implement the same two-pass model:
 |-----------------|------------|
 | `setContent { }` on an Activity | `App(Modifier{}.title(...), Root).run()` |
 | recomposition scheduled by the frame clock | recomposition runs inside `Composer::update()` on `WM_PAINT`; the window wakes itself when a coroutine is due |
-| `LaunchedEffect { }` / coroutines | `startSectionCoroutine(key, fn)` — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
+| `LaunchedEffect { }` / coroutines | `startSectionCoroutine(fn, args...)`, again when an argument changes — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
 | `runOnUiThread { }` | `app.post(fn)` |
 | `withFrameNanos { }` | `withFrameMillis()` / `withFrameNanos()` (resume on the next host frame) |
 | `MaterialTheme.colorScheme` | `currentTheme().primary / surface / text / ...` |

@@ -132,13 +132,14 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 their section.
 
 ```cpp
-startSectionCoroutine([on]() -> SectionCoroutine {      // a lamp that blinks
+SectionCoroutine Blink(State<bool> on) {
     while (true) {
         co_await delay(500);
         on = !on;
     }
-});
+}
 
+startSectionCoroutine(Blink, on);                   // a lamp that blinks
 const auto reading = startSectionThread(Measure);   // reads a slow sensor
 ```
 
@@ -158,6 +159,31 @@ const auto reading = startSectionThread(Measure);   // reads a slow sensor
 - `LaunchedEffect`, the name in Jetpack Compose: it does not say what it is or where it runs.
 - `startSectionTask`: a task often means another thread. `startSectionTimer`: wrong for each frame.
   `animateSection`: wrong for a message that goes away after a second.
+
+## A coroutine starts again when an argument changes
+
+**Decision:** `startSectionCoroutine(fn, args...)` takes a function and its arguments, as `Section`
+does. There is no separate key.
+
+```cpp
+SectionCoroutine ShowForAMoment(int item, State<int> shown);
+
+startSectionCoroutine(ShowForAMoment, selected, shown);   // again for each new selected
+```
+
+**Why**
+
+- A key repeated what the function used anyway, and one that was left out gave a coroutine that
+  went on with an old value.
+- The parameter says what counts: an `int` is the value, a `State<int>` is the state itself, which
+  the coroutine may write without starting itself again.
+- As `watch`, it does not compile in a function that returns no `Element`: such a helper, called
+  twice in one section, would mix up two coroutines.
+
+**What it gives up**
+
+- What a lambda captures does not start it again. Only its arguments do.
+- Each argument needs `==`.
 
 ## What a section keeps is named by what happens to it
 
