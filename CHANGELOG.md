@@ -15,16 +15,19 @@ While the version is 0.x, a minor release may break the API.
   `If(open, Details, Summary)`, no longer share what they keep either.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
-  before what it stores itself. When the window closes, everything is destroyed before
+  before what it keeps itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
 
 ### Changed
 
+- **Names that say what happens:** `store<T>(args...)` is now `keep<T>(args...)`,
+  `storeResultOf(load)` is `keepResultOf(load)`, and `SharedState<T>` is `CrossThreadState<T>`. The headers are
+  `miune/core/keep.hpp` and `miune/core/cross_thread_state.hpp`.
 - **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
-  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
+  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `CrossThreadState` is read
   with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
   a step of another thread, does not compile.
-- **`SharedState` has `+=`, `-=`, `++` and `--`**, as in `std::atomic`: each
+- **`CrossThreadState` has `+=`, `-=`, `++` and `--`**, as in `std::atomic`: each
   is one step, so no step of another thread is lost.
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
@@ -56,17 +59,17 @@ While the version is 0.x, a minor release may break the API.
   values, and the section reads the newest with `value()`, without a copy. The thread ends with
   the section at the latest. Its exceptions go to the error handler, and so does an end that
   holds up the window for more than 100 ms.
-- **`watch()`, `store()` and `startSectionThread()` work in an `if`.** They took the
+- **`watch()`, `keep()` and `startSectionThread()` work in an `if`.** They took the
   value of the call after them. What they keep is destroyed when the `if` turns off.
 - **`LaunchedEffect()` works in an `if`.** Turning one on started the effect after it a second
   time, and reset what the sections below it keep. The same call twice in one run of a section, as in a
   loop, is an error, and so is a call outside of a section, which did nothing.
 - **`watch()` in a helper function does not compile**, unless it returns an `Element`. The same
-  goes for a global. The same `watch()` or `store()` twice in one run of a section, as in a
+  goes for a global. The same `watch()` or `keep()` twice in one run of a section, as in a
   loop, is an error.
 - **`LazyColumn` and `WithTheme` keep their own state** when another one before them in the
   section comes or goes.
-- **Mistakes that are errors now:** a `watch()`, `store()` or `startSectionThread()` in an action,
+- **Mistakes that are errors now:** a `watch()`, `keep()` or `startSectionThread()` in an action,
   and a `State` on the screen that another thread writes. They
   gave wrong values or a crash; now each one throws a `std::logic_error` that says what to write
   instead.
@@ -85,12 +88,12 @@ While the version is 0.x, a minor release may break the API.
   the user's smoothing settings. "Segoe UI", the default font, stands for the desktop's
   sans-serif font there.
 - **What a section keeps:** `watch(value)` redraws on a change, `watchAcrossThreads(value)`
-  may also be written by any thread, `store<T>(args...)` keeps an object that never redraws,
-  and `storeResultOf(load)` calls a function once and keeps its result, only to read.
+  may also be written by any thread, `keep<T>(args...)` keeps an object that never redraws,
+  and `keepResultOf(load)` calls a function once and keeps its result, only to read.
   They replace `remember`, `rememberState` and `rememberSharedState`, which are gone. A
-  stored object needs neither a copy nor a move, and the last one made is destroyed first.
+  kept object needs neither a copy nor a move, and the last one made is destroyed first.
 - **Words for a state:** `value()` looks at a `State` without a copy, `update(fn)` changes it
-  in place, and `copy()` makes a copy; `set(v)` writes, as before. A `SharedState` has
+  in place, and `copy()` makes a copy; `set(v)` writes, as before. A `CrossThreadState` has
   `set`, `update` and `copy`, but no `value()`, since another thread may write it.
 - **A `State` acts as its value:** `count += 1`, `-=`, `++` and `--` change it, and
   `std::format("{}", count)` prints it. `const Track& now = track;` no longer copies the value.
@@ -207,7 +210,7 @@ While the version is 0.x, a minor release may break the API.
   caps. `strokePolygon`, `strokeCircle` and `strokeArc` draw closed lines,
   circles and arcs with it. A custom `Canvas` that only has the plain
   `drawPolyline` keeps working and draws them solid, or one dash at a time.
-- **Data from other threads:** `SharedState<T>` can be written on any thread and
+- **Data from other threads:** `CrossThreadState<T>` can be written on any thread and
   wakes the window, which shows the newest value once per frame. `App::post(fn)`
   runs a function on the UI thread. A custom host calls `Composer::runPosted()`
   when the `Composer::setPostWake()` callback asks for it.

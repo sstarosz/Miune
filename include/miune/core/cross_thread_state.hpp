@@ -1,4 +1,4 @@
-// Miune — SharedState: observable state that any thread can write.
+// Miune — CrossThreadState: observable state that any thread can write.
 #pragma once
 
 #include <cstddef>
@@ -13,14 +13,14 @@
 #include "miune/core/composer.hpp"
 #include "miune/core/post_queue.hpp"
 #include "miune/core/state.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 
 namespace miune { inline namespace v1 {
 
 // Like State<T>, but every function here may be called on any thread. A write
 // wakes the window, which recomposes what read the value:
 //
-//   static Element Speed(SharedState<float> knots) {
+//   static Element Speed(CrossThreadState<float> knots) {
 //       return Text(std::to_string(knots.copy()));
 //   }
 //   // on a worker thread:
@@ -34,13 +34,13 @@ namespace miune { inline namespace v1 {
 // writing copy T while other threads wait, so make a large one a
 // std::shared_ptr<const T>.
 template <typename T>
-class SharedState {
+class CrossThreadState {
 public:
-    SharedState() : SharedState(T{}) {}
-    explicit SharedState(T v) : data_(std::make_shared<Data>(std::move(v))) {}
+    CrossThreadState() : CrossThreadState(T{}) {}
+    explicit CrossThreadState(T v) : data_(std::make_shared<Data>(std::move(v))) {}
 
-    SharedState(const SharedState&) = default;
-    SharedState& operator=(const SharedState&) = default;
+    CrossThreadState(const CrossThreadState&) = default;
+    CrossThreadState& operator=(const CrossThreadState&) = default;
 
     // A copy of the newest value. A section and onDraw get the one that belongs to the
     // frame they are part of, the same at every read. Nothing looks at the value without
@@ -59,11 +59,11 @@ public:
         std::swap(data_->value, v);
         data_->changed(data_);
     }
-    SharedState& operator=(T v) {
+    CrossThreadState& operator=(T v) {
         set(std::move(v));
         return *this;
     }
-    const SharedState& operator=(T v) const {
+    const CrossThreadState& operator=(T v) const {
         set(std::move(v));
         return *this;
     }
@@ -114,7 +114,7 @@ public:
 
     // Changes a part of a larger value, with no other write in between:
     //   log.update([&](std::vector<Line>& lines) { lines.push_back(line); });
-    // fn must not use this SharedState.
+    // fn must not use this CrossThreadState.
     template <typename F>
     void update(F&& fn) const {
         const std::lock_guard lock(data_->mutex);
@@ -124,12 +124,12 @@ public:
 
     // These only say what to write instead.
     template <typename V>
-    friend T operator+(const SharedState&, const V&) {
+    friend T operator+(const CrossThreadState&, const V&) {
         static_assert(!sizeof(V), "miune: total = total + 1 can lose a step of another thread. "
                                   "Write total += 1, or read with total.copy() + 1.");
     }
     template <typename V>
-    friend T operator-(const SharedState&, const V&) {
+    friend T operator-(const CrossThreadState&, const V&) {
         static_assert(!sizeof(V), "miune: total = total - 1 can lose a step of another thread. "
                                   "Write total -= 1, or read with total.copy() - 1.");
     }
@@ -212,18 +212,18 @@ private:
 };
 
 template <typename T>
-SharedState<T> sharedStateOf(T v) {
-    return SharedState<T>(std::move(v));
+CrossThreadState<T> sharedStateOf(T v) {
+    return CrossThreadState<T>(std::move(v));
 }
 
 // watch() for a value that any thread may write: a part keeps it, and what reads
 // it is redrawn when it changes.
 template <typename T>
-[[nodiscard]] SharedState<T>
+[[nodiscard]] CrossThreadState<T>
 watchAcrossThreads(T value, detail::CallInSection call = std::source_location::current()) {
     detail::checkWatched<T>();
-    return detail::keepInSection<SharedState<T>>(
-        [&] { return SharedState<T>(std::move(value)); }, call.where);
+    return detail::keepInSection<CrossThreadState<T>>(
+        [&] { return CrossThreadState<T>(std::move(value)); }, call.where);
 }
 
 } // namespace v1

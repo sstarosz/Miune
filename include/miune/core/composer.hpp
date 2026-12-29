@@ -69,7 +69,7 @@ namespace detail {
         place = " (" + std::string(where.file_name()) + ":" + std::to_string(where.line()) + ")";
     }
     throw std::logic_error(
-        "miune: the same watch(), store() or the like" + place +
+        "miune: the same watch(), keep() or the like" + place +
         " ran twice in one run of a section, so what it keeps could be mixed up. A function "
         "called twice needs a section for each call, Section(Gauge, speed). For a loop use "
         "ForEach(items, keyedBy(&Item::id), ItemRow).");
@@ -193,7 +193,7 @@ private:
 
 [[noreturn]] inline void throwOutsideSection() {
     throw std::logic_error(
-        "miune: watch(), store() and the like keep something for a section, so they work only "
+        "miune: watch(), keep() and the like keep something for a section, so they work only "
         "while its function runs, not in an action, a drawing function or a global. Call them at "
         "the top of the section and use the result there. State for the whole app goes in the "
         "top section, which passes it down.");
@@ -232,7 +232,7 @@ struct Group {
 
     std::vector<SlotEntry> children;   // committed entries
     std::vector<SlotEntry> fresh;      // entries produced by the current run
-    // What the part keeps, in the order of its calls (watch(), store(), ...).
+    // What the part keeps, in the order of its calls (watch(), keep(), ...).
     detail::KeptObjects kept;
     // States this group read during its last run. Mirrors
     // StateBase::readers_, so every pointer in here is alive.
@@ -534,7 +534,7 @@ public:
     // calling that, at the host's own pace: a busy thread then cannot flood
     // the host with wake-ups. fn must not call back into the Composer.
     void setPostWake(std::function<void()> fn) { postQueue_->setWake(std::move(fn)); }
-    // For SharedState, which may outlive the Composer.
+    // For CrossThreadState, which may outlive the Composer.
     const std::shared_ptr<detail::PostQueue>& postQueue() const { return postQueue_; }
 
     // ---- ComposeScope internals ------------------------------------------
@@ -553,7 +553,7 @@ public:
     void runGroupBody(Group& g);
 
     // The object of this call in the current group, made by make() the first
-    // time. App code calls watch(), store() and storeResultOf() instead.
+    // time. App code calls watch(), keep() and keepResultOf() instead.
     template <typename T, typename F>
     T& keep(F&& make, const std::source_location& where = {});
 
@@ -861,7 +861,7 @@ inline void StateBase::checkWriter() const {
     if (reader != std::thread::id{} && reader != std::this_thread::get_id()) {
         throw std::logic_error(
             "miune: another thread wrote a State that the screen shows. Use "
-            "watchAcrossThreads() or a SharedState for a value that other threads write.");
+            "watchAcrossThreads() or a CrossThreadState for a value that other threads write.");
     }
 }
 
@@ -981,7 +981,7 @@ inline T& Composer::keep(F&& make, const std::source_location& where) {
 }
 
 namespace detail {
-// The object that watch(), store() and the like keep for the section that runs now.
+// The object that watch(), keep() and the like keep for the section that runs now.
 template <typename T, typename F>
 T& keepInSection(F&& make, const std::source_location& where = {}) {
     if (tlsCurrentComposer == nullptr) {
@@ -1223,7 +1223,7 @@ inline Composer::~Composer() {
         for (const StateBase* st : g->deps) st->forgetReader(this, g->id);
         g->deps.clear();
     }
-    // Last: from here on other threads may destroy what a SharedState showed.
+    // Last: from here on other threads may destroy what a CrossThreadState showed.
     postQueue_->close();
 }
 

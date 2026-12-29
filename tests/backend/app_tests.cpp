@@ -37,17 +37,17 @@ Element EffectSection() {
     return Text("effects running");
 }
 
-// Notes when the screen's stored object is destroyed.
-bool g_storedIsGone = false;
-struct Stored {
-    Stored() = default;
-    Stored(const Stored&) = delete;
-    Stored& operator=(const Stored&) = delete;
-    ~Stored() { g_storedIsGone = true; }
+// Notes when the screen's kept object is destroyed.
+bool g_keptIsGone = false;
+struct Kept {
+    Kept() = default;
+    Kept(const Kept&) = delete;
+    Kept& operator=(const Kept&) = delete;
+    ~Kept() { g_keptIsGone = true; }
 };
 
 Element Screen() {
-    store<Stored>();
+    keep<Kept>();
     auto count = watch(0);
     g_shown = count.value();
     return Column(
@@ -124,7 +124,7 @@ void drive(HWND hwnd) {
 // has a non-zero wParam, which must not end up as the exit code.)
 int runApp(bool full) {
     g_shown = -1;
-    g_storedIsGone = false;
+    g_keptIsGone = false;
     App app(Modifier{}.title("Miune app test").size(320, 260), Screen);
     std::thread driver([&app, full] {
         if (waitFor([] { return g_shown == 0; })) {
@@ -136,7 +136,7 @@ int runApp(bool full) {
     });
     const int code = app.run();
     // The App itself is still alive here.
-    report(g_storedIsGone, "what the screen stores is destroyed before run() returns");
+    report(g_keptIsGone, "what the screen keeps is destroyed before run() returns");
     driver.join();
     return code;
 }
@@ -217,7 +217,7 @@ std::atomic<long long> g_value{-1};  // the last one painted
 std::atomic<int> g_ticks{0}, g_tabs{0};
 
 void threadTests() {
-    const SharedState<long long> value(0);
+    const CrossThreadState<long long> value(0);
     App app(Modifier{}.title("Miune thread test").size(320, 260),
             elementRoot([value]() -> Element {
                 LaunchedEffect([]() -> Effect {

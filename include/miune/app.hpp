@@ -76,7 +76,7 @@ public:
     // for it. Any thread may call this at any time, also before run(), but only
     // while the App exists: join your threads before it goes. Functions still
     // waiting when the window closes are dropped. To publish a value, a
-    // SharedState is simpler and has no such limits.
+    // CrossThreadState is simpler and has no such limits.
     void post(std::function<void()> fn);
 
     // The system's own handle, an HWND on Windows, a wl_surface* on Linux; null while there is no window.
