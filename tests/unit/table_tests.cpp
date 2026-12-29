@@ -63,8 +63,8 @@ void test_columns_line_up() {
     // The rows go down, below the header.
     CHECK(header->rect.y < first->rect.y && first->rect.y < second->rect.y);
     // The header in the label font, the cells in the body font.
-    CHECK(header->font == Theme::Light().label);
-    CHECK(first->font == Theme::Light().body);
+    CHECK(header->font == Theme::Light().labelFont);
+    CHECK(first->font == Theme::Light().bodyFont);
     std::printf("ok: columns line up\n");
 }
 

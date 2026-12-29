@@ -287,15 +287,15 @@ void test_hidden_series() {
 }
 
 void test_toggle_from_legend() {
-    State<std::vector<bool>> shown = mutableStateOf(std::vector<bool>{true, true});
+    State<std::vector<bool>> shown = State(std::vector<bool>{true, true});
     std::vector<std::pair<std::size_t, bool>> calls;
     RecordingCanvas cv;
     Composer comp(elementRoot([&]() -> Element {
         PlotSeries a = ramp(0, 10), b = ramp(0, 20);
         a.label = "Aa"; // legend: "Aa" at x 0 to 34, "Bb" from 50
         b.label = "Bb";
-        a.visible = shown.get()[0];
-        b.visible = shown.get()[1];
+        a.visible = shown.value()[0];
+        b.visible = shown.value()[1];
         return LinePlot(
             {a, b},
             Modifier{}.size(400, 200),
@@ -303,7 +303,7 @@ void test_toggle_from_legend() {
                           shown](std::size_t i,
                                  bool on) { // not mutable: a State is written through a copy
                 calls.emplace_back(i, on);
-                auto v = shown.get();
+                auto v = shown.value();
                 v[i] = on;
                 shown = v;
             }});
@@ -409,6 +409,10 @@ void test_markers() {
         CHECK(labels[0].rect.y <= two[0].y + 1.f); // at the top
     }
     CHECK(markers({{.x = 40}}).size() == 1); // the third, in the text color
+
+    // A hidden one is not drawn, and the others stay.
+    CHECK(markers({{.x = 50, .visible = false}}).empty());
+    CHECK(markers({{.x = 50, .visible = false}, {.x = 60}}).size() == 1);
     // A label at the right end goes left of its line.
     std::vector<test::DrawCall> end;
     const auto last = markers({{.x = 100, .label = "end", .color = red}}, red, &end);
@@ -798,10 +802,10 @@ void test_legend_groups() {
 }
 
 void test_follows_state() {
-    State<PlotSeries> data = mutableStateOf(ramp(0, 10));
+    State<PlotSeries> data = State(ramp(0, 10));
     RecordingCanvas cv;
     Composer comp([data](ComposeScope& s) { // the classic API, for once
-        LinePlot(s, {data.get()}, Modifier{}.size(300, 150));
+        LinePlot(s, {data.value()}, Modifier{}.size(300, 150));
     });
     comp.setMeasureCanvas(&cv);
     comp.setViewport(300, 150);

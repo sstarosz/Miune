@@ -46,28 +46,28 @@ Look look(const Scene& s) {
 }
 
 void test_action() {
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks = State(0);
     Scene s(elementRoot([clicks]() -> Element {
-        return Button("Step", [clicks] { clicks = clicks.get() + 1; });
+        return Button("Step", [clicks] { clicks = clicks.value() + 1; });
     }));
     CHECK(s.clickText("Step"));
-    CHECK(clicks.get() == 1);
+    CHECK(clicks.value() == 1);
     // Enter on the focused button runs it too.
     s.composer.handleKeyDown(Key::Tab);
     s.composer.handleKeyDown(Key::Enter);
-    CHECK(clicks.get() == 2);
+    CHECK(clicks.value() == 2);
     std::printf("ok: a button runs its action\n");
 }
 
 void test_disabled() {
-    State<int> clicks = mutableStateOf(0);
+    State<int> clicks = State(0);
     Scene s(elementRoot([clicks]() -> Element {
-        return Button("Save", [clicks] { clicks = clicks.get() + 1; }, {.enabled = false});
+        return Button("Save", [clicks] { clicks = clicks.value() + 1; }, {.enabled = false});
     }));
     CHECK(s.clickText("Save"));
     s.composer.handleKeyDown(Key::Tab);
     s.composer.handleKeyDown(Key::Enter);
-    CHECK(clicks.get() == 0);
+    CHECK(clicks.value() == 0);
     const Look l = look(s);
     const Theme t = Theme::Light();
     CHECK(l.fill && l.fill->color.a < t.primary.a); // dimmed

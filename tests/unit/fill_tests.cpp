@@ -68,7 +68,7 @@ enum class Page { one, two };
 
 void test_tabs_under_a_title() {
     Drawn drawn;
-    State<Page> page = mutableStateOf(Page::one);
+    State<Page> page = State(Page::one);
     Scene s(elementRoot([&]() -> Element {
                 return Column(
                     Modifier{}.fillMaxWidth().fillMaxHeight(),

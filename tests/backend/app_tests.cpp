@@ -27,38 +27,38 @@ std::atomic<int> g_delays{0};    // delay() resumptions
 std::atomic<int> g_frames{0};    // withFrameMillis() resumptions
 std::atomic<int> g_maxItem{-1};  // last list item composed so far
 
-Element EffectSection() {
-    LaunchedEffect([]() -> Effect {
+Element CoroutineSection() {
+    startSectionCoroutine([]() -> SectionCoroutine {
         while (true) { co_await delay(20); ++g_delays; }
     });
-    LaunchedEffect([]() -> Effect {
+    startSectionCoroutine([]() -> SectionCoroutine {
         while (true) { co_await withFrameMillis(); ++g_frames; }
     });
-    return Text("effects running");
+    return Text("coroutines running");
 }
 
-// Notes when the screen's stored object is destroyed.
-bool g_storedIsGone = false;
-struct Stored {
-    Stored() = default;
-    Stored(const Stored&) = delete;
-    Stored& operator=(const Stored&) = delete;
-    ~Stored() { g_storedIsGone = true; }
+// Notes when the screen's kept object is destroyed.
+bool g_keptIsGone = false;
+struct Kept {
+    Kept() = default;
+    Kept(const Kept&) = delete;
+    Kept& operator=(const Kept&) = delete;
+    ~Kept() { g_keptIsGone = true; }
 };
 
 Element Screen() {
-    store<Stored>();
+    keep<Kept>();
     auto count = watch(0);
-    g_shown = count.get();
+    g_shown = count.value();
     return Column(
         Modifier{}.padding(16),
         Button("+1", Modifier{}.clickable([count]() mutable { count = count + 1; })),
-        Text(std::to_string(count.get())),
+        Text(std::to_string(count.value())),
         LazyColumn(Modifier{}.fillMaxWidth().height(60), 1000, 20, [](int i) -> Element {
             if (i > g_maxItem) g_maxItem = i;
             return Text(std::to_string(i));
         }),
-        If(count.get() >= 2, EffectSection));   // no effect exists before that
+        If(count.value() >= 2, CoroutineSection));   // no coroutine exists before that
 }
 
 template <typename F>
@@ -124,7 +124,7 @@ void drive(HWND hwnd) {
 // has a non-zero wParam, which must not end up as the exit code.)
 int runApp(bool full) {
     g_shown = -1;
-    g_storedIsGone = false;
+    g_keptIsGone = false;
     App app(Modifier{}.title("Miune app test").size(320, 260), Screen);
     std::thread driver([&app, full] {
         if (waitFor([] { return g_shown == 0; })) {
@@ -136,7 +136,7 @@ int runApp(bool full) {
     });
     const int code = app.run();
     // The App itself is still alive here.
-    report(g_storedIsGone, "what the screen stores is destroyed before run() returns");
+    report(g_keptIsGone, "what the screen keeps is destroyed before run() returns");
     driver.join();
     return code;
 }
@@ -217,17 +217,17 @@ std::atomic<long long> g_value{-1};  // the last one painted
 std::atomic<int> g_ticks{0}, g_tabs{0};
 
 void threadTests() {
-    const SharedState<long long> value(0);
+    const CrossThreadState<long long> value(0);
     App app(Modifier{}.title("Miune thread test").size(320, 260),
             elementRoot([value]() -> Element {
-                LaunchedEffect([]() -> Effect {
+                startSectionCoroutine([]() -> SectionCoroutine {
                     while (true) { co_await delay(20); ++g_ticks; }
                 });
                 return Column(
                     Modifier{}.fillMaxWidth().fillMaxHeight(),
                     Button("click", Modifier{}.clickable([] { ++g_tabs; })),
                     DrawArea(Modifier{}.size(100, 50), [value](DrawScope&) {
-                        g_value = value;
+                        g_value = value.copy();
                         ++g_painted;
                     }));
             }));
@@ -251,13 +251,13 @@ void threadTests() {
             report(waitFor([=] { return g_painted >= painted + 20; }),
                    "a busy thread leaves room to paint");
             report(waitFor([=] { return g_ticks >= ticks + 10; }),
-                   "a busy thread leaves room for effects");
+                   "a busy thread leaves room for coroutines");
             PostMessageW(windowOf(app), WM_KEYDOWN, VK_TAB, 0);
             PostMessageW(windowOf(app), WM_KEYDOWN, VK_RETURN, 0);
             report(waitFor([] { return g_tabs >= 1; }), "a busy thread leaves room for input");
             stop = true;
             flood.join();
-            report(waitFor([&] { return g_value == value.get(); }),
+            report(waitFor([&] { return g_value == value.copy(); }),
                    "the last value written is the one shown");
             // Asleep by now: only the write can wake the window.
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -288,12 +288,12 @@ std::string fieldText() {
 }
 
 void keyTests() {
-    const State<std::string> text = mutableStateOf(std::string("-"));
+    const State<std::string> text = State(std::string("-"));
     App app(Modifier{}.title("Miune key test").size(320, 260),
             elementRoot([text]() -> Element {
                 {
                     std::lock_guard<std::mutex> lock(g_fieldMutex);
-                    g_field = text.get();
+                    g_field = text.value();
                 }
                 return Column(Modifier{}
                                   .fillMaxWidth()

@@ -1,7 +1,7 @@
 // Miune — the recomposition engine.
 //
 // Modeled after Jetpack Compose:
-//  - composable functions emit nodes into a slot table (here: groups)
+//  - sections emit nodes into a slot table (here: groups)
 //  - reading a MutableState inside a group records a dependency
 //  - writing a MutableState marks exactly the reading groups dirty
 //  - update() re-runs dirty groups ("recomposition"), reconciles the emitted
@@ -21,9 +21,12 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <source_location>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeindex>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -60,46 +63,122 @@ inline std::string describeException(std::exception_ptr ep) {
 
 namespace detail {
 
-// The objects one group keeps, each on the heap so that a reference to one stays
-// valid as more are added. They are destroyed in reverse order, because an
-// object may use the ones made before it.
+[[noreturn]] inline void throwRanTwice(const std::source_location& where) {
+    std::string place;
+    if (where.line() != 0) {
+        place = " (" + std::string(where.file_name()) + ":" + std::to_string(where.line()) + ")";
+    }
+    throw std::logic_error(
+        "miune: the same watch(), keep() or the like" + place +
+        " ran twice in one run of a section, so what it keeps could be mixed up. A function "
+        "called twice needs a section for each call, Section(Gauge, speed). For a loop use "
+        "ForEach(items, keyedBy(&Item::id), ItemRow).");
+}
+
+// Whether a function returns an Element, by its name as std::source_location gives it:
+// "miune::v1::Element Ship(int)". Each compiler writes that in its own way. A name that
+// does not tell, such as of a lambda or an auto function, counts as yes.
+constexpr bool mayReturnElement(std::string_view function) {
+    // CallInSection: Clang also asks with the name of watch() itself, for a call in a lambda.
+    for (const std::string_view unknown :
+         {"lambda", "operator()", "operator ()", "(anonymous class", "CallInSection"}) {
+        if (function.contains(unknown)) {
+            return true;
+        }
+    }
+    const std::string_view result = function.substr(0, function.find('('));
+    if (!result.contains(' ') || result.starts_with("auto ") || result.contains(" auto ")) {
+        return !function.empty();   // without a function, it is a global
+    }
+    constexpr std::string_view element = "Element ";
+    const std::size_t at = result.find(element);
+    return at != std::string_view::npos &&
+           (at == 0 || result[at - 1] == ' ' || result[at - 1] == ':');
+}
+
+// Not constexpr, so that a call of it does not compile where a CallInSection is made.
+inline void this_works_only_in_a_function_that_returns_an_Element() {}
+
+// The place of a watch() or the like in the code. It does not compile in a function that
+// is no section, such as a helper that returns an int.
+struct CallInSection {
+    // Not explicit: it is made from the default argument of the call.
+    consteval CallInSection(std::source_location place) : where(place) {
+        if (!mayReturnElement(place.function_name())) {
+            this_works_only_in_a_function_that_returns_an_Element();
+        }
+    }
+    std::source_location where;
+};
+
+// The objects one group keeps, each on the heap so that a reference to one stays valid
+// as more are added. An object belongs to the call that made it, its place in the code, so
+// a call in an `if` takes nothing from the calls after it. The same call twice in one run
+// is an error: nothing tells the two apart when one of them is left out.
 class KeptObjects {
 public:
     KeptObjects() = default;
     KeptObjects(const KeptObjects&) = delete;
     KeptObjects& operator=(const KeptObjects&) = delete;
-    ~KeptObjects() { shrinkTo(0); }
+    ~KeptObjects() { clear(); }
 
-    // The object at index, made by make() if it is not there yet or has another type.
+    void startRun() {
+        for (const auto& kept : m_objects) {
+            kept->reached = false;
+        }
+    }
+
+    // The object of this call, made by make() the first time.
     template <typename T, typename F>
-    T& at(std::size_t index, F& make) {
-        if (index < m_objects.size()) {
-            if (auto* kept = dynamic_cast<Kept<T>*>(m_objects[index].get())) {
+    T& at(F& make, const std::source_location& where) {
+        for (const auto& any : m_objects) {
+            if (!sameCall(any->where, where)) {
+                continue;
+            }
+            if (auto* kept = dynamic_cast<Kept<T>*>(any.get())) {
+                if (kept->reached) {
+                    throwRanTwice(where);
+                }
+                kept->reached = true;
                 return kept->object;
             }
         }
         auto made = std::make_unique<Kept<T>>(make);
+        made->where = where;
         T& object = made->object;
-        if (index < m_objects.size()) {
-            m_objects[index] = std::move(made);
-        } else {
-            m_objects.push_back(std::move(made));
-        }
+        m_objects.push_back(std::move(made));
         return object;
     }
 
-    void shrinkTo(std::size_t count) {
-        while (m_objects.size() > count) {
+    // Destroys what this run did not reach, the last one made first, because an object may
+    // use the ones made before it.
+    void endRun() {
+        for (std::size_t i = m_objects.size(); i-- > 0;) {
+            if (!m_objects[i]->reached) {
+                m_objects.erase(m_objects.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
+    }
+
+    void clear() {
+        while (!m_objects.empty()) {
             m_objects.pop_back();
         }
     }
 
 private:
+    static bool sameCall(const std::source_location& a, const std::source_location& b) {
+        return a.line() == b.line() && a.column() == b.column() &&
+               std::string_view(a.file_name()) == b.file_name();
+    }
+
     struct AnyKept {
         AnyKept() = default;
         AnyKept(const AnyKept&) = delete;
         AnyKept& operator=(const AnyKept&) = delete;
         virtual ~AnyKept() = default;
+        std::source_location where;
+        bool reached = true;
     };
     // Made in place, so T needs neither a copy nor a move.
     template <typename T>
@@ -112,11 +191,39 @@ private:
     std::vector<std::unique_ptr<AnyKept>> m_objects;
 };
 
+[[noreturn]] inline void throwOutsideSection() {
+    throw std::logic_error(
+        "miune: watch(), keep() and the like keep something for a section, so they work only "
+        "while its function runs, not in an action, a drawing function or a global. Call them at "
+        "the top of the section and use the result there. State for the whole app goes in the "
+        "top section, which passes it down.");
+}
+
+// Which function a section is. Two sections that take turns at one place in the
+// tree must not get what the other one keeps.
+struct SectionId {
+    std::type_index type{typeid(void)};
+    void (*function)() = nullptr;   // tells functions of the same type apart
+    std::string key;                // of a row in a list, which may move
+
+    template <typename F>
+    static SectionId of(const F& fn) {
+        SectionId id;
+        id.type = typeid(F);
+        if constexpr (std::is_pointer_v<F> && std::is_function_v<std::remove_pointer_t<F>>) {
+            id.function = reinterpret_cast<void (*)()>(fn);
+        }
+        return id;
+    }
+    bool operator==(const SectionId&) const = default;
+};
+
 } // namespace detail
 
-// The unit of recomposition: one composable call site.
+// The unit of recomposition: one section call site.
 struct Group {
     int id = -1;
+    detail::SectionId section;
     Group* parent = nullptr;
     bool active = false;            // still present in the tree
     bool dirty = true;
@@ -125,13 +232,12 @@ struct Group {
 
     std::vector<SlotEntry> children;   // committed entries
     std::vector<SlotEntry> fresh;      // entries produced by the current run
-    // What the part keeps, in the order of its calls (watch(), store(), ...).
+    // What the part keeps, in the order of its calls (watch(), keep(), ...).
     detail::KeptObjects kept;
     // States this group read during its last run. Mirrors
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
-    int keepCursor = 0;
-    std::function<void()> onDeactivate;  // called when the group leaves composition
+    bool building = false;   // its function runs now
     // The theme in effect when this group last composed (a State copy, set
     // while inside a ThemeNode's subtree). State copies share storage with the
     // theme, so this never dangles — unlike a raw pointer into a ThemeNode,
@@ -152,12 +258,11 @@ struct Group {
         dirty = true;
         lastRecomposeGen = 0;
         fn = nullptr;
+        section = {};
         children.clear();
         fresh.clear();
-        kept.shrinkTo(0);
+        kept.clear();
         deps.clear();
-        keepCursor = 0;
-        onDeactivate = nullptr;
         hasTheme = false;
         themeState = State<Theme>();
     }
@@ -230,7 +335,7 @@ public:
 
     // ---- error handling ---------------------------------------------------
     // Production hardening: nothing inside the engine ever lets a user-code
-    // exception escape. Coroutine bodies, composable bodies, and click
+    // exception escape. Coroutine bodies, section bodies, and click
     // handlers that throw are caught, reported through this handler, and the
     // engine keeps running (the failing piece is left dead / retried).
     // The default handler prints to stderr.
@@ -365,7 +470,19 @@ public:
     template <typename F>
     void trackReads(int groupId, F&& fn);
 
-    // Id of the group whose composable body is currently executing.
+    // Run fn in the middle of a section, but not as a part of it: what fn reads
+    // does not recompose the section.
+    template <typename F>
+    void outsideSection(F&& fn) {
+        struct Restore {
+            Composer& self;
+            std::vector<Group*> sections = std::exchange(self.groupStack_, {});
+            ~Restore() { self.groupStack_ = std::move(sections); }
+        } restore{*this};
+        fn();
+    }
+
+    // Id of the group whose section body is currently executing.
     int activeGroupId() const {
         return groupStack_.empty() ? -1 : groupStack_.back()->id;
     }
@@ -380,30 +497,30 @@ public:
 
     // The root scene node (after the first layout pass).
     Node* rootNode() const { return rootNode_; }
-    // The group of the root composable, from which all nodes are reached; null
+    // The group of the root section, from which all nodes are reached; null
     // before the first update().
     const Group* rootGroup() const { return root_; }
 
-    // ---- effects (LaunchedEffect-style side channels) ---------------------
-    // The coroutine layer (effect.hpp) registers resume/cancel thunks; the
-    // host loop drives everything with runEffects() each timer tick / frame.
+    // ---- section coroutines ------------------------------------------------
+    // The coroutine layer (section_coroutine.hpp) registers resume/cancel thunks; the
+    // host loop drives everything with runCoroutines() each timer tick / frame.
     ~Composer();
     long long nowMs() const { return nowMs_; }
-    int addEffect(std::function<void()> resume, std::function<void()> cancel);
-    void removeEffect(int id);
-    void scheduleEffectDelay(int id, long long ms);
-    void scheduleEffectFrame(int id);
-    void runEffects(long long nowMs);
-    void cancelAllEffects();
+    int addCoroutine(std::function<void()> resume, std::function<void()> cancel);
+    void removeCoroutine(int id);
+    void scheduleCoroutineDelay(int id, long long ms);
+    void scheduleCoroutineFrame(int id);
+    void runCoroutines(long long nowMs);
+    void cancelAllCoroutines();
 
-    // Takes everything off the screen, as when the window closes: effects stop,
+    // Takes everything off the screen, as when the window closes: coroutines stop,
     // and what each part keeps is destroyed, inner parts before the part around
     // them. After it, update() builds nothing. The destructor calls it too.
     void close();
-    // When the host must call runEffects() next: the earliest pending delay()
-    // deadline, or nowMs() when an effect waits for the next frame. -1 when no
-    // effect is waiting, so an idle host needs no timer.
-    long long nextEffectDeadlineMs() const;
+    // When the host must call runCoroutines() next: the earliest pending delay()
+    // deadline, or nowMs() when a coroutine waits for the next frame. -1 when no
+    // coroutine is waiting, so an idle host needs no timer.
+    long long nextCoroutineDeadlineMs() const;
 
     // ---- work from other threads ------------------------------------------
     // Have runPosted() call fn on the UI thread, in the order posted. Any
@@ -417,7 +534,7 @@ public:
     // calling that, at the host's own pace: a busy thread then cannot flood
     // the host with wake-ups. fn must not call back into the Composer.
     void setPostWake(std::function<void()> fn) { postQueue_->setWake(std::move(fn)); }
-    // For SharedState, which may outlive the Composer.
+    // For CrossThreadState, which may outlive the Composer.
     const std::shared_ptr<detail::PostQueue>& postQueue() const { return postQueue_; }
 
     // ---- ComposeScope internals ------------------------------------------
@@ -430,14 +547,15 @@ public:
     template <typename T, typename... Args>
     T& emitKeyed(std::string key, Modifier m, Args&&... args);
 
-    Group* beginNestedGroup(std::function<void(ComposeScope&)> fn);
+    Group* beginNestedGroup(std::function<void(ComposeScope&)> fn,
+                            const detail::SectionId& section = {});
 
     void runGroupBody(Group& g);
 
     // The object of this call in the current group, made by make() the first
-    // time. App code calls watch(), store() and storeResultOf() instead.
+    // time. App code calls watch(), keep() and keepResultOf() instead.
     template <typename T, typename F>
-    T& keep(F&& make);
+    T& keep(F&& make, const std::source_location& where = {});
 
 private:
     friend class ComposeScope;
@@ -481,7 +599,7 @@ private:
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
     Node* popupNode_ = nullptr;     // its popup is open
     // The element with a tooltip under the pointer, since when (-1: the next
-    // runEffects() starts the wait), and whether its tooltip shows, where.
+    // runCoroutines() starts the wait), and whether its tooltip shows, where.
     Node* tipNode_ = nullptr;
     long long tipSinceMs_ = -1;
     bool tipShown_ = false;
@@ -535,23 +653,24 @@ private:
 
     Stats stats_;
 
-    // effects scheduler (see effect.hpp)
-    struct EffectEntry {
+    // scheduler of the section coroutines (section_coroutine.hpp)
+    struct CoroutineEntry {
         std::function<void()> resume;  // resumes the coroutine
         std::function<void()> cancel;  // destroys the coroutine frame
         long long deadlineMs = -1;     // -1 → frame waiter
         bool cancelled = false;
     };
-    std::vector<std::unique_ptr<EffectEntry>> effects_;
+    std::vector<std::unique_ptr<CoroutineEntry>> coroutines_;
     std::vector<int> delayQueue_;
     std::vector<int> frameQueue_;
     long long nowMs_ = 0;
 
-    void resumeEffect(int id);
+    void resumeCoroutine(int id);
     void deactivateGroup(Group& g);
 
     Group* createGroup(Group* parent, std::function<void(ComposeScope&)> fn);
-    Group* matchChildGroup(Group& parent, size_t pos, std::function<void(ComposeScope&)> fn);
+    Group* matchChildGroup(Group& parent, size_t pos, std::function<void(ComposeScope&)> fn,
+                           const detail::SectionId& section);
     void recomposeAll();
     void reconcileGroup(Group& g);
     void collectGroupDamage(Group& g);
@@ -597,7 +716,7 @@ private:
 };
 
 // ---------------------------------------------------------------------------
-// ComposeScope — the handle passed to composable functions (LEGACY).
+// ComposeScope — the handle passed to sections (LEGACY).
 //
 // This is the classic front-end's handle; the expression-tree DSL in
 // <miune/core/element.hpp> is the recommended API for new code. ComposeScope
@@ -634,14 +753,18 @@ public:
         return raw;
     }
 
+    // Keeps the place of a child that shows nothing now, so that the children
+    // after it stay where they are, and keep what is theirs.
+    void leaveEmpty() { comp_.currentGroup().fresh.push_back(SlotEntry::makeGroup(nullptr)); }
+
     // Define a recomposition boundary. State read inside f only recomposes
     // this group, not its parent. The lambda may take (ComposeScope&) or ().
     template <typename F>
-    void composable(F&& f) {
+    void section(F&& f, const detail::SectionId& section = {}) {
         Group* g = comp_.beginNestedGroup([f = std::forward<F>(f)](ComposeScope& s) mutable {
             if constexpr (std::is_invocable_v<F&, ComposeScope&>) f(s);
             else f();
-        });
+        }, section);
         comp_.runGroupBody(*g);
     }
 
@@ -710,6 +833,7 @@ inline int currentComposerGroupId() {
 inline void StateBase::recordRead(int groupId) const {
     Composer* c = detail::tlsCurrentComposer;
     if (!c || groupId < 0) return;
+    readBy_.store(std::this_thread::get_id(), std::memory_order_relaxed);
     if (readers_[c].insert(groupId).second) {
         c->groups_[static_cast<size_t>(groupId)]->deps.insert(this);
     }
@@ -728,6 +852,16 @@ inline void StateBase::forgetReader(Composer* composer, int groupId) const {
     if (it != readers_.end()) {
         it->second.erase(groupId);
         if (it->second.empty()) readers_.erase(it);
+        if (readers_.empty()) readBy_.store({}, std::memory_order_relaxed);
+    }
+}
+
+inline void StateBase::checkWriter() const {
+    const std::thread::id reader = readBy_.load(std::memory_order_relaxed);
+    if (reader != std::thread::id{} && reader != std::this_thread::get_id()) {
+        throw std::logic_error(
+            "miune: another thread wrote a State that the screen shows. Use "
+            "watchAcrossThreads() or a CrossThreadState for a value that other threads write.");
     }
 }
 
@@ -783,24 +917,40 @@ inline Group* Composer::createGroup(Group* parent, std::function<void(ComposeSco
 }
 
 inline Group* Composer::matchChildGroup(Group& parent, size_t pos,
-                                        std::function<void(ComposeScope&)> fn) {
-    if (pos < parent.children.size()) {
-        SlotEntry& oe = parent.children[pos];
-        if (oe.kind == SlotEntry::Kind::Group && oe.group) {
-            Group* g = oe.group;
-            g->fn = std::move(fn);
-            g->active = true;
-            g->parent = &parent;
-            return g;
+                                        std::function<void(ComposeScope&)> fn,
+                                        const detail::SectionId& section) {
+    const auto isTheSame = [&](size_t i) {
+        return i < parent.children.size() &&
+               parent.children[i].kind == SlotEntry::Kind::Group && parent.children[i].group &&
+               parent.children[i].group->section == section;
+    };
+    Group* same = isTheSame(pos) ? parent.children[pos].group : nullptr;
+    if (!section.key.empty()) {
+        // Outwards from where it would be, as a row seldom moves far.
+        for (size_t by = 1; !same && by <= std::max(pos, parent.children.size()); ++by) {
+            if (isTheSame(pos + by)) {
+                same = parent.children[pos + by].group;
+            } else if (by <= pos && isTheSame(pos - by)) {
+                same = parent.children[pos - by].group;
+            }
         }
     }
-    return createGroup(&parent, std::move(fn));
+    if (same) {
+        same->fn = std::move(fn);
+        same->active = true;
+        same->parent = &parent;
+        return same;
+    }
+    Group* g = createGroup(&parent, std::move(fn));
+    g->section = section;
+    return g;
 }
 
-inline Group* Composer::beginNestedGroup(std::function<void(ComposeScope&)> fn) {
+inline Group* Composer::beginNestedGroup(std::function<void(ComposeScope&)> fn,
+                                         const detail::SectionId& section) {
     Group& cur = *groupStack_.back();
     const size_t pos = cur.fresh.size();
-    Group* g = matchChildGroup(cur, pos, std::move(fn));
+    Group* g = matchChildGroup(cur, pos, std::move(fn), section);
     cur.fresh.push_back(SlotEntry::makeGroup(g));
     return g;
 }
@@ -823,16 +973,29 @@ inline T& Composer::emitKeyed(std::string key, Modifier m, Args&&... args) {
 }
 
 template <typename T, typename F>
-inline T& Composer::keep(F&& make) {
-    Group& group = *groupStack_.back();
-    return group.kept.at<T>(static_cast<std::size_t>(group.keepCursor++), make);
+inline T& Composer::keep(F&& make, const std::source_location& where) {
+    if (groupStack_.empty() || !groupStack_.back()->building) {
+        detail::throwOutsideSection();
+    }
+    return groupStack_.back()->kept.at<T>(make, where);
 }
+
+namespace detail {
+// The object that watch(), keep() and the like keep for the section that runs now.
+template <typename T, typename F>
+T& keepInSection(F&& make, const std::source_location& where = {}) {
+    if (tlsCurrentComposer == nullptr) {
+        throwOutsideSection();
+    }
+    return tlsCurrentComposer->template keep<T>(std::forward<F>(make), where);
+}
+} // namespace detail
 
 template <typename F>
 inline void Composer::trackReads(int groupId, F&& fn) {
     if (groupId < 0 || groupId >= static_cast<int>(groups_.size()) ||
         !groups_[static_cast<size_t>(groupId)]->active) {
-        fn();   // not built by a composable: nothing to recompose
+        fn();   // not built by a section: nothing to recompose
         return;
     }
     Group& g = *groups_[static_cast<size_t>(groupId)];
@@ -859,7 +1022,8 @@ inline void Composer::runGroupBody(Group& g) {
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
     g.fresh.clear();
-    g.keepCursor = 0;
+    g.kept.startRun();
+    g.building = true;
 
     // Theme context: a group inside a ThemeNode's subtree records the theme
     // that was active when it composed. If the group later recomposes on its
@@ -875,8 +1039,7 @@ inline void Composer::runGroupBody(Group& g) {
         detail::tlsThemeState = &g.themeState;
     }
 
-    // Save the previous TLS composer: a nested group (e.g. a LaunchedEffect
-    // group or a Composable section) can be run in the middle of an enclosing
+    // Save the previous TLS composer: a nested group (a section) can be run in the middle of an enclosing
     // composition. Unconditionally resetting to nullptr here would leave the
     // enclosing group's LATER state reads untracked, so they'd never trigger
     // recomposition.
@@ -886,17 +1049,19 @@ inline void Composer::runGroupBody(Group& g) {
     try {
         if (g.fn) g.fn(scope());
     } catch (...) {
+        g.building = false;
         groupStack_.pop_back();
         detail::tlsCurrentComposer = prevTls;
         detail::tlsThemeState = prevTheme;
         throw;
     }
+    g.building = false;
     groupStack_.pop_back();
     detail::tlsCurrentComposer = prevTls;
     detail::tlsThemeState = prevTheme;
 
-    g.kept.shrinkTo(static_cast<std::size_t>(g.keepCursor));
     reconcileGroup(g);
+    g.kept.endRun();   // after the sections inside that left, which may use it
     g.dirty = false;
 }
 
@@ -1013,13 +1178,11 @@ inline void Composer::reconcileGroup(Group& g) {
     g.fresh.clear();
 }
 
-// Recursively marks a group and its subtree as no longer in the tree, firing
-// any onDeactivate hooks (used to cancel LaunchedEffect coroutines), then
-// releases the group's committed entries.
+// Recursively marks a group and its subtree as no longer in the tree, then
+// releases the group's committed entries and what it keeps.
 inline void Composer::deactivateGroup(Group& g) {
     if (!g.active) return;
     g.active = false;
-    if (g.onDeactivate) g.onDeactivate();
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node && e.node->contentGroup)
             deactivateGroup(*e.node->contentGroup);
@@ -1041,7 +1204,7 @@ inline void Composer::deactivateGroup(Group& g) {
     g.children.clear();
     for (auto* st : g.deps) st->forgetReader(this, g.id);
     g.deps.clear();
-    g.kept.shrinkTo(0);
+    g.kept.clear();
     // The slot is reusable: lazy-list item groups leave composition as the
     // window shifts; without recycling them the registry grows unboundedly.
     freeGroupSlots_.push_back(static_cast<size_t>(g.id));
@@ -1060,7 +1223,7 @@ inline Composer::~Composer() {
         for (const StateBase* st : g->deps) st->forgetReader(this, g->id);
         g->deps.clear();
     }
-    // Last: from here on other threads may destroy what a SharedState showed.
+    // Last: from here on other threads may destroy what a CrossThreadState showed.
     postQueue_->close();
 }
 
@@ -1069,7 +1232,7 @@ inline void Composer::close() {
         return;
     }
     closed_ = true;
-    cancelAllEffects();
+    cancelAllCoroutines();
     // From the root down: each group lets go of its children before what it
     // keeps itself, so an inner part never outlives an object it uses.
     if (root_) {
@@ -1092,18 +1255,18 @@ inline bool Composer::runPosted() {
     return !posted.empty();
 }
 
-inline int Composer::addEffect(std::function<void()> resume, std::function<void()> cancel) {
-    const int id = static_cast<int>(effects_.size());
-    auto e = std::make_unique<EffectEntry>();
+inline int Composer::addCoroutine(std::function<void()> resume, std::function<void()> cancel) {
+    const int id = static_cast<int>(coroutines_.size());
+    auto e = std::make_unique<CoroutineEntry>();
     e->resume = std::move(resume);
     e->cancel = std::move(cancel);
-    effects_.push_back(std::move(e));
+    coroutines_.push_back(std::move(e));
     return id;
 }
 
-inline void Composer::removeEffect(int id) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    EffectEntry& e = *effects_[id];
+inline void Composer::removeCoroutine(int id) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    CoroutineEntry& e = *coroutines_[id];
     if (e.cancelled) return;
     e.cancelled = true;
     if (e.cancel) e.cancel();
@@ -1111,26 +1274,26 @@ inline void Composer::removeEffect(int id) {
                       delayQueue_.end());
     frameQueue_.erase(std::remove(frameQueue_.begin(), frameQueue_.end(), id),
                       frameQueue_.end());
-    effects_[id].reset();
+    coroutines_[id].reset();
 }
 
-inline void Composer::scheduleEffectDelay(int id, long long ms) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    EffectEntry& e = *effects_[id];
+inline void Composer::scheduleCoroutineDelay(int id, long long ms) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    CoroutineEntry& e = *coroutines_[id];
     if (e.cancelled) return;
     e.deadlineMs = nowMs_ + ms;
     delayQueue_.push_back(id);
 }
 
-inline void Composer::scheduleEffectFrame(int id) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    if (effects_[id]->cancelled) return;
+inline void Composer::scheduleCoroutineFrame(int id) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    if (coroutines_[id]->cancelled) return;
     frameQueue_.push_back(id);
 }
 
-inline void Composer::resumeEffect(int id) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    EffectEntry& e = *effects_[id];
+inline void Composer::resumeCoroutine(int id) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    CoroutineEntry& e = *coroutines_[id];
     if (e.cancelled) return;
     delayQueue_.erase(std::remove(delayQueue_.begin(), delayQueue_.end(), id),
                       delayQueue_.end());
@@ -1139,7 +1302,7 @@ inline void Composer::resumeEffect(int id) {
     if (e.resume) e.resume();
 }
 
-inline void Composer::runEffects(long long nowMs) {
+inline void Composer::runCoroutines(long long nowMs) {
     nowMs_ = nowMs;
     if (tipNode_ && !tipShown_ && !tipBlocked_) {
         if (tipSinceMs_ < 0) tipSinceMs_ = nowMs;
@@ -1148,21 +1311,21 @@ inline void Composer::runEffects(long long nowMs) {
     // Frame waiters resume first (one per frame).
     std::vector<int> frames;
     frames.swap(frameQueue_);
-    for (int id : frames) resumeEffect(id);
-    // Due delays — repeat so a resumed effect that schedules another due
-    // effect runs in the same tick, but bound the work per call.
+    for (int id : frames) resumeCoroutine(id);
+    // Due delays — repeat so a resumed coroutine that schedules another due
+    // coroutine runs in the same tick, but bound the work per call.
     int budget = 4096;
     bool progressed = true;
     while (progressed && budget > 0) {
         progressed = false;
         for (size_t i = 0; i < delayQueue_.size() && budget > 0;) {
             const int id = delayQueue_[i];
-            EffectEntry* e = (id >= 0 && id < static_cast<int>(effects_.size()))
-                                 ? effects_[static_cast<size_t>(id)].get()
+            CoroutineEntry* e = (id >= 0 && id < static_cast<int>(coroutines_.size()))
+                                 ? coroutines_[static_cast<size_t>(id)].get()
                                  : nullptr;
             if (e && !e->cancelled && e->deadlineMs <= nowMs_) {
                 delayQueue_.erase(delayQueue_.begin() + static_cast<ptrdiff_t>(i));
-                resumeEffect(id);
+                resumeCoroutine(id);
                 progressed = true;
                 --budget;
             } else {
@@ -1172,7 +1335,7 @@ inline void Composer::runEffects(long long nowMs) {
     }
 }
 
-inline long long Composer::nextEffectDeadlineMs() const {
+inline long long Composer::nextCoroutineDeadlineMs() const {
     if (!frameQueue_.empty()) return nowMs_;
     long long next = -1;
     if (tipNode_ && !tipShown_ && !tipBlocked_) {
@@ -1180,15 +1343,15 @@ inline long long Composer::nextEffectDeadlineMs() const {
         next = tipSinceMs_ + kTooltipDelayMs;
     }
     for (int id : delayQueue_) {
-        const auto& e = effects_[static_cast<size_t>(id)];
+        const auto& e = coroutines_[static_cast<size_t>(id)];
         if (!e || e->cancelled) continue;
         if (next < 0 || e->deadlineMs < next) next = e->deadlineMs;
     }
     return next;
 }
 
-inline void Composer::cancelAllEffects() {
-    for (size_t i = 0; i < effects_.size(); ++i) removeEffect(static_cast<int>(i));
+inline void Composer::cancelAllCoroutines() {
+    for (size_t i = 0; i < coroutines_.size(); ++i) removeCoroutine(static_cast<int>(i));
 }
 
 inline void Composer::reportError(const std::string& msg) {
@@ -1277,7 +1440,7 @@ inline void Composer::hideTooltip() {
 inline void Composer::showTooltip() {
     if (!tipNode_ || !tipNode_->mod.tooltip_) return;
     const Modifier::TooltipSpec& tip = *tipNode_->mod.tooltip_;
-    const Font& font = tip.theme.caption;
+    const Font& font = tip.theme.captionFont;
     constexpr int kPadX = 8, kPadY = 5;
     // Word wrap at kTooltipMaxWidth; a newline in the text breaks too.
     tipLines_.clear();
@@ -1323,7 +1486,7 @@ inline void Composer::showTooltip() {
 inline void Composer::drawTooltip(Canvas& cv) {
     if (!tipShown_ || !tipNode_ || !tipNode_->mod.tooltip_) return;
     const Theme& theme = tipNode_->mod.tooltip_->theme;
-    const Font& font = theme.caption;
+    const Font& font = theme.captionFont;
     cv.fillRoundedRect(tipRect_, 4.f, theme.text.withAlpha(235));
     const int lineH = cv.measureText("Ag", font).h;
     int y = tipRect_.y + 5;
@@ -1535,7 +1698,10 @@ inline void Composer::focusNext(bool reverse) {
 inline void Composer::recomposeAll() {
     ++generation_;
     if (!compositionDone_) {
-        if (!root_) root_ = createGroup(nullptr, rootFn_);
+        if (!root_) {
+            root_ = createGroup(nullptr, rootFn_);
+            root_->section = detail::SectionId::of(rootFn_);
+        }
         try {
             runGroupBody(*root_);
             compositionDone_ = true;

@@ -1,6 +1,6 @@
 // Miune — built-in widgets: Text, Button, Column, Row, Box, Spacer, Switch.
 //
-// Usage inside a composable (ComposeScope& s):
+// Usage inside a section (ComposeScope& s):
 //
 //   Column(s, Modifier{}.padding(16).fillMaxWidth(), [&] {
 //       Text(s, "Hello", Modifier{}, Font{"Segoe UI", 22, FontWeight::Bold}, Colors::text);
@@ -487,7 +487,7 @@ struct SpacerNode : Node {
 // ---------------------------------------------------------------------------
 struct DrawAreaNode : Node {
     std::function<void(DrawScope&)> onDraw;
-    int ownerGroupId;              // the composable that built this node
+    int ownerGroupId;              // the section that built this node
     Composer* composer = nullptr;  // set by measure(), which precedes draw()
 
     DrawAreaNode(Modifier m, std::function<void(DrawScope&)> onDraw_)
@@ -677,7 +677,7 @@ struct SwitchNode : Node {
 // TextFieldNode — single-line editable text.
 //
 // Controlled by a State<std::string> (the single source of truth): typing
-// writes it, external writes are reflected. The owning composable is
+// writes it, external writes are reflected. The owning section is
 // subscribed to the value when the node is built, so edits recompose exactly
 // that section. The caret is per-node interaction state and survives
 // recomposition (the node is reused by identity).
@@ -699,7 +699,7 @@ struct TextFieldNode : Node {
     int scrollX = 0;    // horizontal scroll so the caret stays visible
 
     TextFieldNode(Modifier m, State<std::string> v,
-                  Font font_ = currentTheme().body,
+                  Font font_ = currentTheme().bodyFont,
                   Color textColor_ = currentTheme().text,
                   Color bg_ = currentTheme().surface,
                   Color borderColor_ = currentTheme().border,
@@ -710,7 +710,7 @@ struct TextFieldNode : Node {
         // Subscribe the owning group to the value: typing writes this State,
         // so the section that built the field must recompose. (Reads during
         // measure/draw happen outside a group run and would record nothing.)
-        (void)value.get();
+        (void)value.value();
     }
 
     bool isFocusable() const override { return true; }
@@ -737,7 +737,7 @@ struct TextFieldNode : Node {
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        Size t = comp.measureText(value.get(), font);
+        Size t = comp.measureText(value.value(), font);
         if (t.h <= 0) {
             // Empty text measures 0 tall on real canvases — an empty field
             // would collapse to a thin strip. Use the font's line height.
@@ -770,7 +770,7 @@ struct TextFieldNode : Node {
 
     // Byte caret nearest to a click/drag x (clamped to the field's edges).
     int caretFromX(Composer& comp, int x) const {
-        const std::string text = value.get();
+        const std::string text = value.value();
         const int baseX = bounds.x + mod.padLeft() + kPadH - scrollX;
         const int contentX = bounds.x + mod.padLeft();
         const int contentW = bounds.w - mod.padLeft() - mod.padRight();
@@ -806,7 +806,7 @@ struct TextFieldNode : Node {
 
     // Insert UTF-8 text, replacing the selection if any; writes the State.
     bool handleTextInput(std::string_view text) override {
-        std::string cur = value.get();
+        std::string cur = value.value();
         size_t start = static_cast<size_t>(
             std::clamp(caret, 0, static_cast<int>(cur.size())));
         size_t end = start;
@@ -821,13 +821,13 @@ struct TextFieldNode : Node {
         next.append(cur, end);
         caret = static_cast<int>(start + text.size());
         selAnchor = -1;
-        value->set(std::move(next));
+        value.set(std::move(next));
         return true;
     }
 
     bool handleKeyDown(const KeyEvent& ev, Composer&) override {
         const Key keyCode = ev.key;
-        std::string cur = value.get();
+        std::string cur = value.value();
         const size_t pos = static_cast<size_t>(
             std::clamp(caret, 0, static_cast<int>(cur.size())));
         const bool shift = ev.shift();
@@ -856,7 +856,7 @@ struct TextFieldNode : Node {
                 } else {
                     return false;
                 }
-                value->set(cur.substr(0, s) + cur.substr(e));
+                value.set(cur.substr(0, s) + cur.substr(e));
                 caret = static_cast<int>(s);
                 selAnchor = -1;
                 return true;
@@ -888,7 +888,7 @@ struct TextFieldNode : Node {
     }
 
     void draw(Canvas& cv) override {
-        const std::string text = value.get();
+        const std::string text = value.value();
         if (caret < 0) caret = 0;
         if (caret > static_cast<int>(text.size()))
             caret = static_cast<int>(text.size());
@@ -978,7 +978,7 @@ struct TextAreaNode : Node {
     int wrapWidth = -1;            // content width used for wrapping
 
     TextAreaNode(Modifier m, State<std::string> v,
-                 Font font_ = currentTheme().body,
+                 Font font_ = currentTheme().bodyFont,
                  Color textColor_ = currentTheme().text,
                  Color bg_ = currentTheme().surface,
                  Color borderColor_ = currentTheme().border,
@@ -987,7 +987,7 @@ struct TextAreaNode : Node {
           value(std::move(v)), font(std::move(font_)), textColor(textColor_),
           bg(bg_), borderColor(borderColor_), caretColor(caretColor_) {
         // Subscribe the owning group to the value (see TextFieldNode).
-        (void)value.get();
+        (void)value.value();
     }
 
     bool isFocusable() const override { return true; }
@@ -1163,7 +1163,7 @@ struct TextAreaNode : Node {
     }
 
     void onFocus(Composer& comp, int x, int y) override {
-        const std::string text = value.get();
+        const std::string text = value.value();
         caret = caretFromPoint(comp, text, x, y);
         selAnchor = -1;
         navX = -1;
@@ -1171,14 +1171,14 @@ struct TextAreaNode : Node {
 
     void onDrag(Composer& comp, int x, int y) override {
         if (selAnchor < 0) selAnchor = caret;   // anchor at the press point
-        const std::string text = value.get();
+        const std::string text = value.value();
         caret = caretFromPoint(comp, text, x, y);
         navX = -1;
     }
 
     // Insert UTF-8 text, replacing the selection if any; writes the State.
     bool handleTextInput(std::string_view text) override {
-        std::string cur = value.get();
+        std::string cur = value.value();
         size_t start = static_cast<size_t>(
             std::clamp(caret, 0, static_cast<int>(cur.size())));
         size_t end = start;
@@ -1194,13 +1194,13 @@ struct TextAreaNode : Node {
         caret = static_cast<int>(start + text.size());
         selAnchor = -1;
         navX = -1;
-        value->set(std::move(next));
+        value.set(std::move(next));
         return true;
     }
 
     bool handleKeyDown(const KeyEvent& ev, Composer& comp) override {
         const Key keyCode = ev.key;
-        std::string cur = value.get();
+        std::string cur = value.value();
         // Keep the line table fresh even if a key arrives before the next
         // layout pass (e.g. a burst of WM_CHARs).
         if (wrapWidth < 0 || cur.size() != laidOutLen) {
@@ -1232,7 +1232,7 @@ struct TextAreaNode : Node {
                     caret = static_cast<int>(s + 1);
                     selAnchor = -1;
                     navX = -1;
-                    value->set(std::move(next));
+                    value.set(std::move(next));
                 }
                 return true;
             case Key::Backspace:
@@ -1248,7 +1248,7 @@ struct TextAreaNode : Node {
                 } else {
                     return false;
                 }
-                value->set(cur.substr(0, s) + cur.substr(e));
+                value.set(cur.substr(0, s) + cur.substr(e));
                 caret = static_cast<int>(s);
                 selAnchor = -1;
                 navX = -1;
@@ -1311,7 +1311,7 @@ struct TextAreaNode : Node {
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        const std::string text = value.get();
+        const std::string text = value.value();
         const int pl = mod.padLeft();
         const int pr = mod.padRight();
         // The width the text wraps to: the effective content width, honoring
@@ -1347,7 +1347,7 @@ struct TextAreaNode : Node {
     }
 
     void draw(Canvas& cv) override {
-        const std::string text = value.get();
+        const std::string text = value.value();
         if (caret < 0) caret = 0;
         if (caret > static_cast<int>(text.size()))
             caret = static_cast<int>(text.size());
@@ -1632,9 +1632,9 @@ struct LazyColumnNode : Node {
         const int itemHeight = std::max(1, window ? window->itemHeight : 1);
         const int viewportH = bounds.h - mod.padTop() - mod.padBottom();
         const int maxScroll = std::max(0, itemCount * itemHeight - viewportH);
-        const int before = scroll.get();
-        scroll = std::clamp(scroll.get() - dips, 0, maxScroll);
-        return scroll.get() != before;
+        const int before = scroll.value();
+        scroll = std::clamp(scroll.value() - dips, 0, maxScroll);
+        return scroll.value() != before;
     }
 
     bool clipContent(Canvas& cv) override {
@@ -1680,7 +1680,7 @@ struct LazyColumnNode : Node {
         const int trackH = bounds.h - mod.padTop() - mod.padBottom();
         if (y < y0 || y > y0 + trackH) return false;
         const int thumbH = barThumbH(trackH);
-        const int thumbY = y0 + (trackH - thumbH) * scroll.get() / maxScroll;
+        const int thumbY = y0 + (trackH - thumbH) * scroll.value() / maxScroll;
         barGrabY_ = y - thumbY;   // keep the thumb under the pointer
         barDragging_ = true;
         return true;
@@ -1696,7 +1696,7 @@ struct LazyColumnNode : Node {
         const int thumbY = std::clamp(y - barGrabY_, y0, thumbMax);
         const int target =
             (thumbY - y0) * maxScroll / std::max(1, trackH - thumbH);
-        if (target == scroll.get()) return false;
+        if (target == scroll.value()) return false;
         scroll = target;   // observable write → the list window recomposes
         return true;
     }
@@ -1711,7 +1711,7 @@ struct LazyColumnNode : Node {
         if (!w) return;
         const int itemCount = w->itemCount;
         const int itemHeight = std::max(1, w->itemHeight);
-        const int s = scroll.get();   // observable read -> the window recomposes
+        const int s = scroll.value();   // observable read -> the window recomposes
         const int viewportH = w->lastViewportH > 0
                                   ? w->lastViewportH
                                   : std::max(128, itemHeight * 8);
@@ -1766,8 +1766,8 @@ struct LazyColumnNode : Node {
         const int maxScroll =
             std::max(0, (window ? window->itemCount : 0) * itemHeight - viewportH);
         // Clamp the scroll State (a write notifies the window's readers).
-        const int s = std::clamp(scroll.get(), 0, maxScroll);
-        if (s != scroll.get()) scroll = s;
+        const int s = std::clamp(scroll.value(), 0, maxScroll);
+        if (s != scroll.value()) scroll = s;
         const int first = std::min(
             std::max(0, s / itemHeight),
             std::max(0, (window ? window->itemCount : 1) - 1));
@@ -1802,7 +1802,7 @@ struct LazyColumnNode : Node {
         const int maxScroll = std::max(0, barMaxScroll());
         if (maxScroll <= 0) return;
         const int barH = barThumbH(viewportH);
-        const int barY = bounds.y + pt + (viewportH - barH) * scroll.get() / maxScroll;
+        const int barY = bounds.y + pt + (viewportH - barH) * scroll.value() / maxScroll;
         const int barX = bounds.right() - pr - 6;
         cv.fillRoundedRect(Rect{barX, bounds.y + pt, 4, viewportH}, 2.f,
                            trackColor);
@@ -1816,7 +1816,7 @@ struct LazyColumnNode : Node {
 // Controlled by a State<float> in [min, max]: clicking/dragging the track
 // writes it, arrows nudge by one step, Home/End jump to the ends. With
 // steps > 0 the value snaps to (steps + 2) evenly spaced positions (like
-// Compose's steps). The owning composable is subscribed at build, so
+// Compose's steps). The owning section is subscribed at build, so
 // changes recompose exactly that section. Focusable for Tab traversal; a
 // focus ring is drawn around the thumb.
 // ---------------------------------------------------------------------------
@@ -1845,7 +1845,7 @@ struct SliderNode : Node {
           trackColor(trackColor_), fillColor(fillColor_),
           thumbColor(thumbColor_), focusColor(focusColor_) {
         // Subscribe the owning group to the value (see TextFieldNode).
-        (void)value.get();
+        (void)value.value();
     }
 
     bool isFocusable() const override { return true; }
@@ -1906,12 +1906,12 @@ struct SliderNode : Node {
         // Only jump the value when focus came from a real click ON the
         // slider; Tab focus passes a far-away sentinel point.
         if (y < bounds.y || y > bounds.bottom()) return;
-        value->set(valueFromX(x));   // click jumps the value
+        value.set(valueFromX(x));   // click jumps the value
     }
 
     void onDrag(Composer& comp, int x, int) override {
         (void)comp;
-        value->set(valueFromX(x));   // drag scrubs the value
+        value.set(valueFromX(x));   // drag scrubs the value
     }
 
     bool handleKeyDown(const KeyEvent& e, Composer&) override {
@@ -1922,19 +1922,19 @@ struct SliderNode : Node {
         switch (e.key) {
             case Key::Left:
             case Key::Down:
-                value->set(std::clamp(value.get() - stepSize,
+                value.set(std::clamp(value.value() - stepSize,
                                       std::min(minV, maxV), std::max(minV, maxV)));
                 return true;
             case Key::Right:
             case Key::Up:
-                value->set(std::clamp(value.get() + stepSize,
+                value.set(std::clamp(value.value() + stepSize,
                                       std::min(minV, maxV), std::max(minV, maxV)));
                 return true;
             case Key::Home:
-                value->set(minV);
+                value.set(minV);
                 return true;
             case Key::End:
-                value->set(maxV);
+                value.set(maxV);
                 return true;
             default:
                 return false;
@@ -1948,7 +1948,7 @@ struct SliderNode : Node {
         const float span = maxV - minV;
         const float t = span <= 0.f
                             ? 0.f
-                            : std::clamp((value.get() - minV) / span, 0.f, 1.f);
+                            : std::clamp((value.value() - minV) / span, 0.f, 1.f);
         // Travel is non-negative by construction, so the thumb always lands
         // inside [trackLo, trackHi] — no std::clamp over runtime bounds.
         const int travel = std::max(0, trackW - kThumbD);
