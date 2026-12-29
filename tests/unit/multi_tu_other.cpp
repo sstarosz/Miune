@@ -11,7 +11,7 @@ using namespace miune;
 #endif
 
 Element otherUnitSection(State<int> ticks) {
-    startSectionCoroutine([ticks]() mutable -> Coroutine {
+    startSectionCoroutine([ticks]() mutable -> SectionCoroutine {
         co_await delay(10);
         ticks = ticks + 1;
     });

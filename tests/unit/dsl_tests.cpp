@@ -893,7 +893,7 @@ static void test_theme_toggle_with_coroutine() {
     auto dark = State(false);
     Composer comp(elementRoot([n, dark]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [n]() -> Element {
-            startSectionCoroutine([n]() mutable -> Coroutine {
+            startSectionCoroutine([n]() mutable -> SectionCoroutine {
                 while (true) {
                     co_await delay(50);
                     n = n + 1;
@@ -940,13 +940,13 @@ static void test_theme_demo_stress() {
     auto n = State(0);
     Composer comp(elementRoot([dark, n]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [n]() -> Element {
-            startSectionCoroutine([n]() mutable -> Coroutine {   // ≈ ProgressCard delay loop
+            startSectionCoroutine([n]() mutable -> SectionCoroutine {
                 while (true) {
                     co_await delay(50);
                     n = n + 1;
                 }
             });
-            startSectionCoroutine(1, [n]() mutable -> Coroutine {   // ≈ FramePulse frame loop
+            startSectionCoroutine(1, [n]() mutable -> SectionCoroutine {
                 while (true) {
                     co_await withFrameMillis();
                     n = n + 1;

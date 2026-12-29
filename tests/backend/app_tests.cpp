@@ -28,10 +28,10 @@ std::atomic<int> g_frames{0};    // withFrameMillis() resumptions
 std::atomic<int> g_maxItem{-1};  // last list item composed so far
 
 Element CoroutineSection() {
-    startSectionCoroutine([]() -> Coroutine {
+    startSectionCoroutine([]() -> SectionCoroutine {
         while (true) { co_await delay(20); ++g_delays; }
     });
-    startSectionCoroutine([]() -> Coroutine {
+    startSectionCoroutine([]() -> SectionCoroutine {
         while (true) { co_await withFrameMillis(); ++g_frames; }
     });
     return Text("coroutines running");
@@ -220,7 +220,7 @@ void threadTests() {
     const CrossThreadState<long long> value(0);
     App app(Modifier{}.title("Miune thread test").size(320, 260),
             elementRoot([value]() -> Element {
-                startSectionCoroutine([]() -> Coroutine {
+                startSectionCoroutine([]() -> SectionCoroutine {
                     while (true) { co_await delay(20); ++g_ticks; }
                 });
                 return Column(

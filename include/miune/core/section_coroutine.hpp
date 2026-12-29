@@ -1,13 +1,13 @@
 // Miune — section coroutines: code that waits in the middle, on the UI thread.
 //
-//   startSectionCoroutine([progress]() -> Coroutine {
+//   startSectionCoroutine([progress]() -> SectionCoroutine {
 //       while (true) {
 //           co_await delay(50);                     // the UI goes on meanwhile
 //           progress += 0.01f;
 //       }
 //   });
 //
-//   startSectionCoroutine([t]() -> Coroutine {
+//   startSectionCoroutine([t]() -> SectionCoroutine {
 //       while (true) t = co_await withFrameMillis();   // once per frame
 //   });
 //
@@ -37,7 +37,7 @@
 
 namespace miune { inline namespace v1 {
 
-class Coroutine;
+class SectionCoroutine;
 
 namespace detail {
 
@@ -96,9 +96,9 @@ private:
 } // namespace detail
 
 // ---------------------------------------------------------------------------
-// Coroutine — what a block for startSectionCoroutine returns:
+// SectionCoroutine — what a block for startSectionCoroutine returns:
 //
-//   [](...) -> Coroutine { ... co_await delay(50); ... }
+//   [](...) -> SectionCoroutine { ... co_await delay(50); ... }
 //
 // It is created suspended; startSectionCoroutine resumes it right away and it runs
 // until the first co_await. When it reaches the end it self-destroys
@@ -107,7 +107,8 @@ private:
 // frame while the function creating the coroutine is still running, and GCC 15
 // reads the frame once more there.
 // ---------------------------------------------------------------------------
-class Coroutine {
+class [[nodiscard("miune: this call runs nothing. Start it with startSectionCoroutine().")]]
+SectionCoroutine {
 public:
     struct promise_type {
         // User-provided on purpose: without it promise_type is an aggregate,
@@ -119,7 +120,7 @@ public:
         int entryId = detail::tlsCoroutineEntryId;
         std::function<void(std::exception_ptr)> onError = detail::tlsCoroutineOnError;
 
-        Coroutine get_return_object();   // defined below (needs handle_type)
+        SectionCoroutine get_return_object();   // defined below (needs handle_type)
 
         std::suspend_always initial_suspend() const noexcept { return {}; }
 
@@ -158,11 +159,11 @@ public:
     // deleted ([coroutine.handle.exportimport]).
     using handle_type = std::coroutine_handle<promise_type>;
 
-    Coroutine(handle_type h) : h_(h) {}
-    Coroutine(const Coroutine&) = delete;
-    Coroutine& operator=(const Coroutine&) = delete;
-    Coroutine(Coroutine&& o) noexcept : h_(o.h_) { o.h_ = nullptr; }
-    Coroutine& operator=(Coroutine&& o) noexcept {
+    SectionCoroutine(handle_type h) : h_(h) {}
+    SectionCoroutine(const SectionCoroutine&) = delete;
+    SectionCoroutine& operator=(const SectionCoroutine&) = delete;
+    SectionCoroutine(SectionCoroutine&& o) noexcept : h_(o.h_) { o.h_ = nullptr; }
+    SectionCoroutine& operator=(SectionCoroutine&& o) noexcept {
         if (this != &o) {
             h_ = o.h_;
             o.h_ = nullptr;
@@ -175,12 +176,12 @@ private:
     handle_type h_ = nullptr;
 };
 
-inline Coroutine Coroutine::promise_type::get_return_object() {
-    return Coroutine{handle_type::from_promise(*this)};
+inline SectionCoroutine SectionCoroutine::promise_type::get_return_object() {
+    return SectionCoroutine{handle_type::from_promise(*this)};
 }
 
 // ---------------------------------------------------------------------------
-// Awaitables usable inside a Coroutine.
+// Awaitables usable inside a section coroutine.
 // ---------------------------------------------------------------------------
 struct DelayAwaiter {
     long long ms;
@@ -189,7 +190,7 @@ struct DelayAwaiter {
         Composer* c = detail::tlsCurrentComposer;
         if (!c) return;
         auto& p =
-            std::coroutine_handle<Coroutine::promise_type>::from_address(h.address()).promise();
+            SectionCoroutine::handle_type::from_address(h.address()).promise();
         c->scheduleCoroutineDelay(p.entryId, ms);
     }
     void await_resume() const noexcept {}
@@ -207,7 +208,7 @@ struct FrameAwaiter {
         if (!c) return;
         comp = c;
         auto& p =
-            std::coroutine_handle<Coroutine::promise_type>::from_address(h.address()).promise();
+            SectionCoroutine::handle_type::from_address(h.address()).promise();
         c->scheduleCoroutineFrame(p.entryId);
     }
     long long await_resume() const noexcept {
@@ -271,7 +272,7 @@ void RunningCoroutine<Key, Block>::run(Key key, F&& block) {
     };
     // The section does not redraw for what the block reads.
     m_composer.outsideSection([this] {
-        const Coroutine started = (*m_block)();
+        const SectionCoroutine started = (*m_block)();
         tlsCoroutineEntryId = -1;
         tlsCoroutineOnComplete = nullptr;
         tlsCoroutineOnError = nullptr;

@@ -274,7 +274,7 @@ std::atomic<long long> g_value{-1};
 void loopTests(Compositor& compositor) {
     const CrossThreadState<long long> value(0);
     App app(Modifier{}.size(320, 260), elementRoot([value]() -> Element {
-                startSectionCoroutine([]() -> Coroutine {
+                startSectionCoroutine([]() -> SectionCoroutine {
                     while (true) {
                         co_await delay(20);
                         ++g_ticks;
@@ -323,7 +323,7 @@ void loopTests(Compositor& compositor) {
     value = 1;
 
     App animated(Modifier{}.size(320, 260), []() -> Element {
-        startSectionCoroutine([]() -> Coroutine {
+        startSectionCoroutine([]() -> SectionCoroutine {
             while (true) {
                 co_await withFrameMillis();
                 ++g_frames;

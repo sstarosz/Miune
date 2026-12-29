@@ -47,7 +47,7 @@ static Runner g_runner;
 static void test_delay_loop() {
     State<int> n = State(0);
     Composer comp(elementRoot([n]() -> Element {
-        startSectionCoroutine([n]() mutable -> Coroutine {
+        startSectionCoroutine([n]() mutable -> SectionCoroutine {
             while (true) {
                 co_await delay(50);
                 n = n + 1;
@@ -80,7 +80,7 @@ static void test_key_restart() {
     State<int> sel = State(0);
     State<int> runs = State(0);
     Composer comp(elementRoot([sel, runs]() -> Element {
-        startSectionCoroutine(sel, [runs]() mutable -> Coroutine {   // key is a State<int>
+        startSectionCoroutine(sel, [runs]() mutable -> SectionCoroutine {   // key is a State<int>
             runs = runs + 1;
             co_await delay(1000000);   // never resumes in this test
         });
@@ -102,7 +102,7 @@ static void test_cancel_on_remove() {
     State<bool> show = State(true);
     State<int> fired = State(0);
     Composer comp(elementRoot([show, fired]() -> Element {
-        if (show) startSectionCoroutine([fired]() mutable -> Coroutine {
+        if (show) startSectionCoroutine([fired]() mutable -> SectionCoroutine {
             co_await delay(100);
             fired = 1;
         });
@@ -126,7 +126,7 @@ static void test_reenable_relaunches() {
     State<bool> show = State(true);
     State<int> runs = State(0);
     Composer comp(elementRoot([show, runs]() -> Element {
-        if (show) startSectionCoroutine([runs]() mutable -> Coroutine {
+        if (show) startSectionCoroutine([runs]() mutable -> SectionCoroutine {
             runs = runs + 1;
             co_await delay(1000000);
         });
@@ -145,7 +145,7 @@ static void test_reenable_relaunches() {
 static void test_frame_waiter() {
     State<long long> t = State(0LL);
     Composer comp(elementRoot([t]() -> Element {
-        startSectionCoroutine([t]() mutable -> Coroutine {
+        startSectionCoroutine([t]() mutable -> SectionCoroutine {
             long long ns = co_await withFrameNanos();
             t = ns;
         });
@@ -162,7 +162,7 @@ static void test_frame_waiter() {
 static void test_frame_waiter_millis() {
     State<long long> t = State(0LL);
     Composer comp(elementRoot([t]() -> Element {
-        startSectionCoroutine([t]() mutable -> Coroutine {
+        startSectionCoroutine([t]() mutable -> SectionCoroutine {
             long long ms = co_await withFrameMillis();
             t = ms;
         });
@@ -181,7 +181,7 @@ static void test_read_after_coroutine_recomposes() {
     State<float> p = State(0.0f);
     State<int> runs = State(0);
     Composer comp(elementRoot([p, runs]() mutable -> Element {
-        startSectionCoroutine([p]() mutable -> Coroutine {
+        startSectionCoroutine([p]() mutable -> SectionCoroutine {
             while (true) { co_await delay(1000000); }   // suspend forever
         });
         float v = p;                       // read AFTER the coroutine
@@ -201,7 +201,7 @@ static void test_read_after_coroutine_recomposes() {
 static void test_sync_completion() {
     State<int> v = State(0);
     Composer comp(elementRoot([v]() -> Element {
-        startSectionCoroutine([v]() mutable -> Coroutine { v = 7; co_return; });
+        startSectionCoroutine([v]() mutable -> SectionCoroutine { v = 7; co_return; });
         return Column(Text("x"));
     }));
     comp.update();
@@ -220,7 +220,7 @@ static void test_coroutine_throws_reports() {
     State<int> runs = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([runs]() -> Element {
-        startSectionCoroutine([runs]() mutable -> Coroutine {
+        startSectionCoroutine([runs]() mutable -> SectionCoroutine {
             runs = runs + 1;
             throw std::runtime_error("boom-in-coroutine");
             co_return;
@@ -248,7 +248,7 @@ static void test_coroutine_throws_on_resume() {
     State<int> runs = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([runs]() -> Element {
-        startSectionCoroutine([runs]() mutable -> Coroutine {
+        startSectionCoroutine([runs]() mutable -> SectionCoroutine {
             co_await delay(10);
             runs = runs + 1;
             throw std::runtime_error("boom-on-resume");
@@ -275,7 +275,7 @@ static void test_coroutine_throws_on_resume() {
 static void test_zero_delay_loop_returns() {
     int n = 0;
     Composer comp(elementRoot([&n]() -> Element {
-        startSectionCoroutine([&n]() -> Coroutine {
+        startSectionCoroutine([&n]() -> SectionCoroutine {
             while (true) {
                 co_await delay(0);
                 ++n;
@@ -296,10 +296,10 @@ static void test_zero_delay_loop_returns() {
 static void test_next_coroutine_deadline() {
     auto show = State(0);
     Composer comp(elementRoot([show]() -> Element {
-        if (show.value() >= 1) startSectionCoroutine([]() -> Coroutine {
+        if (show.value() >= 1) startSectionCoroutine([]() -> SectionCoroutine {
             co_await delay(500);
         });
-        if (show.value() >= 2) startSectionCoroutine([]() -> Coroutine {
+        if (show.value() >= 2) startSectionCoroutine([]() -> SectionCoroutine {
             co_await delay(30);
             co_await withFrameMillis();
         });
@@ -335,14 +335,14 @@ static void test_coroutine_in_an_if() {
     const State<bool> blinking{false};
     test::Scene s(elementRoot([&, blinking]() -> Element {
         if (blinking) {
-            startSectionCoroutine([&]() -> Coroutine {
+            startSectionCoroutine([&]() -> SectionCoroutine {
                 while (true) {
                     ++blinks;
                     co_await delay(10);
                 }
             });
         }
-        startSectionCoroutine([&]() -> Coroutine {
+        startSectionCoroutine([&]() -> SectionCoroutine {
             ++clocks;
             co_await delay(100000);
         });
@@ -370,7 +370,7 @@ static void test_coroutine_in_a_loop_is_an_error() {
     std::vector<std::string> errors;
     Composer comp(elementRoot([]() -> Element {
         for (int i = 0; i < 2; ++i) {
-            startSectionCoroutine([]() -> Coroutine { co_await delay(10); });
+            startSectionCoroutine([]() -> SectionCoroutine { co_await delay(10); });
         }
         return Text("x");
     }));
@@ -389,7 +389,7 @@ static void test_block_reads_do_not_redraw() {
     const State<int> count{0};
     Composer comp(elementRoot([&runs, count]() -> Element {
         ++runs;
-        startSectionCoroutine([count]() -> Coroutine {
+        startSectionCoroutine([count]() -> SectionCoroutine {
             while (count.value() < 100) {
                 co_await delay(10);
             }
@@ -414,7 +414,7 @@ static void test_coroutine_ends_before_what_it_uses() {
     {
         Composer comp(elementRoot([&ended]() -> Element {
             keep<Note>(&ended, "engine");
-            startSectionCoroutine([&ended]() -> Coroutine {
+            startSectionCoroutine([&ended]() -> SectionCoroutine {
                 const Note note(&ended, "coroutine");
                 co_await delay(10);
             });

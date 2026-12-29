@@ -203,7 +203,7 @@ static void test_coroutine_key() {
     CrossThreadState<int> job(1);
     std::vector<int> started;
     Composer comp(elementRoot([&]() -> Element {
-        startSectionCoroutine(job, [&]() -> Coroutine {
+        startSectionCoroutine(job, [&]() -> SectionCoroutine {
             started.push_back(job.copy());
             co_await delay(1000);
         });

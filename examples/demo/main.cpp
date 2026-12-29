@@ -83,7 +83,7 @@ static Element BonusCard() {
 // section coroutine (≈ Compose's LaunchedEffect + delay).
 static Element ProgressCard() {
     auto progress = watch(0.0f);
-    startSectionCoroutine([progress]() -> Coroutine {
+    startSectionCoroutine([progress]() -> SectionCoroutine {
         while (true) {
             co_await delay(50);
             float p = progress + 0.012f;
@@ -114,7 +114,7 @@ static Element ItemList() {
     auto selected = watch(-1);
     auto flash = watch(-1);
     // Restart when the selection changes: a section coroutine with a key.
-    startSectionCoroutine(selected, [selected, flash]() -> Coroutine {
+    startSectionCoroutine(selected, [selected, flash]() -> SectionCoroutine {
         flash = (int)selected;
         co_await delay(1200);
         flash = -1;
@@ -244,7 +244,7 @@ static Element VolumeCard() {
 // A tiny dot that pulses with the frame clock (≈ Compose withFrameMillis).
 static Element FramePulse() {
     auto t = watch(0.0f);
-    startSectionCoroutine([t]() -> Coroutine {
+    startSectionCoroutine([t]() -> SectionCoroutine {
         while (true) {
             long long ms = co_await withFrameMillis();
             t = (float)(ms % 1600) / 1600.f;   // 0..1 sawtooth over 1.6 s

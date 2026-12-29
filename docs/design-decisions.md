@@ -132,7 +132,7 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 their section.
 
 ```cpp
-startSectionCoroutine([on]() -> Coroutine {      // a lamp that blinks
+startSectionCoroutine([on]() -> SectionCoroutine {      // a lamp that blinks
     while (true) {
         co_await delay(500);
         on = !on;

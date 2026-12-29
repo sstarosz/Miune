@@ -21,7 +21,7 @@ While the version is 0.x, a minor release may break the API.
 ### Changed
 
 - **`LaunchedEffect(0, block)` is now `startSectionCoroutine(block)`**, and the block returns a
-  `Coroutine` instead of an `Effect`. The name says that it is not a thread, next to
+  `SectionCoroutine` instead of an `Effect`. The name says that it is not a thread, next to
   `startSectionThread`. The header is `miune/core/section_coroutine.hpp`. In a `Composer`,
   `runEffects()` is `runCoroutines()`, and `nextEffectDeadlineMs()` is `nextCoroutineDeadlineMs()`.
 - **Names that say what happens:** `store<T>(args...)` is now `keep<T>(args...)`,

@@ -276,7 +276,7 @@ Rules of the road:
 - **Section coroutines:** `startSectionCoroutine(fn)` runs a C++20 coroutine on the UI thread for as
   long as the section is on the screen, or until an `if` around the call turns off:
   ```cpp
-  startSectionCoroutine([progress]() -> Coroutine {
+  startSectionCoroutine([progress]() -> SectionCoroutine {
       while (true) { co_await delay(50); progress += 0.01f; }
   });
   ```

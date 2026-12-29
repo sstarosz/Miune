@@ -262,7 +262,7 @@ inline Element sidePanel(bool open,
                                              content = std::move(content),
                                              m = std::move(m)] {
         auto shown = watch(open ? 1.f : 0.f);
-        startSectionCoroutine(open, [shown, open]() -> Coroutine {
+        startSectionCoroutine(open, [shown, open]() -> SectionCoroutine {
             const float target = open ? 1.f : 0.f;
             const float start = shown.value();
             if (start == target) co_return;

@@ -140,7 +140,7 @@ using CardDataPtr = std::shared_ptr<CardData>;
 int g_sentinelCounter = 0;
 
 Element SectionCard(CardDataPtr s, int idx) {
-    startSectionCoroutine(idx, [s, idx]() mutable -> Coroutine {
+    startSectionCoroutine(idx, [s, idx]() mutable -> SectionCoroutine {
         while (true) {
             co_await delay(37 + idx * 7);
             float p = s->progress + 0.05f;

@@ -129,7 +129,7 @@ void test_canvas() {
 void test_time() {
     State<int> ticks = State(0);
     Scene s(elementRoot([ticks]() -> Element {
-        startSectionCoroutine([ticks](auto&&...) -> Coroutine {
+        startSectionCoroutine([ticks](auto&&...) -> SectionCoroutine {
             co_await delay(100);
             ticks = ticks + 1;
         });
