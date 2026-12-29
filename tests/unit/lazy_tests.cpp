@@ -402,6 +402,43 @@ static void test_lazy_no_half_empty_frame() {
     std::printf("ok: LazyColumn never draws a half-empty frame\n");
 }
 
+// An item may be nothing, or a section function: each keeps its own place in the
+// list, and the list comes to rest.
+void test_lazy_items_of_any_kind() {
+    test::Scene scene(elementRoot([]() -> Element {
+        return LazyColumn(Modifier{}.fillMaxWidth().height(100), 50, 20, [](int i) -> Element {
+            switch (i % 3) {
+                case 0: return Element::none();
+                case 1: return Text("text " + std::to_string(i));
+                default:
+                    return Element(std::function<Element()>([i]() -> Element {
+                        return Text("section " + std::to_string(i));
+                    }));
+            }
+        });
+    }));
+    for (int i = 0; i < 3; ++i) {
+        scene.frame();
+    }
+    CHECK(!scene.frame()); // nothing left to redraw
+    const auto isAt = [&](std::string_view text, float y) {
+        const test::DrawCall* call = scene.canvas.findText(text);
+        return call && call->rect.y == y;
+    };
+    CHECK(isAt("text 1", 20.f));
+    CHECK(isAt("section 2", 40.f));
+    CHECK(isAt("text 4", 80.f));
+
+    scene.composer.handleMouseWheel(50, 50, -1.f); // 48 down
+    for (int i = 0; i < 3; ++i) {
+        scene.frame();
+    }
+    CHECK(!scene.frame());
+    CHECK(isAt("text 4", 32.f));
+    CHECK(isAt("section 5", 52.f));
+    std::printf("ok: LazyColumn items may be nothing or a section\n");
+}
+
 } // namespace
 
 int main() {
@@ -414,6 +451,7 @@ int main() {
     test_lazy_scrollbar_colors_follow_theme();
     test_lazy_scroll_drag_short_track();
     test_lazy_no_half_empty_frame();
+    test_lazy_items_of_any_kind();
     std::printf("Lazy tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
