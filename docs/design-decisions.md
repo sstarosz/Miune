@@ -123,7 +123,7 @@ if (showDepth) {
 const auto speed = watch(5);   // stays 5
 ```
 
-A section finds what `watch`, `store` and the like keep by the file, the line and the column of
+A section finds what `watch`, `store`, `LaunchedEffect` and the like keep by the file, the line and the column of
 the call. What a run does not reach is destroyed after it.
 
 ```cpp

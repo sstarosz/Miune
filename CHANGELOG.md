@@ -52,6 +52,9 @@ While the version is 0.x, a minor release may break the API.
   holds up the window for more than 100 ms.
 - **`watch()`, `store()` and `startSectionThread()` work in an `if`.** They took the
   value of the call after them. What they keep is destroyed when the `if` turns off.
+- **`LaunchedEffect()` works in an `if`.** Turning one on started the effect after it a second
+  time, and reset what the sections below it keep. The same call twice in one run of a section, as in a
+  loop, is an error, and so is a call outside of a section, which did nothing.
 - **`watch()` in a helper function does not compile**, unless it returns an `Element`. The same
   goes for a global. The same `watch()` or `store()` twice in one run of a section, as in a
   loop, is an error.

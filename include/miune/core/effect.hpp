@@ -17,11 +17,12 @@
 //
 // Semantics match Compose: the block runs when the section enters
 // composition, is cancelled and restarted when the key changes (State keys
-// are read by value and subscribed, so a changed key recomposes the effect
-// group), and is cancelled when the section leaves composition.
+// are read by value and subscribed, so a changed key recomposes the section),
+// and is cancelled when the section leaves composition or does not reach the
+// call any more, as in an `if`.
 //
-// LaunchedEffect is a statement, not a widget: call it at the top of any
-// section (before the return). The host loop drives the scheduler: App
+// LaunchedEffect is a statement, not a widget: call it in any section before
+// the return. The host loop drives the scheduler: App
 // calls Composer::runEffects() before each frame and when the next effect is
 // due (Composer::nextEffectDeadlineMs()), or on every tick of a fixed
 // AppConfig::timerIntervalMs.
@@ -31,7 +32,10 @@
 #include <coroutine>
 #include <exception>
 #include <functional>
-#include <memory>
+#include <optional>
+#include <source_location>
+#include <type_traits>
+#include <utility>
 
 #include "miune/core/composer.hpp"
 #include "miune/core/shared_state.hpp"
@@ -53,9 +57,8 @@ inline thread_local int tlsEffectEntryId = -1;
 inline thread_local std::function<void(std::exception_ptr)> tlsEffectOnError;
 
 // Key handling: plain keys compare by value; State keys are unwrapped to
-// their current value. Reading a State key inside the effect group also
-// subscribes the group to it — a changed key recomposes the group and
-// restarts the effect, exactly Compose's key semantics.
+// their current value. Reading a State key subscribes the section to it: a
+// changed key recomposes the section and restarts the effect.
 template <typename T> struct EffectKeyValue { using type = T; };
 template <typename T> struct EffectKeyValue<State<T>> { using type = T; };
 template <typename T> struct EffectKeyValue<SharedState<T>> { using type = T; };
@@ -66,22 +69,32 @@ effectKeyValue(const K& k) {
     return k;   // State<T> implicitly converts to T; others are copied
 }
 
-template <typename V>
-struct EffectState {
-    V lastKey{};
-    bool hasKey = false;
-    bool running = false;
-    bool finished = false;             // coroutine ran to completion
-    std::coroutine_handle<> handle;    // non-null while suspended
-    int entryId = -1;                  // scheduler entry id
-    // The user's coroutine block, owned by the effect state for as long as the
-    // effect lives. The coroutine frame references the closure's captured
-    // state DIRECTLY (MSVC does not copy the closure into the frame when it is
-    // invoked as an lvalue), so the closure must outlive the suspended
-    // coroutine. The enclosing group's fn is replaced on every recomposition
-    // (matchChildGroup), which would destroy a closure captured there while
-    // the coroutine is suspended -> use-after-free on the next resume.
-    std::shared_ptr<std::function<Effect()>> blockFn;
+// One LaunchedEffect call of a section, which keeps it. It ends with the section, or
+// when a run of the section does not reach the call.
+template <typename Key, typename Block>
+class RunningEffect {
+public:
+    explicit RunningEffect(Composer& composer) : m_composer(composer) {}
+    RunningEffect(const RunningEffect&) = delete;
+    RunningEffect& operator=(const RunningEffect&) = delete;
+    ~RunningEffect() { stop(); }
+
+    // Starts the block the first time and when the key is another one.
+    template <typename F>
+    void run(Key key, F&& block);
+
+private:
+    void stop() {
+        m_composer.removeEffect(m_entryId);   // destroys a suspended coroutine
+        m_entryId = -1;
+    }
+
+    Composer& m_composer;
+    std::optional<Key> m_key;
+    // The coroutine uses what the block captured, so the block stays as long as it.
+    std::optional<Block> m_block;
+    std::coroutine_handle<> m_coroutine;   // null when it ran to its end
+    int m_entryId = -1;                    // in the scheduler of the Composer
 };
 
 } // namespace detail
@@ -227,88 +240,64 @@ inline FrameAwaiter withFrameMillis() { return {nullptr, false}; }
 // value (or a State) to restart on change.
 // ---------------------------------------------------------------------------
 template <typename K, typename F>
-inline void LaunchedEffect(K key, F&& block) {
-    Composer* c = detail::tlsCurrentComposer;
-    if (!c || c->activeGroupId() < 0) return;   // not inside a composition
-
-    using V = typename detail::EffectKeyValue<typename std::decay<K>::type>::type;
-
-    auto body = [c, key, block = std::forward<F>(block)](ComposeScope&) mutable {
-        auto st = c->keep<std::shared_ptr<detail::EffectState<V>>>(
-            [] { return std::make_shared<detail::EffectState<V>>(); });
-
-        const V k = detail::effectKeyValue(key);
-
-        if (st->running && (!st->hasKey || !(st->lastKey == k))) {
-            c->removeEffect(st->entryId);   // cancels the old coroutine
-            st->running = false;
-            st->hasKey = false;
-        }
-        if (!st->running) {
-            st->lastKey = k;
-            st->hasKey = true;
-            st->running = true;
-            st->finished = false;
-
-            // Register the scheduler entry BEFORE invoking the block: the
-            // first co_await inside the coroutine needs its entry id.
-            st->entryId = c->addEffect(
-                [c, st]() {
-                    if (!st || st->finished || !st->handle) return;
-                    detail::tlsCurrentComposer = c;
-                    st->handle.resume();
-                    detail::tlsCurrentComposer = nullptr;
-                },
-                [st]() {
-                    if (st && st->handle) {
-                        st->handle.destroy();
-                        st->handle = std::coroutine_handle<>{};
-                        st->finished = true;
-                    }
-                });
-
-            // Adopt the user's block into storage owned by the effect state
-            // (see EffectState::blockFn): the coroutine frame references the
-            // closure's captures directly, so the closure must survive the
-            // enclosing group's fn being replaced by recomposition. The old
-            // coroutine (if any) was already cancelled above, so replacing the
-            // closure here cannot orphan a live frame.
-            st->blockFn = std::make_shared<std::function<Effect()>>(std::move(block));
-
-            detail::tlsEffectOnComplete = [st]() {
-                st->handle = std::coroutine_handle<>{};
-                st->finished = true;
-            };
-            detail::tlsEffectEntryId = st->entryId;
-            detail::tlsEffectOnError = [c](std::exception_ptr ep) {
-                c->reportError("LaunchedEffect threw: " +
-                               miune::describeException(ep));
-            };
-
-            Effect task = (*st->blockFn)();
-
-            detail::tlsEffectEntryId = -1;
-            detail::tlsEffectOnComplete = nullptr;
-            detail::tlsEffectOnError = nullptr;
-
-            const auto handle = task.handle();
-            handle.resume();   // destroys the coroutine if it runs to its end
-            if (!st->finished) st->handle = handle;
-        }
-
-        // When this group leaves composition, cancel the effect.
-        c->currentGroup().onDeactivate = [c, st]() { c->removeEffect(st->entryId); };
-    };
-
-    Group* g = c->beginNestedGroup(std::move(body));
-    c->runGroupBody(*g);
+void LaunchedEffect(K key, F&& block,
+                    detail::CallInSection call = std::source_location::current()) {
+    using Key = typename detail::EffectKeyValue<K>::type;
+    using Running = detail::RunningEffect<Key, std::decay_t<F>>;
+    detail::keepInSection<Running>([] { return Running(*detail::tlsCurrentComposer); }, call.where)
+        .run(detail::effectKeyValue(key), std::forward<F>(block));
 }
 
-// Convenience: run once (key never changes). Equivalent to LaunchedEffect(0, block).
+// Runs once.
 template <typename F>
-inline void LaunchedEffect(F&& block) {
-    LaunchedEffect(0, std::forward<F>(block));
+void LaunchedEffect(F&& block, detail::CallInSection call = std::source_location::current()) {
+    LaunchedEffect(0, std::forward<F>(block), call);
 }
+
+namespace detail {
+
+template <typename Key, typename Block>
+template <typename F>
+void RunningEffect<Key, Block>::run(Key key, F&& block) {
+    if (m_key && *m_key == key) {
+        return;
+    }
+    stop();
+    m_key = std::move(key);
+    m_block.emplace(std::forward<F>(block));
+
+    // Before the block runs: its first co_await needs the id.
+    m_entryId = m_composer.addEffect(
+        [this] {
+            if (m_coroutine) {
+                tlsCurrentComposer = &m_composer;
+                m_coroutine.resume();
+                tlsCurrentComposer = nullptr;
+            }
+        },
+        [this] {
+            if (m_coroutine) {
+                std::exchange(m_coroutine, nullptr).destroy();
+            }
+        });
+
+    tlsEffectEntryId = m_entryId;
+    tlsEffectOnComplete = [this] { m_coroutine = nullptr; };
+    tlsEffectOnError = [composer = &m_composer](std::exception_ptr error) {
+        composer->reportError("LaunchedEffect threw: " + describeException(error));
+    };
+    // The section does not redraw for what the block reads.
+    m_composer.outsideSection([this] {
+        const Effect effect = (*m_block)();
+        tlsEffectEntryId = -1;
+        tlsEffectOnComplete = nullptr;
+        tlsEffectOnError = nullptr;
+        m_coroutine = effect.handle();
+        m_coroutine.resume();   // up to the first co_await
+    });
+}
+
+} // namespace detail
 
 } // namespace v1
 } // namespace miune
