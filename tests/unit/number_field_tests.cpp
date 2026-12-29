@@ -37,7 +37,7 @@ void clearField(Scene& s) {
 
 // A rate field of 1..10 next to a button, to move the focus away.
 struct RateScene {
-    State<double> rate = mutableStateOf(4.0);
+    State<double> rate = State(4.0);
     Scene s{elementRoot([rate = rate]() -> Element {
                 return Column(NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5}),
                               Button("other", Modifier{}.clickable([] {})));
@@ -55,7 +55,7 @@ void test_typing_writes() {
     r.s.composer.handleText(".");
     r.s.composer.handleText("5");
     r.s.frame();
-    CHECK(r.rate.get() == 7.5);
+    CHECK(r.rate.value() == 7.5);
     CHECK(!r.s.canvas.findText("Between 1 and 10"));
     std::printf("ok: a number in the range is written as it is typed\n");
 }
@@ -66,7 +66,7 @@ void test_out_of_range() {
     clearField(r.s);
     r.s.composer.handleText("12");
     r.s.frame();
-    CHECK(r.rate.get() == 4.0); // not written
+    CHECK(r.rate.value() == 4.0); // not written
     CHECK(r.s.canvas.findText("Between 1 and 10"));
     // The error line does not take the focus from the field.
     r.s.composer.handleText("x");
@@ -75,7 +75,7 @@ void test_out_of_range() {
     clearField(r.s);
     r.s.composer.handleText("x");
     r.s.frame();
-    CHECK(r.rate.get() == 4.0);
+    CHECK(r.rate.value() == 4.0);
     CHECK(r.s.canvas.findText("Between 1 and 10"));
     // The focus moves on: the field shows the value again, and no error.
     r.s.composer.handleKeyDown(Key::Tab);
@@ -89,12 +89,12 @@ void test_arrow_steps() {
     RateScene r;
     r.s.composer.handleKeyDown(Key::Tab);
     r.s.composer.handleKeyDown(Key::Up);
-    CHECK(r.rate.get() == 4.5);
+    CHECK(r.rate.value() == 4.5);
     r.s.composer.handleKeyDown(Key::Down);
     r.s.composer.handleKeyDown(Key::Down);
-    CHECK(r.rate.get() == 3.5);
+    CHECK(r.rate.value() == 3.5);
     for (int i = 0; i < 30; ++i) r.s.composer.handleKeyDown(Key::Up);
-    CHECK(r.rate.get() == 10.0); // within the range
+    CHECK(r.rate.value() == 10.0); // within the range
     r.s.frame();
     CHECK(r.s.canvas.findText("10"));
     std::printf("ok: Up and Down step within the range\n");
@@ -104,9 +104,9 @@ void test_arrow_steps() {
 // given once it no longer has focus.
 void test_controlled() {
     std::vector<double> told;
-    State<double> kept = mutableStateOf(0.25);
+    State<double> kept = State(0.25);
     Scene s(elementRoot([&told, kept]() -> Element {
-                return Column(NumberField(kept.get(),
+                return Column(NumberField(kept.value(),
                                           [&told](double v) { told.push_back(v); },
                                           {.decimals = 3}),
                               Button("other", Modifier{}.clickable([] {})));
@@ -136,10 +136,10 @@ void test_looking_keeps_the_value() {
         for (const Key key : {Key::Left, Key::Home, Key::Right, Key::End, Key::Enter}) {
             s.composer.handleKeyDown(key);
             s.frame();
-            CHECK(value.get() == number);
+            CHECK(value.value() == number);
         }
         s.composer.handleKeyDown(Key::A, Mods::Ctrl);
-        CHECK(value.get() == number);
+        CHECK(value.value() == number);
     };
     keeps(1234567.891, {});
     keeps(1.0 / 3.0, {});
@@ -158,7 +158,7 @@ void test_enter_tidies_an_edit() {
     s.composer.handleText("2.5");
     s.composer.handleKeyDown(Key::Enter);
     s.frame();
-    CHECK(value.get() == 2.5);
+    CHECK(value.value() == 2.5);
     CHECK(s.canvas.findText("2.50"));
     std::printf("ok: Enter shows an edit with the field's decimals\n");
 }

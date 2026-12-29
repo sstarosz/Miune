@@ -190,10 +190,8 @@ static void test_weighted_lists_get_the_space_left() {
         return column->flatChildren_[1]->bounds;
     };
     const Rect scroll = listBounds(elementRoot([]() -> Element {
-        std::vector<Element> rows;
-        for (int i = 0; i < 30; ++i) rows.push_back(Text("x"));
         return Column(Modifier{}.fillMaxHeight(), Text("header"),
-                      ScrollColumn(Modifier{}.weight(1), std::move(rows)));
+                      ScrollColumn(Modifier{}.weight(1), For(30, [](int) { return Text("x"); })));
     }));
     CHECK(scroll.y == 14 && scroll.h == 186);
     const Rect lazy = listBounds(elementRoot([]() -> Element {
@@ -204,10 +202,8 @@ static void test_weighted_lists_get_the_space_left() {
     CHECK(lazy.y == 14 && lazy.h == 186);
     // A Column with its own height shares out that, not the window's.
     const Rect sized = listBounds(elementRoot([]() -> Element {
-        std::vector<Element> rows;
-        for (int i = 0; i < 30; ++i) rows.push_back(Text("x"));
         return Column(Modifier{}.height(100), Text("header"),
-                      ScrollColumn(Modifier{}.weight(1), std::move(rows)));
+                      ScrollColumn(Modifier{}.weight(1), For(30, [](int) { return Text("x"); })));
     }));
     CHECK(sized.h == 86);
     std::printf("ok: a weighted list gets the space that is left\n");

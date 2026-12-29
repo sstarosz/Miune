@@ -14,7 +14,7 @@
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
-#include "miune/core/store.hpp"
+#include "miune/core/keep.hpp"
 #include "miune/core/widgets.hpp"
 
 using namespace miune;
@@ -128,30 +128,30 @@ static Node* findNode(Node& root, NodeKind kind) {
 // ---------------------------------------------------------------------------
 
 static void test_state_basics() {
-    auto st = mutableStateOf(0);
-    CHECK(st->get() == 0);
-    st->set(42);
-    CHECK(st->get() == 42);
-    auto str = mutableStateOf(std::string("hello"));
-    str->set("world");
-    CHECK(str->get() == "world");
+    auto st = State(0);
+    CHECK(st.value() == 0);
+    st.set(42);
+    CHECK(st.value() == 42);
+    auto str = State(std::string("hello"));
+    str.set("world");
+    CHECK(str.value() == "world");
     std::printf("ok: state basics\n");
 }
 
 // State<T> handle: implicit reads and assignment writes sugar, with the
 // classic ->get()/->set() style still working.
 static void test_state_handle_syntax() {
-    auto n = mutableStateOf(0);
+    auto n = State(0);
     int v = n;                      // implicit read (no ->get())
     CHECK(v == 0);
     n = 42;                         // assignment write (no ->set())
     CHECK(n == 42);                 // implicit read again
-    CHECK(n->get() == 42);          // classic style still works
+    CHECK(n.value() == 42);          // classic style still works
     n = n + 1;                      // read + write through the handle
     CHECK(n == 43);
-    n->set(7);
+    n.set(7);
     CHECK(n == 7);
-    auto flag = mutableStateOf(true);
+    auto flag = State(true);
     bool b = flag;                  // implicit bool read
     CHECK(b == true);
     std::printf("ok: State handle implicit read/assign\n");
@@ -161,20 +161,20 @@ static void test_state_handle_syntax() {
 // that read it — not parents or unrelated siblings.
 static void test_targeted_recomposition() {
     int rootRuns = 0, aRuns = 0, bRuns = 0;
-    auto a = mutableStateOf(0);
-    auto b = mutableStateOf(0);
+    auto a = State(0);
+    auto b = State(0);
 
     Composer comp([&](ComposeScope& s) {
         ++rootRuns;
         Column(s, [&] {
-            s.composable([&] {
+            s.section([&] {
                 ++aRuns;
-                a->get();
+                a.value();
                 Text(s, "A");
             });
-            s.composable([&] {
+            s.section([&] {
                 ++bRuns;
-                b->get();
+                b.value();
                 Text(s, "B");
             });
         });
@@ -187,12 +187,12 @@ static void test_targeted_recomposition() {
     CHECK(comp.update() == false);           // nothing changed: no repaint
     CHECK(rootRuns == 1 && aRuns == 1 && bRuns == 1);
 
-    a->set(1);
+    a.set(1);
     CHECK(comp.needsRecompose());
     CHECK(comp.update() == true);
     CHECK(aRuns == 2 && bRuns == 1 && rootRuns == 1);  // only A recomposed
 
-    b->set(1);
+    b.set(1);
     CHECK(comp.update() == true);
     CHECK(aRuns == 2 && bRuns == 2 && rootRuns == 1);  // only B recomposed
     std::printf("ok: targeted recomposition (A=%d B=%d root=%d)\n",
@@ -201,12 +201,12 @@ static void test_targeted_recomposition() {
 
 static void test_store_persistence() {
     int factoryCalls = 0;
-    auto tick = mutableStateOf(0);
+    auto tick = State(0);
     State<int> captured;
 
     Composer comp([&](ComposeScope&) {
-        tick->get();
-        auto& v = store<int>(storeResultOf([&] { ++factoryCalls; return 5; }).value());
+        tick.value();
+        auto& v = keep<int>(keepResultOf([&] { ++factoryCalls; return 5; }).value());
         v = v + 1;
         captured = watch(100);
     });
@@ -215,24 +215,24 @@ static void test_store_persistence() {
     comp.update();
     CHECK(factoryCalls == 1);
 
-    tick->set(1);
+    tick.set(1);
     comp.update();
     CHECK(factoryCalls == 1);                 // slot reused, no re-construction
-    CHECK(captured->get() == 100);
+    CHECK(captured.value() == 100);
 
-    tick->set(2);
+    tick.set(2);
     comp.update();
     CHECK(factoryCalls == 1);
-    std::printf("ok: store persists across recomposition\n");
+    std::printf("ok: keep persists across recomposition\n");
 }
 
 static void test_conditional_composition() {
-    auto show = mutableStateOf(true);
+    auto show = State(true);
     int visibleRuns = 0;
 
     Composer comp([&](ComposeScope& s) {
-        if (show->get()) {
-            s.composable([&] {
+        if (show.value()) {
+            s.section([&] {
                 ++visibleRuns;
                 Text(s, "X");
             });
@@ -243,11 +243,11 @@ static void test_conditional_composition() {
     comp.update();
     CHECK(visibleRuns == 1);
 
-    show->set(false);
+    show.set(false);
     comp.update();                             // group deactivated
     CHECK(visibleRuns == 1);
 
-    show->set(true);
+    show.set(true);
     comp.update();                             // re-created cleanly
     CHECK(visibleRuns == 2);
     CHECK(comp.stats().nodeCount == 2);        // "X" + "tail"
@@ -339,12 +339,12 @@ static void test_button_size() {
 
 static void test_input_click_and_hover() {
     int clicks = 0;
-    auto count = mutableStateOf(0);
+    auto count = State(0);
     Composer comp([&](ComposeScope& s) {
-        count->get();
+        count.value();
         Button(s, "Go", Modifier{}.clickable([&] {
             ++clicks;
-            count->set(count->get() + 1);
+            count.set(count.value() + 1);
         }));
     });
     comp.setViewport(200, 100);
@@ -469,10 +469,10 @@ static void test_clickable_region_stack() {
 
 static void test_reuse_preserves_interaction() {
     // Pressed visual state must survive a recomposition (node reuse).
-    auto n = mutableStateOf(0);
+    auto n = State(0);
     Composer comp([&](ComposeScope& s) {
-        n->get();
-        Button(s, "X", Modifier{}.clickable([&] { n->set(n->get() + 1); }));
+        n.value();
+        Button(s, "X", Modifier{}.clickable([&] { n.set(n.value() + 1); }));
     });
     comp.setViewport(200, 100);
     comp.update();
@@ -491,35 +491,35 @@ static void test_reuse_preserves_interaction() {
 
 static void test_state_not_read_outside_composition() {
     // Reading state outside composition must not crash and returns value.
-    auto st = mutableStateOf(7);
-    CHECK(st->get() == 7);
-    st->set(8);
-    CHECK(st->get() == 8);
+    auto st = State(7);
+    CHECK(st.value() == 7);
+    st.set(8);
+    CHECK(st.value() == 8);
     std::printf("ok: state outside composition\n");
 }
 
 // A group is subscribed to what it read in its LAST run only.
 static void test_unread_state_unsubscribes() {
-    auto useB = mutableStateOf(true);
-    auto b = mutableStateOf(0);
+    auto useB = State(true);
+    auto b = State(0);
     int runs = 0;
     Composer comp([&](ComposeScope& s) {
         ++runs;
-        Text(s, useB->get() ? std::to_string(b->get()) : std::string("off"));
+        Text(s, useB.value() ? std::to_string(b.value()) : std::string("off"));
     });
     comp.update();
-    b->set(1);
+    b.set(1);
     comp.update();
     CHECK(runs == 2);                   // subscribed while it reads b
-    useB->set(false);
+    useB.set(false);
     comp.update();
     CHECK(runs == 3);
-    b->set(2);
+    b.set(2);
     CHECK(comp.update() == false);      // no longer read: nothing to do
     CHECK(runs == 3);
-    useB->set(true);
+    useB.set(true);
     comp.update();
-    b->set(3);
+    b.set(3);
     comp.update();
     CHECK(runs == 5);                   // subscribed again
     std::printf("ok: unread state unsubscribes\n");
@@ -528,10 +528,10 @@ static void test_unread_state_unsubscribes() {
 // States and Composers may die in either order. (Regression: writing a state
 // after its Composer was gone was a use-after-free; the ASan jobs catch it.)
 static void test_state_and_composer_lifetimes() {
-    auto st = mutableStateOf(0);
+    auto st = State(0);
     auto makeComposer = [&st] {
         return std::make_unique<Composer>([st](ComposeScope& s) {
-            Text(s, std::to_string(st->get()));
+            Text(s, std::to_string(st.value()));
         });
     };
     auto first = makeComposer();
@@ -539,20 +539,20 @@ static void test_state_and_composer_lifetimes() {
     first->update();
     second->update();
     first.reset();
-    st->set(1);                         // must reach only the live Composer
+    st.set(1);                         // must reach only the live Composer
     CHECK(second->update() == true);
     second.reset();
-    st->set(2);
-    CHECK(st->get() == 2);
+    st.set(2);
+    CHECK(st.value() == 2);
 
     // The other way around: a state that dies while a group still lists it.
-    auto tick = mutableStateOf(0);
+    auto tick = State(0);
     Composer comp([&tick](ComposeScope& s) {
-        auto local = mutableStateOf(7);   // gone when the body returns
-        Text(s, std::to_string(tick->get() + local->get()));
+        auto local = State(7);   // gone when the body returns
+        Text(s, std::to_string(tick.value() + local.value()));
     });
     comp.update();
-    tick->set(1);
+    tick.set(1);
     CHECK(comp.update() == true);
     std::printf("ok: state and composer lifetimes\n");
 }
@@ -573,7 +573,7 @@ static void test_image_content_id() {
 // A State is a handle: writing needs no non-const copy, so lambdas that captured
 // one need no `mutable`.
 static void test_write_through_const_state() {
-    const State<int> n = mutableStateOf(1);
+    const State<int> n = State(1);
     int runs = 0;
     Composer comp([&](ComposeScope& s) {
         ++runs;
@@ -582,18 +582,18 @@ static void test_write_through_const_state() {
     comp.update();
     auto write = [n] { n = n + 1; };
     write();
-    CHECK(n.get() == 2);
+    CHECK(n.value() == 2);
     CHECK(comp.update() && runs == 2);   // and it notifies as usual
     n.set(5);
-    CHECK(n.get() == 5);
-    const State<int> other = mutableStateOf(9);
+    CHECK(n.value() == 5);
+    const State<int> other = State(9);
     n = other;             // through const: the value, the handle stays
-    CHECK(n.get() == 9);
+    CHECK(n.value() == 9);
     n = 3;
-    CHECK(other.get() == 9);
-    const State<std::string> text = mutableStateOf(std::string());
+    CHECK(other.value() == 9);
+    const State<std::string> text = State(std::string());
     text = "abc";
-    CHECK(text.get() == "abc");
+    CHECK(text.value() == "abc");
 }
 
 int main() {

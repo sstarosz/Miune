@@ -29,7 +29,7 @@ struct Font {
 
 // A bitmap image: width x height pixels, 4 bytes each, RGBA with straight
 // (not premultiplied) alpha, rows top to bottom. Copies share the pixels, so
-// a Bitmap is cheap to pass around and to keep in a composable; an edit
+// a Bitmap is cheap to pass around and to keep in a section; an edit
 // through rgba() copies them first if they are shared. Backends upload a
 // bitmap lazily when it is first drawn. Load one from a PNG with loadPng
 // (png.hpp).

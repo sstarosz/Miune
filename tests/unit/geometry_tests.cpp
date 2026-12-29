@@ -39,7 +39,7 @@ bool near(const Affine2D& p, const Affine2D& q) {
 static void test_rectf() {
     const int width = 10;
     const float x = 0.5f;
-    State<int> level = mutableStateOf(7);
+    State<int> level = State(7);
     const RectF mixed{x, width / 2, level, 2.5};   // ints, floats and states
     CHECK(near(mixed, 0.5f, 5.f, 7.f, 2.5f));
     const RectF fromRect = Rect{1, 2, 3, 4};
