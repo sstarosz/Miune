@@ -136,11 +136,11 @@ so an idle window costs **zero** GPU work.
 - **Performance** — drawn by the GPU (Vulkan or Direct2D), cached glyphs and shapes,
   repaint only when dirty, DPI-aware (logical DIPs).
 - **Headless tests** — assertions covering state, recomposition,
-  reconciliation, layout, input, effects, and draw order (no GPU required),
+  reconciliation, layout, input, coroutines, and draw order (no GPU required),
   in `tests/unit`.
 - **Randomized fuzzer** — `miune_fuzz_tests` drives a complex UI (conditional
-  sections, keyed lists, effects, mouse input) with a deterministic RNG,
-  interleaving state writes, input events, and effect ticks, and asserts
+  sections, keyed lists, coroutines, mouse input) with a deterministic RNG,
+  interleaving state writes, input events, and coroutine ticks, and asserts
   engine invariants after every pass (no error reports, bounded node/group
   counts, stable `store` objects). Runs in `ctest` and under ASan/UBSan in
   CI; stress it locally with
@@ -193,7 +193,7 @@ docs/               consuming.md, api-comparison.md
 
 The demo shows a live counter, a toggle with conditional content, an animated
 progress bar, a frame-clock pulse, and a selectable list — all animation and
-periodic work runs as `LaunchedEffect` coroutines inside the composition, so
+periodic work runs as [section coroutines](#quick-tour-of-the-api) inside the composition, so
 `main()` is just configuration plus the root.
 
 ## Quick tour of the API
@@ -273,20 +273,21 @@ Rules of the road:
 - A container does not take a `std::vector<Element>`: a list is always a `ForEach` or a `For`.
 - `watch`, `store` and `storeResultOf` keep something for as long as the section
   is on the screen: see [What a section keeps](#what-a-section-keeps).
-- **Effects** — `LaunchedEffect(key, fn)` (in `include/miune/core/effect.hpp`)
-  runs a real C++20 coroutine while the section is composed: `co_await delay(ms)`
-  is the timer, `co_await withFrameMillis()` / `withFrameNanos()` the per-frame
-  one. It restarts when a `State` key changes and cancels when the section
-  leaves composition, or when an `if` around it turns off. The window wakes up by itself when an effect is due;
-  set `.timerIntervalMs(ms)` only if you want a fixed tick instead:
+- **Section coroutines:** `startSectionCoroutine(fn)` runs a C++20 coroutine on the UI thread for as
+  long as the section is on the screen, or until an `if` around the call turns off:
   ```cpp
-  LaunchedEffect(0, [progress]() -> Effect {   // key 0: start once
-      while (true) { co_await delay(50); progress = progress + 0.01f; }
+  startSectionCoroutine([progress]() -> Coroutine {
+      while (true) { co_await delay(50); progress += 0.01f; }
   });
   ```
+  `co_await delay(ms)` waits, and `co_await withFrameMillis()` or `withFrameNanos()` waits for the
+  next frame. The window goes on meanwhile, and wakes up by itself when a coroutine is due; set
+  `.timerIntervalMs(ms)` only if you want a fixed tick instead. With a key,
+  `startSectionCoroutine(selected, fn)`, it starts again when the key changes. Slow work in it holds
+  up the window: use a [section thread](#threads-that-belong-to-a-section) for that.
 - **State scoping** — UI state lives in its section via
-  `watch(...)` (e.g. a counter's value). With effects inside the
-  composition (`LaunchedEffect`/`delay`/`withFrameMillis`) there is usually
+  `watch(...)` (e.g. a counter's value). With coroutines inside the
+  composition (`startSectionCoroutine`/`delay`/`withFrameMillis`) there is usually
   nothing left to share — `main()` is just config + root. If code outside
   the composition must write UI state, declare that state in `main()`, as in
   `const State<int> depth{0};`, and pass
@@ -295,7 +296,7 @@ Rules of the road:
   [`SharedState`](#data-from-other-threads). There is no
   global state: what the whole app needs goes in the top section, which passes it down. Stateless components take plain values.
 - The only lambdas left are `clickable(...)` event handlers, `For`/`If`
-  factory callbacks, and `LaunchedEffect` coroutine blocks — capture state by
+  factory callbacks, and the blocks of `startSectionCoroutine` — capture state by
   value (State handles are cheap copies that share the same storage). No
   `mutable` needed: a captured `State` can be written.
 - `elementRoot` reuses the exact `emit`/`scopedContent`/`section` machinery,
@@ -453,12 +454,12 @@ colors apart from them: `Text("Live data", currentTheme().titleFont)`.
 
 ## Error handling
 
-User code that throws — inside a `LaunchedEffect` body, a section body, or
+User code that throws — inside a `startSectionCoroutine` body, a section body, or
 a `clickable(...)` or `pointerInput(...)` handler — is caught by the engine instead
 of crashing the app. The error is reported through `AppConfig::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
 throwing section leaves the last committed tree on screen and is retried on
-the next frame; a throwing effect is cancelled and never resumed; a throwing
+the next frame; a throwing coroutine is cancelled and never resumed; a throwing
 click handler only skips that click.
 
 ## Testing without a window
@@ -489,7 +490,7 @@ assert(scene.errors.empty());
 - **Layout:** `scene.nodes()` lists every node with its bounds, and
   `scene.nodes(NodeKind::Button)` or `scene.node(key)` find some of them.
 - **Input:** `scene.composer` takes keys, text, the wheel and mouse events.
-- **Time:** `scene.advance(ms)` runs a frame later, for effects that `delay()`.
+- **Time:** `scene.advance(ms)` runs a frame later, for coroutines that `delay()`.
 - **Text size** is 7 DIPs per character and 14 high (`canvas.charWidth`,
   `canvas.lineHeight`), so a layout is the same on every machine, but not
   exactly as in a window.
@@ -1188,7 +1189,7 @@ int main() {
   often as it likes without work piling up, and a value that nothing
   on the screen reads does not wake it.
 - **One value per frame:** a section and its `onDraw` see the same one. Event
-  handlers, effects and other threads get the newest.
+  handlers, coroutines and other threads get the newest.
 - **Changing it in place:** `++total` and `total += 5` let no other write in between, as in a
   `std::atomic`. `total = total + 1` would, so it does not compile. `const int id = ++next;` gives
   each thread a number of its own.
@@ -1326,7 +1327,7 @@ enclosing frame has returned.
 | `Modifier` chain           | `Modifier{}.padding(..).clickable(..)...`       |
 | `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |
 | keyed reconciliation       | `Modifier{}.key("id")` (positional by default)  |
-| `LaunchedEffect`           | `LaunchedEffect(key, fn)` coroutine blocks       |
+| `LaunchedEffect`           | `startSectionCoroutine(fn)`, or with a key first |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
 | — (chart libraries)        | `LinePlot(series, modifier, options)`           |

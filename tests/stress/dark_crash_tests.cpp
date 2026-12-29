@@ -8,7 +8,7 @@
 // writes (`n = n + 1`) as "interaction". This test instead drives the REAL
 // demo UI (tests/stress/demo_ui.hpp — the exact same code the windowed app
 // runs) through the REAL input path: handleMouseDown/handleMouseUp on the
-// actual node bounds, interleaved with effect ticks + recomposition, exactly
+// actual node bounds, interleaved with coroutine ticks + recomposition, exactly
 // like the app's WM_TIMER / WM_PAINT / WM_LBUTTONDOWN cycle.
 //
 // If the crash is in the composer/DSL it reproduces here deterministically
@@ -37,7 +37,7 @@ using namespace miune;
 
 namespace {
 
-// Minimal test framework (same shape as dsl_tests.cpp / effect_tests.cpp).
+// Minimal test framework (same shape as dsl_tests.cpp / section_coroutine_tests.cpp).
 struct Runner {
     int passed = 0;
     int failed = 0;
@@ -234,11 +234,11 @@ int main() {
     int boxClicks = 0;
     bool dark = false;
 
-    // Drive exactly like the app loop: each "frame" = runEffects (WM_TIMER /
+    // Drive exactly like the app loop: each "frame" = runCoroutines (WM_TIMER /
     // WM_PAINT) + update (WM_PAINT), with real mouse events interleaved.
     for (int frame = 0; frame < 40000; ++frame) {
         now += 25;                       // 25 ms ≈ one host tick
-        comp.runEffects(now);
+        comp.runCoroutines(now);
         comp.update();
 
         if (frame == 10) {               // enable dark mode via the switch

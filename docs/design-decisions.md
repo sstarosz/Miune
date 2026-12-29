@@ -126,6 +126,39 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
 - `std::execution`: it is C++26, and Miune is C++23.
 
+## A coroutine runs on the UI thread, a section thread on its own
+
+**Decision:** `startSectionCoroutine` for what waits, `startSectionThread` for what works. Both end with
+their section.
+
+```cpp
+startSectionCoroutine([on]() -> Coroutine {      // a lamp that blinks
+    while (true) {
+        co_await delay(500);
+        on = !on;
+    }
+});
+
+const auto reading = startSectionThread(Measure);   // reads a slow sensor
+```
+
+**Why**
+
+- An animation or a short delay needs no thread, and writes a `State` directly. Fifty blinking lamps
+  are not fifty threads.
+- Slow work in a coroutine holds up the window. The names say which of the two it is.
+
+**What it gives up**
+
+- Two tools for something that looks alike.
+- Slow work in a coroutine compiles.
+
+**Not chosen**
+
+- `LaunchedEffect`, the name in Jetpack Compose: it does not say what it is or where it runs.
+- `startSectionTask`: a task often means another thread. `startSectionTimer`: wrong for each frame.
+  `animateSection`: wrong for a message that goes away after a second.
+
 ## What a section keeps belongs to its place in the code
 
 ```cpp
@@ -136,8 +169,8 @@ if (showDepth) {
 const auto speed = watch(5);   // stays 5
 ```
 
-A section finds what `watch`, `store`, `LaunchedEffect` and the like keep by the file, the line and the column of
-the call. What a run does not reach is destroyed after it.
+A section finds what `watch`, `store`, `startSectionCoroutine` and the like keep by the file, the
+line and the column of the call. What a run does not reach is destroyed after it.
 
 ```cpp
 int Boost() { return watch(0); }       // does not compile: Boost returns no Element

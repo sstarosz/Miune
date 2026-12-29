@@ -27,14 +27,14 @@ std::atomic<int> g_delays{0};    // delay() resumptions
 std::atomic<int> g_frames{0};    // withFrameMillis() resumptions
 std::atomic<int> g_maxItem{-1};  // last list item composed so far
 
-Element EffectSection() {
-    LaunchedEffect([]() -> Effect {
+Element CoroutineSection() {
+    startSectionCoroutine([]() -> Coroutine {
         while (true) { co_await delay(20); ++g_delays; }
     });
-    LaunchedEffect([]() -> Effect {
+    startSectionCoroutine([]() -> Coroutine {
         while (true) { co_await withFrameMillis(); ++g_frames; }
     });
-    return Text("effects running");
+    return Text("coroutines running");
 }
 
 // Notes when the screen's stored object is destroyed.
@@ -58,7 +58,7 @@ Element Screen() {
             if (i > g_maxItem) g_maxItem = i;
             return Text(std::to_string(i));
         }),
-        If(count.value() >= 2, EffectSection));   // no effect exists before that
+        If(count.value() >= 2, CoroutineSection));   // no coroutine exists before that
 }
 
 template <typename F>
@@ -220,7 +220,7 @@ void threadTests() {
     const SharedState<long long> value(0);
     App app(Modifier{}.title("Miune thread test").size(320, 260),
             elementRoot([value]() -> Element {
-                LaunchedEffect([]() -> Effect {
+                startSectionCoroutine([]() -> Coroutine {
                     while (true) { co_await delay(20); ++g_ticks; }
                 });
                 return Column(
@@ -251,7 +251,7 @@ void threadTests() {
             report(waitFor([=] { return g_painted >= painted + 20; }),
                    "a busy thread leaves room to paint");
             report(waitFor([=] { return g_ticks >= ticks + 10; }),
-                   "a busy thread leaves room for effects");
+                   "a busy thread leaves room for coroutines");
             PostMessageW(windowOf(app), WM_KEYDOWN, VK_TAB, 0);
             PostMessageW(windowOf(app), WM_KEYDOWN, VK_RETURN, 0);
             report(waitFor([] { return g_tabs >= 1; }), "a busy thread leaves room for input");

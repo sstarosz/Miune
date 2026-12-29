@@ -1,12 +1,12 @@
-// Miune — headless tests for LaunchedEffect coroutines (effect.hpp).
+// Miune — headless tests for section coroutines (section_coroutine.hpp).
 //
 // Verifies the Compose-style semantics with a deterministic virtual clock:
-//   - delay() fires only after the deadline (driven by Composer::runEffects)
+//   - delay() fires only after the deadline (driven by Composer::runCoroutines)
 //   - State keys are compared by value and subscribe the section
 //   - key changes cancel and restart the coroutine
-//   - removing a section from the tree cancels its effect
+//   - removing a section from the tree cancels its coroutine
 //   - withFrameNanos() resumes on the next frame
-//   - effects that complete synchronously are cleaned up safely
+//   - coroutines that complete synchronously are cleaned up safely
 
 #include <cstdio>
 #include <memory>
@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/testing/recording_canvas.hpp"
 
@@ -47,7 +47,7 @@ static Runner g_runner;
 static void test_delay_loop() {
     State<int> n = State(0);
     Composer comp(elementRoot([n]() -> Element {
-        LaunchedEffect(0, [n]() mutable -> Effect {
+        startSectionCoroutine([n]() mutable -> Coroutine {
             while (true) {
                 co_await delay(50);
                 n = n + 1;
@@ -57,30 +57,30 @@ static void test_delay_loop() {
     }));
     comp.update();
     CHECK((int)n == 0);                  // suspended at the first delay
-    comp.runEffects(10);
+    comp.runCoroutines(10);
     comp.update();
     CHECK((int)n == 0);                  // deadline (50) not reached
-    comp.runEffects(49);
+    comp.runCoroutines(49);
     comp.update();
     CHECK((int)n == 0);
-    comp.runEffects(50);
+    comp.runCoroutines(50);
     comp.update();
     CHECK((int)n == 1);                  // deadline hit
-    comp.runEffects(100);
+    comp.runCoroutines(100);
     comp.update();
     CHECK((int)n == 2);                  // loops: next deadline is 100
-    comp.runEffects(150);
+    comp.runCoroutines(150);
     comp.update();
     CHECK((int)n == 3);
 }
 
 // A State key is compared by value and subscribed: changing it restarts the
-// effect; keeping it the same does not.
+// coroutine; keeping it the same does not.
 static void test_key_restart() {
     State<int> sel = State(0);
     State<int> runs = State(0);
     Composer comp(elementRoot([sel, runs]() -> Element {
-        LaunchedEffect(sel, [runs]() mutable -> Effect {   // key is a State<int>
+        startSectionCoroutine(sel, [runs]() mutable -> Coroutine {   // key is a State<int>
             runs = runs + 1;
             co_await delay(1000000);   // never resumes in this test
         });
@@ -96,37 +96,37 @@ static void test_key_restart() {
     CHECK((int)runs == 2);
 }
 
-// Removing the section from the tree cancels its effect: a pending delay
+// Removing the section from the tree cancels its coroutine: a pending delay
 // must never fire afterwards.
 static void test_cancel_on_remove() {
     State<bool> show = State(true);
     State<int> fired = State(0);
     Composer comp(elementRoot([show, fired]() -> Element {
-        if (show) LaunchedEffect(0, [fired]() mutable -> Effect {
+        if (show) startSectionCoroutine([fired]() mutable -> Coroutine {
             co_await delay(100);
             fired = 1;
         });
         return Column(Text("x"));
     }));
     comp.update();
-    comp.runEffects(200);
+    comp.runCoroutines(200);
     comp.update();
     CHECK((int)fired == 1);              // ran while composed
     fired = 0;
     show = false;
-    comp.update();                       // section recomposes without the effect
-    comp.runEffects(400);
+    comp.update();                       // section recomposes without the coroutine
+    comp.runCoroutines(400);
     comp.update();
     CHECK((int)fired == 0);              // cancelled — nothing fires
 }
 
-// Re-entering composition creates a fresh effect, so it runs
+// Re-entering composition creates a fresh coroutine, so it runs
 // again even with the same key.
 static void test_reenable_relaunches() {
     State<bool> show = State(true);
     State<int> runs = State(0);
     Composer comp(elementRoot([show, runs]() -> Element {
-        if (show) LaunchedEffect(0, [runs]() mutable -> Effect {
+        if (show) startSectionCoroutine([runs]() mutable -> Coroutine {
             runs = runs + 1;
             co_await delay(1000000);
         });
@@ -141,11 +141,11 @@ static void test_reenable_relaunches() {
     CHECK((int)runs == 2);               // left + re-entered → relaunch
 }
 
-// withFrameNanos resumes on the next runEffects call with the frame time.
+// withFrameNanos resumes on the next runCoroutines call with the frame time.
 static void test_frame_waiter() {
     State<long long> t = State(0LL);
     Composer comp(elementRoot([t]() -> Element {
-        LaunchedEffect(0, [t]() mutable -> Effect {
+        startSectionCoroutine([t]() mutable -> Coroutine {
             long long ns = co_await withFrameNanos();
             t = ns;
         });
@@ -153,7 +153,7 @@ static void test_frame_waiter() {
     }));
     comp.update();                       // suspends at withFrameNanos
     CHECK(t == 0LL);
-    comp.runEffects(1234);
+    comp.runCoroutines(1234);
     comp.update();
     CHECK(t == 1234LL * 1000000LL);      // frame time in nanoseconds
 }
@@ -162,7 +162,7 @@ static void test_frame_waiter() {
 static void test_frame_waiter_millis() {
     State<long long> t = State(0LL);
     Composer comp(elementRoot([t]() -> Element {
-        LaunchedEffect(0, [t]() mutable -> Effect {
+        startSectionCoroutine([t]() mutable -> Coroutine {
             long long ms = co_await withFrameMillis();
             t = ms;
         });
@@ -170,21 +170,21 @@ static void test_frame_waiter_millis() {
     }));
     comp.update();                       // suspends at withFrameMillis
     CHECK(t == 0LL);
-    comp.runEffects(5678);
+    comp.runCoroutines(5678);
     comp.update();
     CHECK(t == 5678LL);                  // milliseconds, not * 1000000
 }
 
-// A state read AFTER a LaunchedEffect in the same section must still be
+// A state read AFTER a startSectionCoroutine in the same section must still be
 // tracked: writing it recomposes the section.
-static void test_read_after_effect_recomposes() {
+static void test_read_after_coroutine_recomposes() {
     State<float> p = State(0.0f);
     State<int> runs = State(0);
     Composer comp(elementRoot([p, runs]() mutable -> Element {
-        LaunchedEffect(0, [p]() mutable -> Effect {
+        startSectionCoroutine([p]() mutable -> Coroutine {
             while (true) { co_await delay(1000000); }   // suspend forever
         });
-        float v = p;                       // read AFTER the effect
+        float v = p;                       // read AFTER the coroutine
         runs = runs + 1;
         return Column(Text(std::to_string((int)(v * 100.f))));
     }));
@@ -197,32 +197,32 @@ static void test_read_after_effect_recomposes() {
     CHECK((int)runs == 2);                 // and not spuriously after that
 }
 
-// An effect with no awaits completes synchronously and is cleaned up.
+// A coroutine with no awaits completes synchronously and is cleaned up.
 static void test_sync_completion() {
     State<int> v = State(0);
     Composer comp(elementRoot([v]() -> Element {
-        LaunchedEffect(0, [v]() mutable -> Effect { v = 7; co_return; });
+        startSectionCoroutine([v]() mutable -> Coroutine { v = 7; co_return; });
         return Column(Text("x"));
     }));
     comp.update();
     CHECK((int)v == 7);
     comp.update();                       // same key → no relaunch
     CHECK((int)v == 7);
-    comp.runEffects(1000);
+    comp.runCoroutines(1000);
     comp.update();                       // driving after completion is a no-op
     CHECK((int)v == 7);
 }
 
-// An exception inside a LaunchedEffect is reported through the error handler
-// instead of std::terminate(): the app stays alive, the effect is dead, and
+// An exception inside a startSectionCoroutine is reported through the error handler
+// instead of std::terminate(): the app stays alive, the coroutine is dead, and
 // later passes do not relaunch or re-throw it.
-static void test_effect_throws_reports() {
+static void test_coroutine_throws_reports() {
     State<int> runs = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([runs]() -> Element {
-        LaunchedEffect(0, [runs]() mutable -> Effect {
+        startSectionCoroutine([runs]() mutable -> Coroutine {
             runs = runs + 1;
-            throw std::runtime_error("boom-in-effect");
+            throw std::runtime_error("boom-in-coroutine");
             co_return;
         });
         return Column(Text("x"));
@@ -231,24 +231,24 @@ static void test_effect_throws_reports() {
     comp.update();
     CHECK((int)runs == 1);               // the body ran up to the throw
     CHECK(errors.size() >= 1);
-    CHECK(errors[0].find("boom-in-effect") != std::string::npos);
-    CHECK(errors[0].find("LaunchedEffect") != std::string::npos);
+    CHECK(errors[0].find("boom-in-coroutine") != std::string::npos);
+    CHECK(errors[0].find("section coroutine") != std::string::npos);
     // The app keeps running: later passes must neither throw nor relaunch.
     comp.update();
     CHECK((int)runs == 1);
-    comp.runEffects(1000);
+    comp.runCoroutines(1000);
     comp.update();
     CHECK((int)runs == 1);
     CHECK(errors.size() >= 1);           // and no new errors were reported
 }
 
-// An exception inside a delayed (suspended) effect body — the throw happens
+// An exception inside a delayed (suspended) coroutine body — the throw happens
 // on resume, not at creation — is reported the same way.
-static void test_effect_throws_on_resume() {
+static void test_coroutine_throws_on_resume() {
     State<int> runs = State(0);
     std::vector<std::string> errors;
     Composer comp(elementRoot([runs]() -> Element {
-        LaunchedEffect(0, [runs]() mutable -> Effect {
+        startSectionCoroutine([runs]() mutable -> Coroutine {
             co_await delay(10);
             runs = runs + 1;
             throw std::runtime_error("boom-on-resume");
@@ -259,23 +259,23 @@ static void test_effect_throws_on_resume() {
     comp.setErrorHandler([&errors](const std::string& m) { errors.push_back(m); });
     comp.update();
     CHECK((int)runs == 0);               // suspended at the delay
-    comp.runEffects(10);
+    comp.runCoroutines(10);
     comp.update();                       // resume → throws inside the machinery
     CHECK((int)runs == 1);
     CHECK(errors.size() >= 1);
     CHECK(errors[0].find("boom-on-resume") != std::string::npos);
-    comp.runEffects(200);
-    comp.update();                       // dead effect is never resumed again
+    comp.runCoroutines(200);
+    comp.update();                       // dead coroutine is never resumed again
     CHECK((int)runs == 1);
 }
 
-// delay(0) in a loop is always due again: one runEffects call must bound its
-// work and return, and the effect keeps running on the next call.
+// delay(0) in a loop is always due again: one runCoroutines call must bound its
+// work and return, and the coroutine keeps running on the next call.
 // (Regression: the call never returned and froze the app.)
 static void test_zero_delay_loop_returns() {
     int n = 0;
     Composer comp(elementRoot([&n]() -> Element {
-        LaunchedEffect(0, [&n]() -> Effect {
+        startSectionCoroutine([&n]() -> Coroutine {
             while (true) {
                 co_await delay(0);
                 ++n;
@@ -284,69 +284,69 @@ static void test_zero_delay_loop_returns() {
         return Text("x");
     }));
     comp.update();
-    comp.runEffects(1);
+    comp.runCoroutines(1);
     const int first = n;
     CHECK(first > 0);
-    comp.runEffects(2);
+    comp.runCoroutines(2);
     CHECK(n > first);
 }
 
-// The host arms its timer from nextEffectDeadlineMs(): the earliest pending
+// The host arms its timer from nextCoroutineDeadlineMs(): the earliest pending
 // deadline, now for frame waiters, -1 when nothing waits.
-static void test_next_effect_deadline() {
+static void test_next_coroutine_deadline() {
     auto show = State(0);
     Composer comp(elementRoot([show]() -> Element {
-        if (show.value() >= 1) LaunchedEffect(0, []() -> Effect {
+        if (show.value() >= 1) startSectionCoroutine([]() -> Coroutine {
             co_await delay(500);
         });
-        if (show.value() >= 2) LaunchedEffect(0, []() -> Effect {
+        if (show.value() >= 2) startSectionCoroutine([]() -> Coroutine {
             co_await delay(30);
             co_await withFrameMillis();
         });
         return Text("x");
     }));
-    comp.runEffects(1000);
+    comp.runCoroutines(1000);
     comp.update();
-    CHECK(comp.nextEffectDeadlineMs() == -1);     // no effects: stay idle
+    CHECK(comp.nextCoroutineDeadlineMs() == -1);     // no coroutines: stay idle
     show = 1;
     comp.update();
-    CHECK(comp.nextEffectDeadlineMs() == 1500);
+    CHECK(comp.nextCoroutineDeadlineMs() == 1500);
     show = 2;
     comp.update();
-    CHECK(comp.nextEffectDeadlineMs() == 1030);   // the earliest one wins
-    comp.runEffects(1030);
-    CHECK(comp.nextEffectDeadlineMs() == 1030);   // frame waiter: due now
-    comp.runEffects(1040);
-    CHECK(comp.nextEffectDeadlineMs() == 1500);
+    CHECK(comp.nextCoroutineDeadlineMs() == 1030);   // the earliest one wins
+    comp.runCoroutines(1030);
+    CHECK(comp.nextCoroutineDeadlineMs() == 1030);   // frame waiter: due now
+    comp.runCoroutines(1040);
+    CHECK(comp.nextCoroutineDeadlineMs() == 1500);
     show = 0;
     comp.update();
-    CHECK(comp.nextEffectDeadlineMs() == -1);     // cancelled with its section
+    CHECK(comp.nextCoroutineDeadlineMs() == -1);     // cancelled with its section
 }
 
-// An effect in an `if` starts and ends on its own: the effects and the sections after it
+// A coroutine in an `if` starts and ends on its own: the coroutines and the sections after it
 // go on, and keep what they have.
-static Element EffectCounter() {
+static Element CoroutineCounter() {
     const auto count = watch(0);
     return Box(Modifier{}.clickable([count] { count = count + 1; }), Text("count {}", count));
 }
 
-static void test_effect_in_an_if() {
+static void test_coroutine_in_an_if() {
     int blinks = 0, clocks = 0;
     const State<bool> blinking{false};
     test::Scene s(elementRoot([&, blinking]() -> Element {
         if (blinking) {
-            LaunchedEffect([&]() -> Effect {
+            startSectionCoroutine([&]() -> Coroutine {
                 while (true) {
                     ++blinks;
                     co_await delay(10);
                 }
             });
         }
-        LaunchedEffect([&]() -> Effect {
+        startSectionCoroutine([&]() -> Coroutine {
             ++clocks;
             co_await delay(100000);
         });
-        return Column(EffectCounter);
+        return Column(CoroutineCounter);
     }));
     CHECK(s.clickText("count 0"));
     s.frame();
@@ -365,12 +365,12 @@ static void test_effect_in_an_if() {
     CHECK(s.canvas.findText("count 1"));
 }
 
-// The same call twice in one run: nothing tells the two effects apart.
-static void test_effect_in_a_loop_is_an_error() {
+// The same call twice in one run: nothing tells the two coroutines apart.
+static void test_coroutine_in_a_loop_is_an_error() {
     std::vector<std::string> errors;
     Composer comp(elementRoot([]() -> Element {
         for (int i = 0; i < 2; ++i) {
-            LaunchedEffect([]() -> Effect { co_await delay(10); });
+            startSectionCoroutine([]() -> Coroutine { co_await delay(10); });
         }
         return Text("x");
     }));
@@ -389,7 +389,7 @@ static void test_block_reads_do_not_redraw() {
     const State<int> count{0};
     Composer comp(elementRoot([&runs, count]() -> Element {
         ++runs;
-        LaunchedEffect([count]() -> Effect {
+        startSectionCoroutine([count]() -> Coroutine {
             while (count.value() < 100) {
                 co_await delay(10);
             }
@@ -402,8 +402,8 @@ static void test_block_reads_do_not_redraw() {
     CHECK(runs == 1);
 }
 
-// An effect ends before the objects that its section made first, which it may use.
-static void test_effect_ends_before_what_it_uses() {
+// A coroutine ends before the objects that its section made first, which it may use.
+static void test_coroutine_ends_before_what_it_uses() {
     std::vector<std::string> ended;
     struct Note {
         std::vector<std::string>* to;
@@ -414,15 +414,15 @@ static void test_effect_ends_before_what_it_uses() {
     {
         Composer comp(elementRoot([&ended]() -> Element {
             store<Note>(&ended, "engine");
-            LaunchedEffect([&ended]() -> Effect {
-                const Note note(&ended, "effect");
+            startSectionCoroutine([&ended]() -> Coroutine {
+                const Note note(&ended, "coroutine");
                 co_await delay(10);
             });
             return Text("x");
         }));
         comp.update();
     }
-    CHECK((ended == std::vector<std::string>{"effect", "engine"}));
+    CHECK((ended == std::vector<std::string>{"coroutine", "engine"}));
 }
 
 int main() {
@@ -432,17 +432,17 @@ int main() {
     test_reenable_relaunches();
     test_frame_waiter();
     test_frame_waiter_millis();
-    test_read_after_effect_recomposes();
+    test_read_after_coroutine_recomposes();
     test_sync_completion();
-    test_effect_throws_reports();
-    test_effect_throws_on_resume();
+    test_coroutine_throws_reports();
+    test_coroutine_throws_on_resume();
     test_zero_delay_loop_returns();
-    test_next_effect_deadline();
-    test_effect_in_an_if();
-    test_effect_in_a_loop_is_an_error();
+    test_next_coroutine_deadline();
+    test_coroutine_in_an_if();
+    test_coroutine_in_a_loop_is_an_error();
     test_block_reads_do_not_redraw();
-    test_effect_ends_before_what_it_uses();
-    std::printf("Effect tests: %d passed, %d failed\n", g_runner.passed,
+    test_coroutine_ends_before_what_it_uses();
+    std::printf("Coroutine tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

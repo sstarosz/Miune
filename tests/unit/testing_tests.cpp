@@ -6,7 +6,7 @@
 
 #include "miune/core/choice.hpp"
 #include "miune/core/draw_scope.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/widgets.hpp"
@@ -129,18 +129,18 @@ void test_canvas() {
 void test_time() {
     State<int> ticks = State(0);
     Scene s(elementRoot([ticks]() -> Element {
-        LaunchedEffect([ticks](auto&&...) -> Effect {
+        startSectionCoroutine([ticks](auto&&...) -> Coroutine {
             co_await delay(100);
             ticks = ticks + 1;
         });
         return Text(std::to_string(ticks));
     }));
-    s.advance(0);   // the effect starts
+    s.advance(0);   // the coroutine starts
     s.advance(99);
     CHECK(ticks.value() == 0);
     CHECK(s.advance(1));
     CHECK(ticks.value() == 1 && s.canvas.findText("1"));
-    std::printf("ok: time moves on for effects\n");
+    std::printf("ok: time moves on for coroutines\n");
 }
 
 void test_errors() {

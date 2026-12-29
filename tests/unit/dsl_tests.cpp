@@ -14,7 +14,7 @@
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
@@ -884,16 +884,16 @@ static void test_dsl_theme_toggle_then_isolated_recompose() {
     std::printf("ok: theme survives toggle + isolated recompose (no dangling)\n");
 }
 
-// The demo crash: a themed section with a RUNNING LaunchedEffect (like
-// ProgressCard), then toggling dark mode while effects keep firing. This is
+// The demo crash: a themed section with a RUNNING startSectionCoroutine (like
+// ProgressCard), then toggling dark mode while coroutines keep firing. This is
 // the combination the pure-theme tests never exercised.
-static void test_theme_toggle_with_effect() {
+static void test_theme_toggle_with_coroutine() {
     RecordingCanvas cv;
     auto n = State(0);
     auto dark = State(false);
     Composer comp(elementRoot([n, dark]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [n]() -> Element {
-            LaunchedEffect(0, [n]() mutable -> Effect {
+            startSectionCoroutine([n]() mutable -> Coroutine {
                 while (true) {
                     co_await delay(50);
                     n = n + 1;
@@ -906,9 +906,9 @@ static void test_theme_toggle_with_effect() {
     comp.setMeasureCanvas(&cv);
     comp.setViewport(300, 300);
     comp.update();
-    comp.runEffects(50);
+    comp.runCoroutines(50);
     comp.update();
-    comp.runEffects(100);
+    comp.runCoroutines(100);
     comp.update();
 
     auto textColor = [&]() -> Color {
@@ -917,22 +917,22 @@ static void test_theme_toggle_with_effect() {
     };
     CHECK(textColor() == Theme::Light().text);
 
-    dark = true;   // the demo crash: toggle dark while an effect is running
+    dark = true;   // the demo crash: toggle dark while a coroutine is running
     comp.update();
     comp.update();
     CHECK(textColor() == Theme::Dark().text);
 
-    comp.runEffects(150);
+    comp.runCoroutines(150);
     comp.update();
-    comp.runEffects(200);
+    comp.runCoroutines(200);
     comp.update();
     CHECK(textColor() == Theme::Dark().text);
     CHECK((int)n == 4);
-    std::printf("ok: theme toggle with a running effect does not crash\n");
+    std::printf("ok: theme toggle with a running coroutine does not crash\n");
 }
 
 // Stress: the demo's animated sections under a dark theme, driven through many
-// effect ticks + update cycles + interactions. Reproduces the "crashes after a
+// coroutine ticks + update cycles + interactions. Reproduces the "crashes after a
 // few seconds of interaction" report if any theme bookkeeping corrupts memory.
 static void test_theme_demo_stress() {
     RecordingCanvas cv;
@@ -940,13 +940,13 @@ static void test_theme_demo_stress() {
     auto n = State(0);
     Composer comp(elementRoot([dark, n]() -> Element {
         return WithTheme(dark ? Theme::Dark() : Theme::Light(), [n]() -> Element {
-            LaunchedEffect(0, [n]() mutable -> Effect {   // ≈ ProgressCard delay loop
+            startSectionCoroutine([n]() mutable -> Coroutine {   // ≈ ProgressCard delay loop
                 while (true) {
                     co_await delay(50);
                     n = n + 1;
                 }
             });
-            LaunchedEffect(1, [n]() mutable -> Effect {   // ≈ FramePulse frame loop
+            startSectionCoroutine(1, [n]() mutable -> Coroutine {   // ≈ FramePulse frame loop
                 while (true) {
                     co_await withFrameMillis();
                     n = n + 1;
@@ -965,7 +965,7 @@ static void test_theme_demo_stress() {
     comp.update();
 
     for (int i = 0; i < 400; ++i) {
-        comp.runEffects(static_cast<long long>(i * 25));
+        comp.runCoroutines(static_cast<long long>(i * 25));
         comp.update();
         if (i % 7 == 0) { n = n + 1; comp.update(); }   // "interaction"
     }
@@ -973,7 +973,7 @@ static void test_theme_demo_stress() {
     Node* tn = findNode(*comp.rootNode(), NodeKind::Text);
     CHECK(tn != nullptr);
     if (tn) CHECK(static_cast<const TextNode&>(*tn).color == Theme::Dark().text);
-    std::printf("ok: demo stress (dark + effects + interaction) survives\n");
+    std::printf("ok: demo stress (dark + coroutines + interaction) survives\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -1039,7 +1039,7 @@ int main() {
     test_dsl_theme_nested_sections();
     test_dsl_theme_survives_isolated_recompose();
     test_dsl_theme_toggle_then_isolated_recompose();
-    test_theme_toggle_with_effect();
+    test_theme_toggle_with_coroutine();
     test_theme_demo_stress();
     test_title_and_format();
 

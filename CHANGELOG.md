@@ -20,6 +20,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **`LaunchedEffect(0, block)` is now `startSectionCoroutine(block)`**, and the block returns a
+  `Coroutine` instead of an `Effect`. The name says that it is not a thread, next to
+  `startSectionThread`. The header is `miune/core/section_coroutine.hpp`. In a `Composer`,
+  `runEffects()` is `runCoroutines()`, and `nextEffectDeadlineMs()` is `nextCoroutineDeadlineMs()`.
 - **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
   and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
   with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
@@ -58,7 +62,7 @@ While the version is 0.x, a minor release may break the API.
   holds up the window for more than 100 ms.
 - **`watch()`, `store()` and `startSectionThread()` work in an `if`.** They took the
   value of the call after them. What they keep is destroyed when the `if` turns off.
-- **`LaunchedEffect()` works in an `if`.** Turning one on started the effect after it a second
+- **`startSectionCoroutine()` works in an `if`.** Turning one on started the coroutine after it a second
   time, and reset what the sections below it keep. The same call twice in one run of a section, as in a
   loop, is an error, and so is a call outside of a section, which did nothing.
 - **`watch()` in a helper function does not compile**, unless it returns an `Element`. The same
@@ -164,7 +168,7 @@ While the version is 0.x, a minor release may break the API.
 - **Tooltips:** `Modifier::tooltip(text)` shows the text in a small box near
   the pointer once it has rested on the element for half a second, until it
   leaves or a button or key is pressed. Long text wraps. The window host now
-  also arms its effect timer after input, so waits that input starts run.
+  also arms its coroutine timer after input, so waits that input starts run.
 - **Pictures without a window:** `renderToBitmap(root, width, height, scale)`
   and `OffscreenView` (`<miune/backend/win32/offscreen.hpp>`) draw a UI into a
   `Bitmap` with Direct2D and DirectWrite, as a window does, but with no window;
