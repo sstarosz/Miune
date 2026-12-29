@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **NumberField keeps its value:** only an edit writes it. Moving the caret or pressing Enter
+  wrote back the rounded number on show. A large number now shows all of its digits.
 - **Demo:** the cards have a gap between them; they touched each other.
 - **Hidden parts:** when an `If` hides its part, the parts after it keep their own values. They
   took over what the hidden part kept, or lost theirs. Two sections that take turns, as in
