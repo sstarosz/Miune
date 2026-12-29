@@ -422,8 +422,8 @@ auto& engine = keep<Engine>(items.value());      // changes freely, never redraw
 - **In an `if`:** what a call keeps is destroyed when the section runs without reaching the
   call, and made anew the next time. To keep a value while it is hidden, call `watch` above
   the `if`.
-- **In a function that a section calls:** `watch` works only in a function that returns an
-  `Element`. In a helper that returns an `int` it does not compile, nor does it for a global.
+- **In a function that a section calls:** `watch`, `keep` and `keepResultOf` work only in a function
+  that returns an `Element`. In a helper that returns an `int` they do not compile, nor for a global.
 - **Twice in one run** is an error, as nothing tells the two calls apart when one is left out.
   Give each its own section: `Column(Section(Gauge, speed), Section(Gauge, depth))`, not
   `Column(Gauge(speed), Gauge(depth))`. The same goes for a loop: use `ForEach` with

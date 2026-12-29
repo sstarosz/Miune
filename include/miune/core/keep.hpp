@@ -33,11 +33,17 @@ template <typename T>
 inline constexpr bool borrowsData =
     std::ranges::view<T> || std::is_same_v<T, const char*> || std::is_same_v<T, char*>;
 
-// Made in place, so T needs neither a copy nor a move.
 template <typename T, typename Call>
 struct ObjectOf {
     T value;
 };
+// For the elements of Miune that take their children last, so no place of the call: Call is
+// another type for each call in the code, which tells them apart.
+template <typename T, typename Call, typename Arg>
+T& keepForCall(const Arg& arg) {
+    using Kept = ObjectOf<T, Call>;
+    return keepInSection<Kept>([&] { return Kept{T(arg)}; }).value;
+}
 
 template <typename T>
 constexpr void checkWatched() {
@@ -48,6 +54,45 @@ constexpr void checkWatched() {
                   "miune: this type only points at data that something else owns. Watch a type "
                   "that holds the data, such as std::string.");
 }
+
+template <typename T, typename... Args>
+T& keepObject(const std::source_location& where, Args&&... args) {
+    static_assert(std::is_object_v<T> && !std::is_const_v<T>,
+                  "miune: keep<Type>() keeps an object. For one that is only read, write "
+                  "const auto& object = keep<Type>(...).");
+    static_assert(!borrowsData<T>,
+                  "miune: this type only points at data that something else owns. Store the data "
+                  "itself, such as std::string or std::vector.");
+    static_assert(std::is_constructible_v<T, Args...>,
+                  "miune: the object cannot be made from these arguments.");
+    return keepInSection<T>([&] { return T(std::forward<Args>(args)...); }, where);
+}
+
+// The first argument of a keep() call and the place of that call, which cannot follow the
+// arguments. It lives only during the call, and refers to the argument.
+template <typename T, typename... Rest>
+class FirstArgument {
+public:
+    // Not explicit: the call makes it from the argument.
+    template <typename A>
+        requires(!std::is_same_v<std::remove_cvref_t<A>, FirstArgument>)
+    FirstArgument(A&& argument, CallInSection call = std::source_location::current())
+        : m_address(reinterpret_cast<const void*>(std::addressof(argument))), m_where(call.where) {
+        m_keep = [](const FirstArgument& self, Rest&&... rest) -> T& {
+            using Argument = std::remove_reference_t<A>;
+            auto* argument = reinterpret_cast<Argument*>(const_cast<void*>(self.m_address));
+            return keepObject<T>(self.m_where, std::forward<A>(*argument),
+                                 std::forward<Rest>(rest)...);
+        };
+    }
+
+    T& keep(Rest&&... rest) const { return m_keep(*this, std::forward<Rest>(rest)...); }
+
+private:
+    const void* m_address;
+    T& (*m_keep)(const FirstArgument&, Rest&&...) = nullptr;
+    std::source_location m_where;
+};
 
 } // namespace detail
 
@@ -60,20 +105,15 @@ template <typename T>
         [&] { return State<T>(std::move(value)); }, call.where);
 }
 
-// Keeps an object made from args. Changing it redraws nothing.
-template <typename T, typename Call = decltype([] {}), typename... Args>
-T& keep(Args&&... args) {
-    static_assert(std::is_object_v<T> && !std::is_const_v<T>,
-                  "miune: keep<Type>() keeps an object. For one that is only read, write "
-                  "const auto& object = keep<Type>(...).");
-    static_assert(!detail::borrowsData<T>,
-                  "miune: this type only points at data that something else owns. Store the data "
-                  "itself, such as std::string or std::vector.");
-    static_assert(std::is_constructible_v<T, Args...>,
-                  "miune: the object cannot be made from these arguments.");
-    // Call is another type for each call in the code, which tells them apart.
-    return detail::keepInSection<detail::ObjectOf<T, Call>>(
-        [&] { return detail::ObjectOf<T, Call>{T(std::forward<Args>(args)...)}; }).value;
+// Keeps an object made from args. Changing it redraws nothing. Does not compile in a function
+// that returns no Element.
+template <typename T>
+T& keep(detail::CallInSection call = std::source_location::current()) {
+    return detail::keepObject<T>(call.where);
+}
+template <typename T, typename... Rest>
+T& keep(detail::FirstArgument<T, std::type_identity_t<Rest>...> first, Rest&&... rest) {
+    return first.keep(std::forward<Rest>(rest)...);
 }
 
 // What keepResultOf() returns. Copies share the one value.

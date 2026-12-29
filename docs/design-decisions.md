@@ -237,8 +237,7 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
 - A `watch` in a loop is an error. Use `ForEach` with a key.
 - A helper cannot make a state and return it. The function that returns the `Element` watches it.
 - The check reads the function's name as the compiler writes it, from
-  `std::source_location`. A lambda does not tell what it returns, so it compiles there. For
-  `keep` only the check at run time works, as it has no room for the place of the call.
+  `std::source_location`. A lambda does not tell what it returns, so it compiles there.
 
 **Not chosen**
 
