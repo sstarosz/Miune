@@ -115,7 +115,7 @@ jobs:
         run: cmake --preset linux
 
       - name: Build
-        run: cmake --build --preset linux --parallel
+        run: cmake --build --preset linux --parallel 4
 
       - name: Test
         shell: bash   # with pipefail
@@ -129,7 +129,7 @@ jobs:
       - name: Consumer smoke test (find_package + Miune::app)
         run: |
           cmake -S tests/consumer -B build-consumer -DCMAKE_PREFIX_PATH=$PWD/install
-          cmake --build build-consumer --parallel
+          cmake --build build-consumer --parallel 4
           ./build-consumer/consumer
 
   linux-gcc-asan:

@@ -288,14 +288,14 @@ static void test_lazy_scrollbar_drag() {
     Node* lc = findLazy(*comp.rootNode());
     if (!lc) return;
     auto* s = static_cast<LazyColumnNode*>(lc);
-    CHECK(s->scroll.get() == 0);
+    CHECK(s->scroll.value() == 0);
     const int barX = s->bounds.right() - 6;
     const int y0 = s->bounds.y;
     // Press on the bar track (thumb at the top), drag it to the bottom: the
     // scroll jumps near the end and the window shifts to the last items.
     comp.handleMouseDown(barX, y0 + 5);
     comp.handleMouseMove(barX, y0 + 50);
-    CHECK(s->scroll.get() > 1500);          // ~1885 of 2340 max
+    CHECK(s->scroll.value() > 1500);          // ~1885 of 2340 max
     comp.update();
     comp.update();
     const auto keys = composedKeys(*comp.rootNode());
@@ -366,7 +366,7 @@ static void test_lazy_scroll_drag_short_track() {
     comp.handleMouseDown(barX, s->bounds.y + 5);   // press the 10px-tall bar
     comp.handleMouseMove(barX, s->bounds.y + 8);   // used to assert
     comp.handleMouseUp(barX, s->bounds.y + 8);
-    CHECK(s->scroll.get() >= 0);
+    CHECK(s->scroll.value() >= 0);
     std::printf("ok: LazyColumn drag on a track shorter than the thumb\n");
 }
 
