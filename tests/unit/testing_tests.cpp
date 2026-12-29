@@ -6,7 +6,7 @@
 
 #include "miune/core/choice.hpp"
 #include "miune/core/draw_scope.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/widgets.hpp"
@@ -76,7 +76,7 @@ void test_nodes() {
 }
 
 void test_popup_text_is_on_top() {
-    State<int> sel = mutableStateOf(0);
+    State<int> sel = State(0);
     Scene s(elementRoot([sel]() -> Element { return Dropdown(sel, {"a", "b"}); }));
     s.clickText("a");
     s.frame();
@@ -84,7 +84,7 @@ void test_popup_text_is_on_top() {
     const DrawCall* a = s.canvas.findText("a");
     CHECK(a && a->rect.y > 20.f);   // the one in the list, below the box
     s.clickText("b");
-    CHECK(sel.get() == 1);
+    CHECK(sel.value() == 1);
     std::printf("ok: the topmost text is found\n");
 }
 
@@ -127,20 +127,20 @@ void test_canvas() {
 }
 
 void test_time() {
-    State<int> ticks = mutableStateOf(0);
+    State<int> ticks = State(0);
     Scene s(elementRoot([ticks]() -> Element {
-        LaunchedEffect([ticks](auto&&...) -> Effect {
+        startSectionCoroutine([ticks]() -> SectionCoroutine {
             co_await delay(100);
             ticks = ticks + 1;
         });
         return Text(std::to_string(ticks));
     }));
-    s.advance(0);   // the effect starts
+    s.advance(0);   // the coroutine starts
     s.advance(99);
-    CHECK(ticks.get() == 0);
+    CHECK(ticks.value() == 0);
     CHECK(s.advance(1));
-    CHECK(ticks.get() == 1 && s.canvas.findText("1"));
-    std::printf("ok: time moves on for effects\n");
+    CHECK(ticks.value() == 1 && s.canvas.findText("1"));
+    std::printf("ok: time moves on for coroutines\n");
 }
 
 void test_errors() {

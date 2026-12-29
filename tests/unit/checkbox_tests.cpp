@@ -30,7 +30,7 @@ static Runner g_runner;
 #define CHECK(cond) g_runner.check(!!(cond), #cond, __FILE__, __LINE__)
 
 void test_click_box_or_label() {
-    State<bool> show = mutableStateOf(false);
+    State<bool> show = State(false);
     Scene s(elementRoot([show]() -> Element {
                 return Column(Checkbox(show, "Show model", {}, Modifier{}.key("box")));
             }),
@@ -39,19 +39,19 @@ void test_click_box_or_label() {
     const Rect b = s.node("box")->bounds;
     s.click(b.x + 5, b.y + b.h / 2); // the box
     s.frame();
-    CHECK(show.get());
+    CHECK(show.value());
     s.clickText("Show model"); // the label
     s.frame();
-    CHECK(!show.get());
+    CHECK(!show.value());
     s.composer.handleKeyDown(Key::Tab);
     s.composer.handleKeyDown(Key::Space);
     s.frame();
-    CHECK(show.get());
+    CHECK(show.value());
     std::printf("ok: a click on the box or the label, or Space, toggles it\n");
 }
 
 void test_looks() {
-    State<bool> show = mutableStateOf(true);
+    State<bool> show = State(true);
     Scene s(elementRoot([show]() -> Element { return Checkbox(show, "Show model"); }), 300, 100);
     const auto lines = [&s] {
         int n = 0;
@@ -66,14 +66,14 @@ void test_looks() {
 }
 
 void test_disabled() {
-    State<bool> show = mutableStateOf(false);
+    State<bool> show = State(false);
     Scene s(elementRoot(
                 [show]() -> Element { return Checkbox(show, "Show model", {.enabled = false}); }),
             300,
             100);
     s.clickText("Show model");
     s.frame();
-    CHECK(!show.get());
+    CHECK(!show.value());
     const auto* text = s.canvas.findText("Show model");
     CHECK(text && text->color.a < 255);
     std::printf("ok: a disabled checkbox is dimmed and takes no clicks\n");

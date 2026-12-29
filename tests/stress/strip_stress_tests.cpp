@@ -173,7 +173,7 @@ int main() {
     if (sl) {
         for (int k = 0; k < 200; ++k) {
             const float t = (k % 11) / 10.f;
-            sl->value->set(t);                       // slider drag → recompose
+            sl->value.set(t);                       // slider drag → recompose
             comp.update();
             // scroll the strip back and forth
             if (ScrollRowNode* s = findStrip()) {

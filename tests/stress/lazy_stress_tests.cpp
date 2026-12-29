@@ -3,7 +3,7 @@
 // The user's report: the lazy list "has issues refreshing elements —
 // elements can disappear from time to time", and a debug assertion can fire
 // after using the UI for longer. The demo UI is driven through the REAL
-// input path (wheel + clicks on actual node bounds, interleaved with effect
+// input path (wheel + clicks on actual node bounds, interleaved with coroutine
 // ticks + recomposition — exactly the app's WM_TIMER / WM_PAINT / mouse
 // cycle) while the lazy window is scrolled up and down constantly.
 //
@@ -155,7 +155,7 @@ int main() {
 
     for (int frame = 0; frame < kFrames; ++frame) {
         now += 25;
-        comp.runEffects(now);
+        comp.runCoroutines(now);
         comp.update();
 
         Node* lc = comp.rootNode() ? findNode(*comp.rootNode(), NodeKind::LazyColumn) : nullptr;
@@ -175,7 +175,7 @@ int main() {
             if (wheels % 7 == 0) dir = -dir;
         }
 
-        // Click the top item mid-scroll: restarts the keyed flash effect and
+        // Click the top item mid-scroll: restarts the keyed flash coroutine and
         // recomposes the list window (selection state read by the factory).
         if (frame % 5 == 0) {
             Node* item = nullptr;
