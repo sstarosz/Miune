@@ -66,7 +66,7 @@ void test_hover_background() {
 // onHover tells the app; a row keeps it while the pointer is over a button in it.
 void test_on_hover() {
     std::vector<bool> told;
-    State<std::string> marked = mutableStateOf(std::string());
+    State<std::string> marked = State(std::string());
     Scene s(elementRoot([&told, marked]() -> Element {
         return Column(
             Row(Modifier{}.size(200, 30).onHover([&told, marked](bool over) {
@@ -74,7 +74,7 @@ void test_on_hover() {
                     marked = over ? std::string("first") : std::string();
                 }),
                 Button("Go", Modifier{}.size(60, 30).clickable([] {}))),
-            Text(marked.get().empty() ? "none" : marked.get()));
+            Text(marked.value().empty() ? "none" : marked.value()));
     }));
     s.composer.handleMouseMove(100, 15);
     s.frame();
@@ -93,9 +93,9 @@ void test_on_hover() {
 // Content that moves under a still pointer: told after the frame.
 void test_content_moves() {
     std::vector<bool> told;
-    State<int> top = mutableStateOf(0);
+    State<int> top = State(0);
     Scene s(elementRoot([&told, top]() -> Element {
-        return Column(Spacer(Modifier{}.size(10, top.get())),
+        return Column(Spacer(Modifier{}.size(10, top.value())),
                       Row(Modifier{}.size(100, 20).onHover([&told](bool over) {
                           told.push_back(over);
                       })));

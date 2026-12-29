@@ -1,0 +1,351 @@
+# Design decisions
+
+Why the API is the way it is, and what each choice gives up.
+
+## A state acts as its value
+
+**Decision:** a `State<T>` reads as a `const T&` and is written with `=`, `+=`, `-=`, `++` and
+`--`. The words `value()`, `set()`, `update()` and `copy()` do the same where a word is clearer.
+
+**Why**
+
+- `count = count + 1` reads as normal C++, and needs no new word.
+- Reading makes no copy. A copy of a large value is slow, so it has its own word, `copy()`.
+- `value()` is the only word for looking at the value. `count.get()`, `*count` and `count->get()` do
+  not compile.
+- `value()` and not `get()`: `get()` makes a state look like a `std::unique_ptr`, which it is not.
+
+**What it gives up**
+
+- `auto now = count;` is a second handle to the same state, not its value.
+- A line such as `count += 1` does not show that it redraws a part of the screen.
+- A reference to the value is good only until the next write.
+
+**Not chosen**
+
+- Only words, as in `count.set(count.value() + 1)`: it shows that `count` is a state, but hides
+  a simple sum.
+
+## A name in the theme says what kind of value it is
+
+**Decision:** the fonts of a `Theme` are `titleFont`, `bodyFont`, `labelFont` and `captionFont`.
+
+**Why**
+
+- `currentTheme().title` reads as the title of the theme or of the app, so as a string.
+- The value is a `Font`: a family, a size and a weight.
+
+**What it gives up**
+
+- The names are longer. The font and the color of a text are given apart.
+
+**Not chosen**
+
+- `titleStyle`: it suggests that the color is in it too, but a theme has its text colors apart.
+- `textStyle.title`: one more level to read, and `title` alone still says nothing.
+
+## A state that other threads write is read with copy()
+
+**Decision:** a `CrossThreadState<T>` is read only with `copy()`, and does not turn into its value
+by itself. `=`, `+=`, `-=`, `++`, `--` and `update()` change it, each in one step.
+
+**Why**
+
+- Another thread may write the value at any moment, so a reference to it would not be safe.
+- `copy()` says in the code what the read costs: a lock and a copy.
+- `total = total + 1` loses a step when two threads do it at once. It does not compile, and
+  the error says to write `total += 1`, which locks inside.
+- The operators are those of `std::atomic`, and return the new value: `const int id = ++next;`.
+  Text and other types that are not cheap to copy return nothing.
+- `update()` takes a lambda, and is only for a part of a larger value.
+
+**What it gives up**
+
+- `if (paused.copy())` is longer than `if (paused)`.
+- `total += 1` and `total = total + 1` look alike, and only one compiles.
+- A large value is copied for each read. A `CrossThreadState<std::shared_ptr<const T>>` avoids it.
+
+**Not chosen**
+
+- `auto lines = log.lock(); lines->push_back(line);`: a `lines` that lives too long stops the window.
+
+## A function that builds a part of the UI is a section
+
+**Decision:** a function that returns an `Element` is called a section, in the docs, in error
+messages and in the API: `Section(fn, args...)` places one that takes arguments.
+
+**Why**
+
+- It is what you say when you point at the screen: "look at this section", "this section is
+  broken". `Column(Section(Thermometer, celsius))` reads like what is shown.
+- One idea has one word. "Kept as long as the section is on the screen" is clear only when it
+  is clear what a section is.
+- "Widget" stays the word for what Miune provides, such as `Button` and `Slider`.
+
+**What it gives up**
+
+- In other UI tools a section is a visible group with a heading. A `Section` here draws nothing
+  of its own, and a visible titled group needs another name, such as `Panel`.
+- A single button or a whole screen is a section too, which is a wide use of the word.
+
+**Not chosen**
+
+- Component: the usual word in UI frameworks, but very generic. Many projects use it for a
+  part of the logic, not of the UI.
+- Composable: a word from one framework, and an adjective.
+
+## A thread for the UI belongs to a section
+
+**Decision:** an app runs slow or endless functions with `startSectionThread(f)` or
+`prepareSectionThread(f)`, not with a thread of its own. The section owns the thread. The function
+publishes values, and the UI thread takes each one over between two frames.
+
+The names say what it costs and how long it lasts: a thread starts, and it is the section's.
+
+**Why**
+
+- `std::thread` in the place of `std::jthread` compiles, and ends the program when it is
+  destroyed. An exception in either ends the program too.
+- Only the UI thread changes the value that the screen shows, so `value()` can look at it
+  without a copy or a lock, also in a button's action.
+
+**What it gives up**
+
+- `publish(value)` copies the value for each call, also when no frame shows it.
+- The UI thread waits for the function when the section leaves the screen. One that never
+  asks whether to return holds up the window. After 100 ms the error handler is told.
+- Input that changes while the thread runs, such as a pause button, still needs a
+  `CrossThreadState`.
+
+**Not chosen**
+
+- `runInBackground` and `backgroundJob`: they hide that a thread starts.
+- `threadWhileShown`: it sounds as if a minimized window ends the thread. It does not.
+- `startThreadOnce`: "once" does not say when the thread ends.
+- A plain `start()`: it stands in a button's action, far from the line that prepares the thread.
+- Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
+- `std::execution`: it is C++26, and Miune is C++23.
+
+## A coroutine runs on the UI thread, a section thread on its own
+
+**Decision:** `startSectionCoroutine` for what waits, `startSectionThread` for what works. Both end with
+their section.
+
+```cpp
+SectionCoroutine Blink(State<bool> on) {
+    while (true) {
+        co_await delay(500);
+        on = !on;
+    }
+}
+
+startSectionCoroutine(Blink, on);                   // a lamp that blinks
+const auto reading = startSectionThread(Measure);   // reads a slow sensor
+```
+
+**Why**
+
+- An animation or a short delay needs no thread, and writes a `State` directly. Fifty blinking lamps
+  are not fifty threads.
+- Slow work in a coroutine holds up the window. The names say which of the two it is.
+
+**What it gives up**
+
+- Two tools for something that looks alike.
+- Slow work in a coroutine compiles.
+
+**Not chosen**
+
+- `LaunchedEffect`, the name in Jetpack Compose: it does not say what it is or where it runs.
+- `startSectionTask`: a task often means another thread. `startSectionTimer`: wrong for each frame.
+  `animateSection`: wrong for a message that goes away after a second.
+
+## A coroutine starts again when an argument changes
+
+**Decision:** `startSectionCoroutine(fn, args...)` takes a function and its arguments, as `Section`
+does. There is no separate key.
+
+```cpp
+SectionCoroutine ShowForAMoment(int item, State<int> shown);
+
+startSectionCoroutine(ShowForAMoment, selected, shown);   // again for each new selected
+```
+
+**Why**
+
+- A key repeated what the function used anyway, and one that was left out gave a coroutine that
+  went on with an old value.
+- The parameter says what counts: an `int` is the value, a `State<int>` is the state itself, which
+  the coroutine may write without starting itself again.
+- As `watch`, it does not compile in a function that returns no `Element`: such a helper, called
+  twice in one section, would mix up two coroutines.
+
+**What it gives up**
+
+- What a lambda captures does not start it again. Only its arguments do.
+- Each argument needs `==`.
+
+## What a section keeps is named by what happens to it
+
+**Decision:** `watch(value)` redraws on a change, `keep<Engine>()` only keeps an object, and
+`keepResultOf(load)` keeps what a function returned. What several threads write is a `CrossThreadState`.
+
+**Why**
+
+- "Keep" is what a section does until it leaves the screen. "Store" sounds like a file or a
+  database that is still there later.
+- "Shared" does not say between whom: a copy of a plain `State` is shared too. "Cross thread" says when
+  to use it.
+
+**What it gives up**
+
+- `CrossThreadState` is long.
+- `keepResultOf` gives a small handle, read with `value()`, and not a `const T&`. With a reference,
+  `const auto items = keepResultOf(load)` and a lambda that captures `items` would each copy
+  the whole result on every redraw, without a word.
+
+## What a section keeps belongs to its place in the code
+
+```cpp
+if (showDepth) {
+    const auto depth = watch(12);
+    text = std::format("Depth {} m, ", depth);
+}
+const auto speed = watch(5);   // stays 5
+```
+
+A section finds what `watch`, `keep`, `startSectionCoroutine` and the like keep by the file, the
+line and the column of the call. What a run does not reach is destroyed after it.
+
+```cpp
+int Boost() { return watch(0); }       // does not compile: Boost returns no Element
+
+Column(Gauge(speed), Gauge(depth));    // an error at run time: one watch, twice in one run
+Column(Section(Gauge, speed), Section(Gauge, depth));   // right
+```
+
+**Why**
+
+- Found by the order of the calls, `depth` took the value of `speed`. An `if` is plain C++, so
+  it should do what it says.
+- An `if` around `watch` then acts as `If` around a section: what is inside goes when it turns
+  off, a thread too.
+
+**What it gives up**
+
+- A value in an `if` starts again when the `if` turns on. To keep it, watch it above the `if`.
+- A `watch` in a loop is an error. Use `ForEach` with a key.
+- A helper cannot make a state and return it. The function that returns the `Element` watches it.
+- The check reads the function's name as the compiler writes it, from
+  `std::source_location`. A lambda does not tell what it returns, so it compiles there.
+
+**Not chosen**
+
+- The rule of React's hooks, never in an `if`, with an error at run time: it asks the reader to
+  know how the library finds things.
+- To tell two calls of a function apart by their order: when one of them is in an `if`, the
+  other takes its value.
+- A name for each `watch`: a name has to be kept in step by hand.
+
+## If takes ready elements and sections
+
+**Decision:** `If(open, Text("Open"))` and `If(open, Details)` both work. `If` only shows or hides. A
+value that may be missing gets a plain `if` in its section.
+
+**Why**
+
+- It reads like the screen, without a lambda.
+- `watch` works in an `if`, so a section can return early: `if (!ship.value()) return Text("No ship");`.
+
+**What it gives up**
+
+- C++ computes the arguments of a call first. `If(ship.value().has_value(), Text("{}",
+  ship.value()->name))` compiles, and reads a name that is not there. A standard library with its
+  checks on, such as GCC's with `-D_GLIBCXX_ASSERTIONS`, stops there with a message.
+- A ready element is built also when it is hidden.
+
+**Not chosen**
+
+- Only functions, `If(open, [] { return Text("Open"); })`: it is safe, but the lambdas hide what is
+  on the screen.
+- `If(ship, ShipCard)`, which hands the value of a `std::optional` to the section: one type would work
+  in another way than every other condition.
+
+## A section gets copies of its arguments
+
+**Decision:** `Section(fn, args...)` copies `args`, and does not compile when `fn` takes a `T&`.
+
+**Why**
+
+- A section can redraw later without its parent, when the variables of the parent are gone.
+- A change through a `T&` would go to the copy and be lost without a word.
+
+**What it gives up**
+
+- A large argument is copied each time the parent redraws. A `State` or a `std::shared_ptr` is cheap
+  to copy.
+- `std::ref(x)` still passes a reference. `x` must then live as long as the section.
+
+## There is no global state
+
+```cpp
+Element MainScreen() {
+    const auto page = watch(Page::map);
+    return Column(Section(Menu, page), Section(Content, page));
+}
+```
+
+State for the whole app lives in the top section, which passes it down.
+
+**Why**
+
+- The arguments of a section show what it uses, and the state lives as long as the section that
+  made it. A global has neither.
+- The store with string names wrote each name twice, and a typo made a second state.
+
+**What it gives up**
+
+- A section deep inside gets the state only when it is passed down. When the sections between
+  do not use it, pass them the finished element instead: `Sidebar(Section(SpeedLabel, units))`.
+- C++ cannot forbid a global `State<T>`. Only `watch` for a global is an error.
+
+**Not chosen**
+
+- `mutableStateOf(value)`: a second way to make a state. `main()` and tests write the type,
+  `State<int> count{0}`.
+- A value that is provided at the top and found by its type below: it hides what a section
+  needs, and a missing one shows only at run time. It may come if an app needs it.
+
+## A list says what identifies a row
+
+```cpp
+ForEach(ships, keyedBy(&Ship::id), ShipRow)
+```
+
+**Why**
+
+- Without a key, a removed ship gave its state to the next row, without an error.
+- `keyedBy` says what the member is for. The key can be any field, so Miune asks nothing of the
+  struct.
+- The list names the key once, and without it the code does not compile.
+
+**What it gives up**
+
+- Every list needs a key, also one whose rows keep nothing.
+- Two items with the same key are an error only at run time.
+- A row redraws on its own, so its lambda may not capture by reference. That still compiles.
+
+**Not chosen**
+
+- A plain `for` loop that pushes sections into a vector: it says how the list is built, not what
+  is on the screen, and a forgotten key would compile. Choose the items first, with standard
+  ranges, and put an `if` about one item into its row.
+- `Column` with a function that adds its children: it reads as steps too.
+- A coroutine that yields the rows: a parameter taken by reference can dangle.
+- Comparing the items: "renamed" and "replaced by another one" look the same.
+- A member that must be called `id`, or a concept for it: a struct may have another name for
+  it, or none.
+- Rows, sections and actions that may capture nothing, and get what they need as arguments: it
+  would stop a dangling `[&]`, but also a safe `[units]`, and short lambdas would get long. C++
+  users know what `[&]` does.
+- `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.

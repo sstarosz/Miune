@@ -20,14 +20,16 @@ function(miune_add_test name source)
 endfunction()
 
 # ---- unit: headless, fast ----------------------------------------------------
-foreach(t core dsl effect text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox side_panel)
+foreach(t core dsl section_coroutine text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox side_panel section foreach)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
 
 # Also worth running with -fsanitize=thread.
 find_package(Threads REQUIRED)
-miune_add_test(shared_state_tests unit/shared_state_tests.cpp LIBS Threads::Threads)
-miune_add_test(store_tests unit/store_tests.cpp LIBS Threads::Threads)
+miune_add_test(cross_thread_state_tests unit/cross_thread_state_tests.cpp LIBS Threads::Threads)
+miune_add_test(keep_tests unit/keep_tests.cpp LIBS Threads::Threads)
+miune_add_test(section_thread_tests unit/section_thread_tests.cpp LIBS Threads::Threads)
+miune_add_test(state_tests unit/state_tests.cpp LIBS Threads::Threads)
 
 miune_add_test(text_cache_tests unit/text_cache_tests.cpp
   INCLUDES ${PROJECT_SOURCE_DIR}/src/backend/vulkan)

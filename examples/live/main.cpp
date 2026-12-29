@@ -1,10 +1,10 @@
 // Miune — live data from another thread.
 //
 // A worker thread measures a made-up signal a thousand times a second and
-// publishes it through a SharedState. Writing it is all that the worker does
+// publishes it through a CrossThreadState. Writing it is all that the worker does
 // about the UI: the window wakes up, and a LinePlot shows the newest seconds
-// once per frame. The button starts a slow job on a thread of its own, which reports
-// back the same way.
+// once per frame. The button starts a slow job on a thread of its own, and shows how far
+// it is.
 
 #include <atomic>
 #include <chrono>
@@ -29,7 +29,7 @@ struct Signal {
     long long taken = 0;
 };
 
-static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& paused,
+static void Measure(const CrossThreadState<Signal>& signal, const CrossThreadState<bool>& paused,
                     const std::atomic<bool>& stop) {
     std::mt19937 random{1};
     std::normal_distribution<float> noise(0.f, 0.03f);
@@ -39,7 +39,7 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
         std::vector<PlotPoint> fresh, smooth;
         for (const auto now = std::chrono::steady_clock::now(); next <= now;
              next += std::chrono::milliseconds(1)) {
-            if (paused) continue;
+            if (paused.copy()) continue;
             t += 0.001;
             const double v = 0.6 * std::sin(t * 5.0) * std::cos(t * 0.7) +
                              0.2 * std::sin(t * 23.0) + noise(random);
@@ -62,8 +62,8 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
 
 static const double kWindows[] = {1.0, 2.0, Signal::kShown};   // seconds
 
-static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> window) {
-    Signal s = signal;
+static Element Plot(CrossThreadState<Signal> signal, State<int> lines, State<int> window) {
+    Signal s = signal.copy();
     if (lines == 1) s.average = {};
     if (lines == 2) s.samples = {};
     return LinePlot({s.samples, s.average},
@@ -72,8 +72,8 @@ static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> win
                     {.window = kWindows[window]});
 }
 
-static Element Count(SharedState<Signal> signal) {
-    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().caption,
+static Element Count(CrossThreadState<Signal> signal) {
+    return Text(std::to_string(signal.copy().taken) + " samples", currentTheme().captionFont,
                 currentTheme().textSecondary);
 }
 
@@ -85,58 +85,53 @@ static Element View(State<int> lines, State<int> window) {
         SegmentedButtons(window, {"1 s", "2 s", "5 s"}));
 }
 
-static Element Controls(SharedState<bool> paused) {
-    auto job = watchAcrossThreads(std::string("No job yet"));
-    auto running = watchAcrossThreads(false);
-    return Row(
-        Modifier{}.fillMaxWidth(),
-        Button(paused ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused = !paused; })),
-        Spacer(Modifier{}.size(12, 0)),
-        Button(running ? "Working..." : "Start a slow job", Modifier{}.clickable([job, running] {
-            if (running) return;
-            running = true;
-            // The thread may outlive the window: it holds nothing but the
-            // shared states.
-            std::thread([job, running] {
-                for (int percent = 0; percent < 100; ++percent) {
-                    job = std::to_string(percent) + "% done";
-                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                }
-                job = "Job finished";
-                running = false;
-            }).detach();
-        })),
-        Spacer(Modifier{}.size(12, 0)),
-        Text(job.get(), currentTheme().body, currentTheme().textSecondary,
-             Modifier{}.align(Modifier::Align::Center)));
+static void SlowJob(WorkerThread<std::string>& worker) {
+    for (int percent = 0; percent < 100; ++percent) {
+        worker.publish(std::to_string(percent) + "% done");
+        if (!worker.waitFor(std::chrono::milliseconds(30))) return;
+    }
+    worker.publish("Job finished");
 }
 
-static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) {
+static Element Controls(CrossThreadState<bool> paused) {
+    const auto job = prepareSectionThread(SlowJob);
+    return Row(
+        Modifier{}.fillMaxWidth(),
+        Button(paused.copy() ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused.update([](bool& now) { now = !now; }); })),
+        Spacer(Modifier{}.size(12, 0)),
+        Button(job.running() ? "Working..." : "Start a slow job",
+               Modifier{}.clickable([job] { job.startThread(); })),
+        Spacer(Modifier{}.size(12, 0)),
+        Text(job.value().empty() ? "No job yet" : job.value(), currentTheme().bodyFont,
+             currentTheme().textSecondary, Modifier{}.align(Modifier::Align::Center)));
+}
+
+static Element MainScreen(CrossThreadState<Signal> signal, CrossThreadState<bool> paused) {
     auto lines = watch(0);
     auto window = watch(2);
     // Keys for the whole window: Space pauses, 1, 2 and 5 pick the window.
     return Column(Modifier{}
                       .fillMaxWidth().fillMaxHeight().padding(24)
-                      .shortcut(Key::Space, [paused] { paused = !paused; })
+                      .shortcut(Key::Space, [paused] { paused.update([](bool& now) { now = !now; }); })
                       .shortcut(Char{'1'}, [window] { window = 0; })
                       .shortcut(Char{'2'}, [window] { window = 1; })
                       .shortcut(Char{'5'}, [window] { window = 2; }),
-                  Text("Live data", currentTheme().title),
-                  Composable(Count, signal),
-                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().caption,
+                  Title("Live data"),
+                  Section(Count, signal),
+                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().captionFont,
                        currentTheme().textSecondary),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(View, lines, window),
+                  Section(View, lines, window),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(Plot, signal, lines, window),
+                  Section(Plot, signal, lines, window),
                   Spacer(Modifier{}.size(0, 12)),
-                  Composable(Controls, paused));
+                  Section(Controls, paused));
 }
 
 int main(int argc, char** argv) {
     const bool direct2d = argc > 1 && std::strcmp(argv[1], "--direct2d") == 0;
-    const SharedState<Signal> signal;
-    const SharedState<bool> paused(false);
+    const CrossThreadState<Signal> signal;
+    const CrossThreadState<bool> paused(false);
     std::atomic<bool> stop{false};
     std::thread worker([&] { Measure(signal, paused, stop); });
     // --screenshot FILE draws the window into a PNG file after five seconds of

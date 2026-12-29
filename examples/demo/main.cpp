@@ -2,7 +2,7 @@
 //
 // The whole example is this one file: the sections, the screen, and the
 // window host at the bottom. Everything is composition-driven, like Compose:
-// animations and periodic work live inside the sections as LaunchedEffect
+// animations and periodic work live inside the sections as section
 // coroutines — `delay()` is the timer equivalent, `withFrameMillis()` the
 // per-frame one (see ProgressCard / FramePulse). The window wakes up by itself
 // when one of them is due; no state is shared with the window loop.
@@ -19,13 +19,13 @@
 
 #include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 
 using namespace miune;
 
 // ---------------------------------------------------------------------------
-// Sections — each one is its own recomposition boundary. Placing a bare
+// Sections — each card is its own recomposition boundary. Placing a bare
 // zero-argument function in a child list auto-wraps it into a group.
 // ---------------------------------------------------------------------------
 
@@ -35,7 +35,7 @@ static Element CounterCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Counter", currentTheme().label),
+        Text("Counter", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 6)),
         Text("Count: " + std::to_string(count), Font{"Segoe UI", 26, FontWeight::Bold},
              currentTheme().primary),
@@ -44,7 +44,7 @@ static Element CounterCard() {
             Modifier{}.fillMaxWidth(),
             Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; })),
+            Button("+1", Modifier{}.weight(1).clickable([count] { count += 1; })),
             Spacer(Modifier{}.size(8, 0)),
             Button("Reset", Modifier{}.weight(1).clickable([count] { count = 0; }),
                    currentTheme().danger)
@@ -61,9 +61,9 @@ static Element BonusCard() {
         Row(
             Modifier{}.fillMaxWidth(),
             Column(
-                Text("Bonus features", currentTheme().label),
+                Text("Bonus features", currentTheme().labelFont),
                 Text("Conditional content appears when enabled",
-                     currentTheme().caption, currentTheme().textSecondary)
+                     currentTheme().captionFont, currentTheme().textSecondary)
             ),
             Spacer(Modifier{}.weight(1)),
             Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
@@ -74,16 +74,16 @@ static Element BonusCard() {
                Modifier{}.fillMaxWidth().background(currentTheme().success.withAlpha(26))
                          .cornerRadius(10).padding(12),
                Text("Bonus row is visible — conditional composition works.",
-                    currentTheme().caption, currentTheme().success)
+                    currentTheme().captionFont, currentTheme().success)
            ))
     );
 }
 
 // Animated progress bar — driven from inside the composition by a
-// LaunchedEffect coroutine (≈ Compose's LaunchedEffect + delay).
+// section coroutine (≈ Compose's LaunchedEffect + delay).
 static Element ProgressCard() {
     auto progress = watch(0.0f);
-    LaunchedEffect(0, [progress]() -> Effect {
+    startSectionCoroutine([progress]() -> SectionCoroutine {
         while (true) {
             co_await delay(50);
             float p = progress + 0.012f;
@@ -95,10 +95,10 @@ static Element ProgressCard() {
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Progress", currentTheme().label),
+            Text("Progress", currentTheme().labelFont),
             Spacer(Modifier{}.weight(1)),
             Text(std::to_string((int)(progress * 100.f)) + "%",
-                 currentTheme().caption, currentTheme().textSecondary)
+                 currentTheme().captionFont, currentTheme().textSecondary)
         ),
         Spacer(Modifier{}.size(0, 10)),
         Box(
@@ -109,24 +109,26 @@ static Element ProgressCard() {
     );
 }
 
+// Marks an item for a moment.
+static SectionCoroutine FlashItem(int item, State<int> flash) {
+    flash = item;
+    co_await delay(1200);
+    flash = -1;
+}
+
 // Selectable list (built static with For).
 static Element ItemList() {
     auto selected = watch(-1);
     auto flash = watch(-1);
-    // Restart when the selection changes: a keyed LaunchedEffect (≈ Compose).
-    LaunchedEffect(selected, [selected, flash]() -> Effect {
-        flash = (int)selected;
-        co_await delay(1200);
-        flash = -1;
-    });
+    startSectionCoroutine(FlashItem, selected, flash);   // again for each selection
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Select an item", currentTheme().label),
+            Text("Select an item", currentTheme().labelFont),
             Spacer(Modifier{}.weight(1)),
-            Text("lazy: 1000 items", currentTheme().caption,
+            Text("lazy: 1000 items", currentTheme().captionFont,
                  currentTheme().textSecondary)
         ),
         Spacer(Modifier{}.size(0, 8)),
@@ -146,7 +148,7 @@ static Element ItemList() {
                               .cornerRadius(8)
                               .clickable([selected, i] { selected = i; }),
                     Text("Item " + std::to_string(i + 1) + (sel ? "   (selected)" : ""),
-                         currentTheme().caption,
+                         currentTheme().captionFont,
                          sel ? currentTheme().primary : currentTheme().text)
                 );
             }
@@ -157,12 +159,12 @@ static Element ItemList() {
                          .background(currentTheme().primary.withAlpha(30))
                          .cornerRadius(6),
                Text("Picked item " + std::to_string(flash + 1) +
-                        " — effect restarted by the key change",
-                    currentTheme().caption, currentTheme().primary)
+                        " — coroutine restarted by the key change",
+                    currentTheme().captionFont, currentTheme().primary)
            )),
         Spacer(Modifier{}.size(0, 4)),
-        Text("Each section is its own composable — clicking one recomposes only that section.",
-             currentTheme().caption, currentTheme().textSecondary)
+        Text("Each card is its own section — clicking one recomposes only that section.",
+             currentTheme().captionFont, currentTheme().textSecondary)
     );
 }
 
@@ -174,13 +176,13 @@ static Element NameCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Type your name", currentTheme().label),
+        Text("Type your name", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 8)),
         TextField(name, Modifier{}.fillMaxWidth()),
         Spacer(Modifier{}.size(0, 8)),
         Text(n.empty() ? "Hello, stranger — click the field and type."
                        : "Hello, " + n + "!",
-             currentTheme().body,
+             currentTheme().bodyFont,
              n.empty() ? currentTheme().textSecondary : currentTheme().primary)
     );
 }
@@ -193,13 +195,13 @@ static Element NotesCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Notes (multi-line)", currentTheme().label),
+        Text("Notes (multi-line)", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 8)),
         TextArea(notes, Modifier{}.fillMaxWidth().height(90)),
         Spacer(Modifier{}.size(0, 8)),
         Text("Type, press Enter, use the arrows — " +
                  std::to_string(static_cast<int>(n.size())) + " chars",
-             currentTheme().caption, currentTheme().textSecondary)
+             currentTheme().captionFont, currentTheme().textSecondary)
     );
 }
 
@@ -212,10 +214,10 @@ static Element VolumeCard() {
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Volume", currentTheme().label),
+            Text("Volume", currentTheme().labelFont),
             Spacer(Modifier{}.weight(1)),
             Text(std::to_string(static_cast<int>(volume * 100.f)) + "%",
-                 currentTheme().body, currentTheme().primary)
+                 currentTheme().bodyFont, currentTheme().primary)
         ),
         Spacer(Modifier{}.size(0, 10)),
         Slider(volume, Modifier{}.fillMaxWidth()),
@@ -244,7 +246,7 @@ static Element VolumeCard() {
 // A tiny dot that pulses with the frame clock (≈ Compose withFrameMillis).
 static Element FramePulse() {
     auto t = watch(0.0f);
-    LaunchedEffect(0, [t]() -> Effect {
+    startSectionCoroutine([t]() -> SectionCoroutine {
         while (true) {
             long long ms = co_await withFrameMillis();
             t = (float)(ms % 1600) / 1600.f;   // 0..1 sawtooth over 1.6 s
@@ -268,10 +270,10 @@ static Element MainScreen(State<bool> dark) {
         Row(
             Modifier{}.fillMaxWidth(),
             Column(
-                Text("Miune", currentTheme().title),
+                Title("Miune"),
                 Spacer(Modifier{}.size(0, 4)),
                 Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
-                     currentTheme().body, currentTheme().textSecondary)
+                     currentTheme().bodyFont, currentTheme().textSecondary)
             ),
             Spacer(Modifier{}.weight(1)),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
@@ -293,7 +295,7 @@ static Element MainScreen(State<bool> dark) {
         Spacer(Modifier{}.size(0, 12)),
         Text("Esc to close · Tab to navigate · try the buttons, switch, "
              "the name field, notes, and the animated bar",
-             currentTheme().caption, currentTheme().textSecondary)
+             currentTheme().captionFont, currentTheme().textSecondary)
     );
 }
 
@@ -304,7 +306,7 @@ static Element MainScreen(State<bool> dark) {
 static Element MiuneApp() {
     auto dark = watch(false);
     return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Composable(MainScreen, dark));
+                     Section(MainScreen, dark));
 }
 
 int main(int argc, char** argv) {

@@ -218,18 +218,18 @@ public:
     Scene& operator=(const Scene&) = delete;
 
     // ---- frames -----------------------------------------------------------
-    // Runs posted work and due effects, recomposes, and draws. Returns false
+    // Runs posted work and due coroutines, recomposes, and draws. Returns false
     // when there was nothing to repaint; `canvas` then keeps the frame before.
     bool frame() {
         composer.runPosted();
-        composer.runEffects(timeMs_);
+        composer.runCoroutines(timeMs_);
         if (!composer.update()) return false;
         canvas.beginFrame();
         composer.draw(canvas);
         canvas.endFrame();
         return true;
     }
-    // One frame, `ms` later: for effects that wait with delay().
+    // One frame, `ms` later: for coroutines that wait with delay().
     bool advance(long long ms) {
         timeMs_ += ms;
         return frame();
