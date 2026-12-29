@@ -169,7 +169,7 @@ void clickNode(Composer& comp, Node& n) {
 
 static void test_typing_updates_state_and_caret() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -183,7 +183,7 @@ static void test_typing_updates_state_and_caret() {
     comp.update();
     CHECK(comp.focusedNode() == f);
     comp.handleText("hi");
-    CHECK(v.get() == "hi");
+    CHECK(v.value() == "hi");
     CHECK(static_cast<TextFieldNode*>(f)->caret == 2);
     comp.update();
     // The field node is reused — caret survives recomposition.
@@ -193,7 +193,7 @@ static void test_typing_updates_state_and_caret() {
 
 static void test_edit_keys() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -211,25 +211,25 @@ static void test_edit_keys() {
     comp.handleKeyDown(Key::Left);
     CHECK(tf->caret == 3);
     comp.handleKeyDown(Key::Backspace);      // removes 'l' before the caret
-    CHECK(v.get() == "helo");
+    CHECK(v.value() == "helo");
     CHECK(tf->caret == 2);
     comp.handleKeyDown(Key::Right);
     CHECK(tf->caret == 3);
     comp.handleKeyDown(Key::Delete);         // removes 'o' after the caret
-    CHECK(v.get() == "hel");
+    CHECK(v.value() == "hel");
     CHECK(tf->caret == 3);
     comp.handleKeyDown(Key::Home);
     CHECK(tf->caret == 0);
     comp.handleKeyDown(Key::End);
     CHECK(tf->caret == 3);
     comp.handleText("!");
-    CHECK(v.get() == "hel!");
+    CHECK(v.value() == "hel!");
     std::printf("ok: backspace/delete/arrows/home/end\n");
 }
 
 static void test_utf8_editing() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -242,17 +242,17 @@ static void test_utf8_editing() {
     auto* tf = static_cast<TextFieldNode*>(f);
 
     comp.handleText("h\xC3\xA9llo");   // "héllo" — é is 2 UTF-8 bytes
-    CHECK(v.get() == "h\xC3\xA9llo");
+    CHECK(v.value() == "h\xC3\xA9llo");
     CHECK(tf->caret == 6);             // byte index at the end
 
     comp.handleKeyDown(Key::Backspace);   // removes 'o'
-    CHECK(v.get() == "h\xC3\xA9ll");
+    CHECK(v.value() == "h\xC3\xA9ll");
     CHECK(tf->caret == 5);
     comp.handleKeyDown(Key::Left);
     comp.handleKeyDown(Key::Left);
     CHECK(tf->caret == 3);                // after 'é', before the first 'l'
     comp.handleKeyDown(Key::Backspace);   // removes the whole 'é' codepoint
-    CHECK(v.get() == "hll");
+    CHECK(v.value() == "hll");
     CHECK(tf->caret == 1);
     comp.handleKeyDown(Key::Left);
     CHECK(tf->caret == 0);
@@ -263,8 +263,8 @@ static void test_utf8_editing() {
 
 static void test_click_focus_and_defocus() {
     HeadlessCanvas cv;
-    State<std::string> a = mutableStateOf(std::string(""));
-    State<std::string> b = mutableStateOf(std::string(""));
+    State<std::string> a = State(std::string(""));
+    State<std::string> b = State(std::string(""));
     Composer comp(elementRoot([a, b]() -> Element {
         return Column(Modifier{}.padding(16), TextField(a), Spacer(Modifier{}.size(0, 8)),
                       TextField(b), Text("plain"));
@@ -284,28 +284,28 @@ static void test_click_focus_and_defocus() {
     comp.update();
     CHECK(comp.focusedNode() == fields[0]);
     comp.handleText("x");
-    CHECK(a.get() == "x");
-    CHECK(b.get() == "");
+    CHECK(a.value() == "x");
+    CHECK(b.value() == "");
 
     // Clicking a non-focusable node drops focus; typing becomes a no-op.
     comp.handleMouseDown(300, 190);
     CHECK(comp.focusedNode() == nullptr);
     comp.handleText("y");
-    CHECK(a.get() == "x");
-    CHECK(b.get() == "");
+    CHECK(a.value() == "x");
+    CHECK(b.value() == "");
 
     clickNode(comp, *fields[1]);
     comp.update();
     CHECK(comp.focusedNode() == fields[1]);
     comp.handleText("z");
-    CHECK(a.get() == "x");
-    CHECK(b.get() == "z");
+    CHECK(a.value() == "x");
+    CHECK(b.value() == "z");
     std::printf("ok: click-to-focus + defocus\n");
 }
 
 static void test_caret_placement_by_click() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -324,20 +324,20 @@ static void test_caret_placement_by_click() {
     comp.handleMouseDown(textX + 7, tf->bounds.y + tf->bounds.h / 2);
     CHECK(tf->caret == 1);
     comp.handleText("X");
-    CHECK(v.get() == "aXbc");
+    CHECK(v.value() == "aXbc");
     CHECK(tf->caret == 2);
     // Click just past 'b' (offset 21) → caret 3 (before 'c').
     comp.handleMouseDown(textX + 21, tf->bounds.y + tf->bounds.h / 2);
     CHECK(tf->caret == 3);
     comp.handleText("Z");
-    CHECK(v.get() == "aXbZc");
+    CHECK(v.value() == "aXbZc");
     std::printf("ok: caret placement by click\n");
 }
 
 static void test_recomposition_preserves_caret_and_focus() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
-    State<int> tick = mutableStateOf(0);
+    State<std::string> v = State(std::string(""));
+    State<int> tick = State(0);
     Composer comp(elementRoot([v, tick]() -> Element {
         return Column(
             Modifier{}.padding(16),
@@ -361,14 +361,14 @@ static void test_recomposition_preserves_caret_and_focus() {
     CHECK(comp.focusedNode() == f);
     CHECK(static_cast<TextFieldNode*>(f)->caret == 2);
     comp.handleText("c");
-    CHECK(v.get() == "abc");
+    CHECK(v.value() == "abc");
     CHECK(tf->caret == 3);
     std::printf("ok: recomposition preserves caret + focus\n");
 }
 
 static void test_escape_clears_focus() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -383,13 +383,13 @@ static void test_escape_clears_focus() {
     comp.handleKeyDown(Key::Escape);
     CHECK(comp.focusedNode() == nullptr);
     comp.handleText("x");
-    CHECK(v.get() == "");   // typing without focus is ignored
+    CHECK(v.value() == "");   // typing without focus is ignored
     std::printf("ok: Escape clears focus, typing without focus is a no-op\n");
 }
 
 static void test_external_write_and_caret_clamp() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -407,7 +407,7 @@ static void test_external_write_and_caret_clamp() {
     v = "xy";
     comp.update();
     comp.handleText("z");
-    CHECK(v.get() == "xyz");
+    CHECK(v.value() == "xyz");
     CHECK(tf->caret == 3);
     std::printf("ok: external writes reflected + stale caret clamps\n");
 }
@@ -419,7 +419,7 @@ static void test_external_write_and_caret_clamp() {
 // fonts, so the caret appeared not to move and floated past the last char.)
 static void test_caret_x_tracks_text_advance() {
     ProportionalCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -454,7 +454,7 @@ static void test_caret_x_tracks_text_advance() {
     cv.ops.clear();
     comp.draw(cv);
     CHECK(caretX() == textX + cv.measureText("Wi ", Font{}).w);
-    CHECK(v.get() == "Wi ");
+    CHECK(v.value() == "Wi ");
     std::printf("ok: caret x tracks the real text advance (incl. space)\n");
 }
 
@@ -463,7 +463,7 @@ static void test_caret_x_tracks_text_advance() {
 // landed in the wrong place).
 static void test_click_placement_uses_real_metrics() {
     ProportionalCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -483,7 +483,7 @@ static void test_click_placement_uses_real_metrics() {
     comp.handleMouseDown(textX + cv.measureText("W", Font{}).w, y);
     CHECK(tf->caret == 1);
     comp.handleText("X");
-    CHECK(v.get() == "WXi");
+    CHECK(v.value() == "WXi");
     std::printf("ok: click placement uses real metrics\n");
 }
 
@@ -494,7 +494,7 @@ static void test_click_placement_uses_real_metrics() {
 // first character is typed.
 static void test_empty_field_min_height() {
     ZeroHeightCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -520,7 +520,7 @@ static void test_empty_field_min_height() {
 // next edit (typing / backspace) acts on the whole selection.
 static void test_drag_selects() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -544,7 +544,7 @@ static void test_drag_selects() {
 
     // Typing replaces the selection.
     comp.handleText("X");
-    CHECK(v.get() == "Xcdef");
+    CHECK(v.value() == "Xcdef");
     CHECK(!tf->hasSelection());
     CHECK(tf->caret == 1);
 
@@ -553,7 +553,7 @@ static void test_drag_selects() {
     comp.handleMouseMove(textX + 28, y);         // caret 4
     CHECK(tf->selStart() == 1 && tf->selEnd() == 4);
     comp.handleKeyDown(Key::Backspace);
-    CHECK(v.get() == "Xf");
+    CHECK(v.value() == "Xf");
     CHECK(!tf->hasSelection());
     std::printf("ok: drag selects; typing/backspace replace the selection\n");
 }
@@ -562,7 +562,7 @@ static void test_drag_selects() {
 // selects everything.
 static void test_shift_arrows_and_select_all() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -581,13 +581,13 @@ static void test_shift_arrows_and_select_all() {
     comp.handleKeyDown(Key::Right, Mods::Shift);       // select "he"
     CHECK(tf->selStart() == 0 && tf->selEnd() == 2);
     comp.handleKeyDown(Key::Backspace);                  // delete the selection
-    CHECK(v.get() == "llo");
+    CHECK(v.value() == "llo");
     CHECK(!tf->hasSelection());
 
     comp.handleKeyDown(Key::A, Mods::Ctrl);            // select all
     CHECK(tf->selStart() == 0 && tf->selEnd() == 3);
     comp.handleText("z");                                // replace all
-    CHECK(v.get() == "z");
+    CHECK(v.value() == "z");
 
     // A plain click collapses the selection to a caret.
     comp.handleKeyDown(Key::Home);
@@ -608,7 +608,7 @@ static void test_shift_arrows_and_select_all() {
 // field with the character (the field appears wiped).
 static void test_altgr_does_not_select_all() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextField(v));
     }));
@@ -620,21 +620,21 @@ static void test_altgr_does_not_select_all() {
     auto* tf = static_cast<TextFieldNode*>(f);
     clickNode(comp, *tf);
     comp.handleText("hello");
-    CHECK(v.get() == "hello");
+    CHECK(v.value() == "hello");
 
     // AltGr+a = Ctrl+Alt + VK_A: character input, must NOT select all.
     comp.handleKeyDown(Key::A, Mods::Ctrl | Mods::Alt);
     CHECK(!tf->hasSelection());
     comp.handleText("\xC4\x85");            // ą (2-byte UTF-8)
-    CHECK(v.get() == "hello\xC4\x85");      // appended, not replacing
+    CHECK(v.value() == "hello\xC4\x85");      // appended, not replacing
     CHECK(tf->caret == 7);                  // 5 ASCII + 2 bytes
 
     // Genuine Ctrl+A (no Alt): select-all still works, per the Polish
     // standard, even with multibyte text present.
     comp.handleKeyDown(Key::A, Mods::Ctrl);
-    CHECK(tf->selStart() == 0 && tf->selEnd() == (int)v.get().size());
+    CHECK(tf->selStart() == 0 && tf->selEnd() == (int)v.value().size());
     comp.handleText("\xC4\x84");            // Ą replaces the selection
-    CHECK(v.get() == "\xC4\x84");
+    CHECK(v.value() == "\xC4\x84");
     CHECK(!tf->hasSelection());
     std::printf("ok: Polish standard — Ctrl+A selects, AltGr+a types ą\n");
 }
@@ -647,7 +647,7 @@ static void test_altgr_does_not_select_all() {
 // into "aaaaaa" / "bbbb".
 static void test_textarea_wraps() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v, Modifier{}.width(60)));
     }));
@@ -680,7 +680,7 @@ static void test_textarea_wraps() {
 // Enter inserts a newline and moves the caret to the next line.
 static void test_textarea_enter() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -701,7 +701,7 @@ static void test_textarea_enter() {
     comp.handleText("ab");
     comp.handleKeyDown(Key::Enter);
     comp.handleText("cd");
-    CHECK(v.get() == "ab\ncd");
+    CHECK(v.value() == "ab\ncd");
     CHECK(tf->caret == 5);          // 2 + '\n' + 2
     comp.update();
     CHECK(tf->caretLine() == 1);    // on the second line
@@ -711,7 +711,7 @@ static void test_textarea_enter() {
 // Up/Down move the caret between lines keeping the horizontal position.
 static void test_textarea_up_down() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -742,7 +742,7 @@ static void test_textarea_up_down() {
 // Home/End are line-aware.
 static void test_textarea_home_end() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -777,7 +777,7 @@ static void test_textarea_home_end() {
 // across lines.
 static void test_textarea_click_and_drag_lines() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -809,14 +809,14 @@ static void test_textarea_click_and_drag_lines() {
     CHECK(tf->selStart() == 0 && tf->selEnd() == 9);
     // Typing replaces the cross-line selection (including the '\n').
     comp.handleText("X");
-    CHECK(v.get() == "X");
+    CHECK(v.value() == "X");
     std::printf("ok: TextArea click-to-line + drag selects across lines\n");
 }
 
 // Backspace at the start of a line joins it with the previous one.
 static void test_textarea_backspace_joins_lines() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16), TextArea(v));
     }));
@@ -839,7 +839,7 @@ static void test_textarea_backspace_joins_lines() {
     comp.handleKeyDown(Key::Home);        // line 2 start (3, after '\n')
     CHECK(tf->caret == 3);
     comp.handleKeyDown(Key::Backspace);   // removes the '\n'
-    CHECK(v.get() == "abcd");
+    CHECK(v.value() == "abcd");
     CHECK(tf->caret == 2);
     std::printf("ok: TextArea Backspace joins lines\n");
 }
@@ -894,7 +894,7 @@ static void test_textarea_moves_over_wrapped_lines() {
     scene.click(left + 5 * 7, top); // past the end of the first
     CHECK(isAt(0, 4));
     scene.composer.handleText("x"); // "aaa ", "xbbb ", "ccc"
-    CHECK(value.get() == "aaa xbbb ccc" && isAt(1, 5));
+    CHECK(value.value() == "aaa xbbb ccc" && isAt(1, 5));
 
     press(Key::Home);
     press(Key::Down, Mods::Shift); // selects the whole line
@@ -909,7 +909,7 @@ static void test_textarea_moves_over_wrapped_lines() {
 // A height-constrained TextArea scrolls to keep the caret visible.
 static void test_textarea_scroll() {
     HeadlessCanvas cv;
-    State<std::string> v = mutableStateOf(std::string(""));
+    State<std::string> v = State(std::string(""));
     Composer comp(elementRoot([v]() -> Element {
         return Column(Modifier{}.padding(16),
                       TextArea(v, Modifier{}.width(300).height(60)));
@@ -974,30 +974,30 @@ static void replaceSelected(NodeKind kind, auto&& field) {
     // The next thing that happens is a letter, a key, a frame or a drag.
     selectedThenReplaced("", [](auto& scene, auto&&, const State<std::string>& value) {
         scene.composer.handleText("x");
-        CHECK(value.get() == "x");
+        CHECK(value.value() == "x");
     });
     selectedThenReplaced("", [](auto& scene, auto&&, const State<std::string>& value) {
         scene.composer.handleKeyDown(Key::Backspace);
-        CHECK(value.get().empty());
+        CHECK(value.value().empty());
     });
     selectedThenReplaced("abc", [](auto& scene, auto&& node, const State<std::string>& value) {
         scene.frame();
         CHECK(node()->selStart() == 1 && node()->selEnd() == 3);
         scene.composer.handleText("x");
-        CHECK(value.get() == "ax");
+        CHECK(value.value() == "ax");
     });
     // Two bytes: a selection from 1 would begin in the middle of the letter.
     selectedThenReplaced("\xC4\x85", [](auto& scene, auto&& node, const State<std::string>& value) {
         scene.frame();
         CHECK(node()->selStart() == 0 && node()->selEnd() == 2);
         scene.composer.handleText("x");
-        CHECK(value.get() == "x");
+        CHECK(value.value() == "x");
     });
     selectedThenReplaced("\xC4\x85", [](auto& scene, auto&& node, const State<std::string>& value) {
         scene.composer.handleKeyDown(Key::Left, Mods::Shift);
         CHECK(node()->caret == 0);
         scene.composer.handleText("x");
-        CHECK(value.get() == "x");
+        CHECK(value.value() == "x");
     });
 }
 
@@ -1024,7 +1024,7 @@ static void test_text_that_is_not_utf8() {
     scene.composer.handleKeyDown(Key::Home);
     scene.composer.handleKeyDown(Key::Right);
     scene.composer.handleKeyDown(Key::Delete);
-    CHECK(value.get() == "a");
+    CHECK(value.value() == "a");
     std::printf("ok: text that is not UTF-8 is edited within its bytes\n");
 }
 

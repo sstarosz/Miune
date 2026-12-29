@@ -101,28 +101,31 @@ static void DrawPlot(DrawScope& d, const Affine2D& view, const Mesh& island, flo
 
     const Point label = view.apply(at);
     d.drawText("x = " + std::to_string(static_cast<int>(position * 100.f)) + "%",
-               t.caption, t.textSecondary, label.x + 34.f, label.y - 8.f);
-    d.drawText(std::to_string(static_cast<int>(std::round(100.f / px))) + "%", t.caption,
+               t.captionFont, t.textSecondary, label.x + 34.f, label.y - 8.f);
+    d.drawText(std::to_string(static_cast<int>(std::round(100.f / px))) + "%", t.captionFont,
                t.textSecondary, 8, 6);
 }
 
+// Moves the arrow along the curve while playing.
+static SectionCoroutine MoveArrow(bool playing, State<float> position) {
+    if (!playing) co_return;
+    long long last = co_await withFrameMillis();
+    while (true) {
+        const long long now = co_await withFrameMillis();
+        const float p = position + static_cast<float>(now - last) / 8000.f;
+        position = p > 1.f ? 0.f : p;
+        last = now;
+    }
+}
+
 static Element Plot(State<float> amplitude) {
-    const auto island = storeResultOf(Island);
+    const auto island = keepResultOf(Island);
     auto position = watch(0.f);
     auto view = watch(Affine2D{});
     auto grabbed = watch(false);   // the drag moves the arrow, not the view
     auto holding = watch(false);   // the left button is held on the plot
     auto playing = watch(true);
-    LaunchedEffect(playing, [position, playing]() -> Effect {
-        if (!playing) co_return;
-        long long last = co_await withFrameMillis();
-        while (true) {
-            const long long now = co_await withFrameMillis();
-            const float p = position + static_cast<float>(now - last) / 8000.f;
-            position = p > 1.f ? 0.f : p;
-            last = now;
-        }
-    });
+    startSectionCoroutine(MoveArrow, playing, position);
 
     auto onPointer = [amplitude, position, view, grabbed, holding,
                       playing](const PointerEvent& e) {
@@ -182,23 +185,23 @@ static Element Screen(State<bool> dark) {
                   .background(currentTheme().background).padding(24),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Custom drawing", currentTheme().title),
+            Title("Custom drawing"),
             Spacer(Modifier{}.weight(1)),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))),
         Spacer(Modifier{}.size(0, 16)),
-        Composable(Plot, amplitude),
+        Section(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
-        Text("Drag to pan, wheel to zoom, double click to reset", currentTheme().label),
+        Text("Drag to pan, wheel to zoom, double click to reset", currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 4)),
         Text("Drag the arrow to stop it, right click to let it fly. Amplitude:",
-             currentTheme().label),
+             currentTheme().labelFont),
         Spacer(Modifier{}.size(0, 8)),
         Slider(amplitude, Modifier{}.fillMaxWidth()));
 }
 
 static Element DrawingApp() {
     auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(), Composable(Screen, dark));
+    return WithTheme(dark ? Theme::Dark() : Theme::Light(), Section(Screen, dark));
 }
 
 int main(int argc, char** argv) {

@@ -11,7 +11,7 @@ using namespace miune;
 #endif
 
 Element otherUnitSection(State<int> ticks) {
-    LaunchedEffect([ticks]() mutable -> Effect {
+    startSectionCoroutine([ticks]() mutable -> SectionCoroutine {
         co_await delay(10);
         ticks = ticks + 1;
     });

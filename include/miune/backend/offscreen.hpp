@@ -41,10 +41,10 @@ public:
     // nothing is drawn then.
     bool ok() const { return m_ok; }
 
-    // Runs posted work and due effects, recomposes, and draws the whole
+    // Runs posted work and due coroutines, recomposes, and draws the whole
     // picture. Returns false when nothing changed.
     bool frame();
-    // One frame, `ms` later: for effects that wait with delay().
+    // One frame, `ms` later: for coroutines that wait with delay().
     bool advance(long long ms);
 
     // A left click at a point, in DIPs. Call frame() after it to see what it
