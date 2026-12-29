@@ -374,7 +374,7 @@ static void test_lazy_scroll_drag_short_track() {
 // around the list changed, and the one after the window grew.
 static void test_lazy_no_half_empty_frame() {
     constexpr int kItemHeight = 20;
-    const State<int> value = mutableStateOf(0);
+    const State<int> value(0);
     test::Scene scene(elementRoot([value] {
                           return Column(Modifier{}.fillMaxHeight(),
                                         Text("Value " + std::to_string(value.value())),
