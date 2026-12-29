@@ -523,7 +523,7 @@ void test_across_threads() {
     test::Scene scene(elementRoot([&shared] {
         const auto percent = watchAcrossThreads(0);
         shared = percent;
-        return Text(std::to_string(percent) + "%");
+        return Text(std::to_string(percent.copy()) + "%");
     }));
     CHECK(scene.canvas.findText("0%") != nullptr);
     std::thread([percent = *shared] { percent = 100; }).join();

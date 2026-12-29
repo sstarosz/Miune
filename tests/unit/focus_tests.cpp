@@ -187,7 +187,7 @@ static void test_tab_places_caret_at_end() {
     if (f) CHECK(static_cast<TextFieldNode*>(f)->caret == 5);
     // Typing after Tab inserts at the end.
     comp.handleText("!");
-    CHECK(text.get() == "hello!");
+    CHECK(text.value() == "hello!");
     std::printf("ok: Tab focuses a text field with the caret at the end\n");
 }
 
@@ -227,7 +227,7 @@ static void test_enter_does_not_edit_single_line_text() {
     comp.handleKeyDown(Key::Tab);
     CHECK(comp.focusedNode() != nullptr);
     comp.handleKeyDown(Key::Enter);
-    CHECK(text.get() == "abc");   // no newline in a single-line field
+    CHECK(text.value() == "abc");   // no newline in a single-line field
     std::printf("ok: Enter does not alter single-line text\n");
 }
 

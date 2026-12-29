@@ -63,11 +63,12 @@ template <typename T> struct EffectKeyValue { using type = T; };
 template <typename T> struct EffectKeyValue<State<T>> { using type = T; };
 template <typename T> struct EffectKeyValue<SharedState<T>> { using type = T; };
 
-template <typename K>
-inline typename EffectKeyValue<typename std::decay<K>::type>::type
-effectKeyValue(const K& k) {
-    return k;   // State<T> implicitly converts to T; others are copied
-}
+template <typename T>
+const T& effectKeyValue(const T& key) { return key; }
+template <typename T>
+T effectKeyValue(const State<T>& key) { return key.copy(); }
+template <typename T>
+T effectKeyValue(const SharedState<T>& key) { return key.copy(); }
 
 // One LaunchedEffect call of a section, which keeps it. It ends with the section, or
 // when a run of the section does not reach the call.

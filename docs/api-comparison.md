@@ -97,14 +97,14 @@ static Element CounterApp() {
 |-----------------|------------|-------|
 | `mutableStateOf(0)` | `State<int>{0}` | outside of a section; a `State<T>` handle (implicit read, assignment write) |
 | `var x by remember { mutableStateOf(0) }` | `auto x = watch(0)` | slot survives recomposition |
-| `x` read / `x = 5` write | `x` / `x = 5` (or `x->get()` / `x->set(5)`) | reads/writes via the `State<T>` handle |
+| `x` read / `x = 5` write | `x` or `x.value()` / `x = 5` or `x.set(5)` | reads/writes via the `State<T>` handle |
 | `remember { HeavyObject() }` | `store<HeavyObject>(args...)` | kept while the section is on the screen |
 | `@Composable fun Foo()` | `Element Foo()` | returns the UI it describes |
 | automatic composable boundary | `Foo` in a child list, or `Section(Foo, args...)` | calling `Foo()` instead builds it inline, without a boundary |
 | `if` / `for` inside composables | `If(...)`, `For(...)`, `ForEach(items, keyedBy(&Item::id), ItemRow)` | removed sections are deactivated |
 | `MutableStateFlow(v)` + `collectAsState()` | `SharedState<T>(v)` | written on any thread; reading it in a section is enough |
 | `produceState { ... }` | `startSectionThread(f)` | on a thread of its own, which ends with the section |
-| `flow.update { it + 1 }` | `shared.update([](int& n) { ++n; })` | changes the value in place |
+| `flow.update { it + 1 }` | `++shared` | changes the value in place |
 | `derivedStateOf {}` | — (roadmap) | |
 | `snapshotFlow {}` | — (roadmap) | |
 | `rememberSaveable` | — (not implemented) | |

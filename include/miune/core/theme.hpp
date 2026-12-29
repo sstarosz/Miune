@@ -87,7 +87,7 @@ inline thread_local State<Theme>* tlsThemeState = nullptr;
 // The theme in effect for this section (the light theme outside any
 // Theme(...) block). Reading it during composition registers a dependency.
 inline Theme currentTheme() {
-    if (detail::tlsThemeState) return detail::tlsThemeState->get();
+    if (detail::tlsThemeState) return detail::tlsThemeState->value();
     return Theme::Light();
 }
 

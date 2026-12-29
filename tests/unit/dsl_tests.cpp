@@ -172,12 +172,12 @@ static void test_dsl_targeted_recomposition() {
 
     auto sectionA = [&]() -> Element {
         ++aRuns;
-        a->get();
+        a.value();
         return Text("A");
     };
     auto sectionB = [&]() -> Element {
         ++bRuns;
-        b->get();
+        b.value();
         return Text("B");
     };
 
@@ -196,12 +196,12 @@ static void test_dsl_targeted_recomposition() {
     CHECK(comp.update() == false);           // nothing changed: no repaint
     CHECK(rootRuns == 1 && aRuns == 1 && bRuns == 1);
 
-    a->set(1);
+    a.set(1);
     CHECK(comp.needsRecompose());
     CHECK(comp.update() == true);
     CHECK(aRuns == 2 && bRuns == 1 && rootRuns == 1);  // only section A
 
-    b->set(1);
+    b.set(1);
     CHECK(comp.update() == true);
     CHECK(aRuns == 2 && bRuns == 2 && rootRuns == 1);  // only section B
     std::printf("ok: DSL targeted recomposition (A=%d B=%d root=%d)\n",
@@ -215,13 +215,13 @@ static void test_dsl_conditional() {
 
     auto visible = [&]() -> Element {
         ++visibleRuns;
-        show->get();
+        show.value();
         return Text("X");
     };
 
     Composer comp(elementRoot([&]() -> Element {
         return Column(
-            show->get() ? Section(visible) : Element::none(),
+            show.value() ? Section(visible) : Element::none(),
             Text("tail")
         );
     }));
@@ -229,11 +229,11 @@ static void test_dsl_conditional() {
     comp.update();
     CHECK(visibleRuns == 1);
 
-    show->set(false);
+    show.set(false);
     comp.update();                             // group deactivated
     CHECK(visibleRuns == 1);
 
-    show->set(true);
+    show.set(true);
     comp.update();                             // re-created cleanly
     CHECK(visibleRuns == 2);
     CHECK(comp.stats().nodeCount == 3);        // Column + "X" + "tail"
@@ -251,17 +251,17 @@ static void test_dsl_parent_recomposes_first() {
     bool ranWhileHidden = false;
     auto section = [&]() -> Element {
         ++sectionRuns;
-        if (!show->get()) ranWhileHidden = true;
-        return Text(std::to_string(value->get()));
+        if (!show.value()) ranWhileHidden = true;
+        return Text(std::to_string(value.value()));
     };
     Composer comp(elementRoot([&]() -> Element {
-        return Column(show->get() ? Section(section) : Element::none());
+        return Column(show.value() ? Section(section) : Element::none());
     }));
     comp.update();
     CHECK(sectionRuns == 1);
 
-    value->set(1);      // marks the section...
-    show->set(false);   // ...and then the parent that removes it
+    value.set(1);      // marks the section...
+    show.set(false);   // ...and then the parent that removes it
     comp.update();
     CHECK(sectionRuns == 1);
     CHECK(!ranWhileHidden);
@@ -275,7 +275,7 @@ static void test_dsl_store() {
     State<int> captured;
 
     auto section = [&]() -> Element {
-        tick->get();
+        tick.value();
         auto& v = store<int>(storeResultOf([&] { ++factoryCalls; return 5; }).value());
         v = v + 1;
         captured = watch(100);
@@ -290,12 +290,12 @@ static void test_dsl_store() {
     comp.update();
     CHECK(factoryCalls == 1);
 
-    tick->set(1);
+    tick.set(1);
     comp.update();
     CHECK(factoryCalls == 1);                 // slot reused, no re-construction
-    CHECK(captured->get() == 100);
+    CHECK(captured.value() == 100);
 
-    tick->set(2);
+    tick.set(2);
     comp.update();
     CHECK(factoryCalls == 1);
     std::printf("ok: DSL store persists across recomposition\n");
@@ -307,10 +307,10 @@ static void test_dsl_click_and_reuse() {
     int clicks = 0;
     auto count = State(0);
     Composer comp(elementRoot([&]() -> Element {
-        count->get();
+        count.value();
         return Button("Go", Modifier{}.clickable([&] {
             ++clicks;
-            count->set(count->get() + 1);
+            count.set(count.value() + 1);
         }));
     }));
     comp.setViewport(200, 100);
@@ -342,10 +342,10 @@ static void test_click_survives_mid_press_recomposition() {
     auto count = State(0);
     auto tick = State(0);
     Composer comp(elementRoot([&]() -> Element {
-        tick->get();
+        tick.value();
         return Button("Go", Modifier{}.clickable([&] {
             ++clicks;
-            count->set(count->get() + 1);
+            count.set(count.value() + 1);
         }));
     }));
     comp.setViewport(200, 100);
@@ -359,7 +359,7 @@ static void test_click_survives_mid_press_recomposition() {
     CHECK(btn->pressed == true);
 
     // The button is still held when a recomposition runs (timer tick).
-    tick->set(1);
+    tick.set(1);
     comp.update();
     CHECK(btn->pressed == true);              // press must NOT be cleared
 
@@ -522,7 +522,7 @@ static void test_dsl_section_with_args() {
     auto tick = State(0);
     auto section = [&](State<int> s) -> Element {
         ++runs;
-        s->get();                       // read records a dep on this group
+        s.value();                       // read records a dep on this group
         return Text("X");
     };
     Composer comp(elementRoot([&]() -> Element {
@@ -532,7 +532,7 @@ static void test_dsl_section_with_args() {
     comp.update();
     CHECK(runs == 1);
 
-    tick->set(1);
+    tick.set(1);
     comp.update();
     CHECK(runs == 2);                   // the parameterized section recomposed
     std::printf("ok: DSL Section(fn, args...) (runs=%d)\n", runs);
@@ -548,7 +548,7 @@ static void test_dsl_state_sink_export() {
         auto local = watch(0);
         out = local;                    // export: share storage with the sink
         ++runs;
-        local->get();                   // read records a dep on this group
+        local.value();                   // read records a dep on this group
         return Text("X");
     };
     Composer comp(elementRoot([&]() -> Element {
@@ -571,8 +571,8 @@ static void test_dsl_if_conditional() {
     Composer comp(elementRoot([&]() -> Element {
         return Column(
             Modifier{}.padding(4),
-            If(show->get(), Text("yes")),
-            If(show->get(), Text("then"), Text("else")),
+            If(show.value(), Text("yes")),
+            If(show.value(), Text("then"), Text("else")),
             Text("tail")
         );
     }));
@@ -582,7 +582,7 @@ static void test_dsl_if_conditional() {
     const long long nOn = comp.stats().nodeCount;   // Column+yes+then+tail = 4
     CHECK(nOn == 4);
 
-    show->set(false);
+    show.set(false);
     comp.update();
     const long long nOff = comp.stats().nodeCount;  // Column+else+tail = 3
     CHECK(nOff == 3);

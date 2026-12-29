@@ -294,8 +294,8 @@ void test_toggle_from_legend() {
         PlotSeries a = ramp(0, 10), b = ramp(0, 20);
         a.label = "Aa"; // legend: "Aa" at x 0 to 34, "Bb" from 50
         b.label = "Bb";
-        a.visible = shown.get()[0];
-        b.visible = shown.get()[1];
+        a.visible = shown.value()[0];
+        b.visible = shown.value()[1];
         return LinePlot(
             {a, b},
             Modifier{}.size(400, 200),
@@ -303,7 +303,7 @@ void test_toggle_from_legend() {
                           shown](std::size_t i,
                                  bool on) { // not mutable: a State is written through a copy
                 calls.emplace_back(i, on);
-                auto v = shown.get();
+                auto v = shown.value();
                 v[i] = on;
                 shown = v;
             }});
@@ -805,7 +805,7 @@ void test_follows_state() {
     State<PlotSeries> data = State(ramp(0, 10));
     RecordingCanvas cv;
     Composer comp([data](ComposeScope& s) { // the classic API, for once
-        LinePlot(s, {data.get()}, Modifier{}.size(300, 150));
+        LinePlot(s, {data.value()}, Modifier{}.size(300, 150));
     });
     comp.setMeasureCanvas(&cv);
     comp.setViewport(300, 150);

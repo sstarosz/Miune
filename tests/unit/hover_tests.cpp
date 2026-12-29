@@ -74,7 +74,7 @@ void test_on_hover() {
                     marked = over ? std::string("first") : std::string();
                 }),
                 Button("Go", Modifier{}.size(60, 30).clickable([] {}))),
-            Text(marked.get().empty() ? "none" : marked.get()));
+            Text(marked.value().empty() ? "none" : marked.value()));
     }));
     s.composer.handleMouseMove(100, 15);
     s.frame();
@@ -95,7 +95,7 @@ void test_content_moves() {
     std::vector<bool> told;
     State<int> top = State(0);
     Scene s(elementRoot([&told, top]() -> Element {
-        return Column(Spacer(Modifier{}.size(10, top.get())),
+        return Column(Spacer(Modifier{}.size(10, top.value())),
                       Row(Modifier{}.size(100, 20).onHover([&told](bool over) {
                           told.push_back(over);
                       })));

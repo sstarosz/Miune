@@ -20,6 +20,12 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **One word to read a state:** `value()`, or the state itself, as in `count + 1`. `get()`, `*count`
+  and `count->set(5)` are gone: write `count.value()` and `count.set(5)`. A `SharedState` is read
+  with `copy()` only, so that the lock and the copy show, and `total = total + 1`, which could lose
+  a step of another thread, does not compile.
+- **`SharedState` has `+=`, `-=`, `++` and `--`**, as in `std::atomic`: each
+  is one step, so no step of another thread is lost.
 - **Section:** a function that returns an `Element` is now called a section everywhere, and
   `Composable(fn, args...)` is now `Section(fn, args...)`.
 - **Arguments of a section:** `Section(fn, args...)` does not compile when `fn` takes a `T&`. It

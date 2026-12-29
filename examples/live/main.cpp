@@ -39,7 +39,7 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
         std::vector<PlotPoint> fresh, smooth;
         for (const auto now = std::chrono::steady_clock::now(); next <= now;
              next += std::chrono::milliseconds(1)) {
-            if (paused) continue;
+            if (paused.copy()) continue;
             t += 0.001;
             const double v = 0.6 * std::sin(t * 5.0) * std::cos(t * 0.7) +
                              0.2 * std::sin(t * 23.0) + noise(random);
@@ -63,7 +63,7 @@ static void Measure(const SharedState<Signal>& signal, const SharedState<bool>& 
 static const double kWindows[] = {1.0, 2.0, Signal::kShown};   // seconds
 
 static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> window) {
-    Signal s = signal;
+    Signal s = signal.copy();
     if (lines == 1) s.average = {};
     if (lines == 2) s.samples = {};
     return LinePlot({s.samples, s.average},
@@ -73,7 +73,7 @@ static Element Plot(SharedState<Signal> signal, State<int> lines, State<int> win
 }
 
 static Element Count(SharedState<Signal> signal) {
-    return Text(std::to_string(signal.get().taken) + " samples", currentTheme().captionFont,
+    return Text(std::to_string(signal.copy().taken) + " samples", currentTheme().captionFont,
                 currentTheme().textSecondary);
 }
 
@@ -97,7 +97,7 @@ static Element Controls(SharedState<bool> paused) {
     const auto job = prepareSectionThread(SlowJob);
     return Row(
         Modifier{}.fillMaxWidth(),
-        Button(paused ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused = !paused; })),
+        Button(paused.copy() ? "Resume" : "Pause", Modifier{}.clickable([paused] { paused.update([](bool& now) { now = !now; }); })),
         Spacer(Modifier{}.size(12, 0)),
         Button(job.running() ? "Working..." : "Start a slow job",
                Modifier{}.clickable([job] { job.startThread(); })),
@@ -112,7 +112,7 @@ static Element MainScreen(SharedState<Signal> signal, SharedState<bool> paused) 
     // Keys for the whole window: Space pauses, 1, 2 and 5 pick the window.
     return Column(Modifier{}
                       .fillMaxWidth().fillMaxHeight().padding(24)
-                      .shortcut(Key::Space, [paused] { paused = !paused; })
+                      .shortcut(Key::Space, [paused] { paused.update([](bool& now) { now = !now; }); })
                       .shortcut(Char{'1'}, [window] { window = 0; })
                       .shortcut(Char{'2'}, [window] { window = 1; })
                       .shortcut(Char{'5'}, [window] { window = 2; }),

@@ -102,7 +102,7 @@ void test_overlay_on_a_weighted_element() {
                     DrawArea(Modifier{}.fillMaxWidth().fillMaxHeight().key("chart").pointerInput(
                                  [chartClicks](const PointerEvent& e) {
                                      if (e.type == PointerEventType::Click)
-                                         chartClicks = chartClicks.get() + 1;
+                                         chartClicks = chartClicks.value() + 1;
                                      return true;
                                  }),
                              [](DrawScope&) {}),
@@ -112,7 +112,7 @@ void test_overlay_on_a_weighted_element() {
                                .align(Alignment::TopEnd)
                                .key("grid")
                                .clickable(
-                                   [buttonClicks] { buttonClicks = buttonClicks.get() + 1; }))));
+                                   [buttonClicks] { buttonClicks = buttonClicks.value() + 1; }))));
         }),
         400,
         300);
@@ -124,10 +124,10 @@ void test_overlay_on_a_weighted_element() {
     CHECK(grid && grid->bounds.x == 340 && grid->bounds.y == 0);
     s.click(370, 15); // on the button
     s.frame();
-    CHECK(buttonClicks.get() == 1 && chartClicks.get() == 0);
+    CHECK(buttonClicks.value() == 1 && chartClicks.value() == 0);
     s.click(200, 150); // beside it, on the chart
     s.frame();
-    CHECK(buttonClicks.get() == 1 && chartClicks.get() == 1);
+    CHECK(buttonClicks.value() == 1 && chartClicks.value() == 1);
     std::printf("ok: an overlay on a weighted element takes its own clicks\n");
 }
 

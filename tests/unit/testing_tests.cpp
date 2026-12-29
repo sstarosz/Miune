@@ -84,7 +84,7 @@ void test_popup_text_is_on_top() {
     const DrawCall* a = s.canvas.findText("a");
     CHECK(a && a->rect.y > 20.f);   // the one in the list, below the box
     s.clickText("b");
-    CHECK(sel.get() == 1);
+    CHECK(sel.value() == 1);
     std::printf("ok: the topmost text is found\n");
 }
 
@@ -137,9 +137,9 @@ void test_time() {
     }));
     s.advance(0);   // the effect starts
     s.advance(99);
-    CHECK(ticks.get() == 0);
+    CHECK(ticks.value() == 0);
     CHECK(s.advance(1));
-    CHECK(ticks.get() == 1 && s.canvas.findText("1"));
+    CHECK(ticks.value() == 1 && s.canvas.findText("1"));
     std::printf("ok: time moves on for effects\n");
 }
 

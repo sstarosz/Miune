@@ -79,7 +79,17 @@ template <typename S>
 concept CanIncrement = requires(const S& state) { ++state; };
 static_assert(CanIncrement<State<int>>);
 static_assert(!CanIncrement<State<std::string>>);
-static_assert(!CanIncrement<SharedState<int>>);
+static_assert(CanIncrement<SharedState<int>>);
+static_assert(!CanIncrement<SharedState<std::string>>);
+
+// A state does not look like a pointer, and a shared one is read only with copy().
+template <class S>
+concept LooksLikeAPointer = requires(const S& s) { s.get(); } || requires(const S& s) { *s; } ||
+                            requires(const S& s) { s.operator->(); };
+static_assert(!LooksLikeAPointer<State<int>>);
+static_assert(!LooksLikeAPointer<SharedState<int>>);
+static_assert(std::is_convertible_v<State<bool>, bool>);
+static_assert(!std::is_convertible_v<SharedState<bool>, bool>);
 
 void test_reads_as_its_value() {
     const auto track = State(Track{});

@@ -123,7 +123,7 @@ struct NumberFieldNode : TextFieldNode {
 
     void onBlur(Composer&) override {
         m_editing = false;
-        if (!error.get().empty()) error = std::string();
+        if (!error.value().empty()) error = std::string();
     }
 
     bool handleTextInput(std::string_view text) override {
@@ -136,18 +136,18 @@ struct NumberFieldNode : TextFieldNode {
     bool handleKeyDown(const KeyEvent& e, Composer& comp) override {
         begin();
         if (e.key == Key::Up || e.key == Key::Down) {
-            const double from = detail::parseNumber(value.get()).value_or(current());
+            const double from = detail::parseNumber(value.value()).value_or(current());
             double v = from + (e.key == Key::Up ? options.step : -options.step);
             v = std::clamp(v, options.min, options.max);
             value = detail::formatNumber(v, options.decimals);
-            caret = static_cast<int>(value.get().size());
+            caret = static_cast<int>(value.value().size());
             selAnchor = -1;
             take();
             return true;
         }
         if (e.key == Key::Enter) {
             if (take()) value = shown();
-            caret = static_cast<int>(value.get().size());
+            caret = static_cast<int>(value.value().size());
             selAnchor = -1;
             return true;
         }
@@ -157,7 +157,7 @@ struct NumberFieldNode : TextFieldNode {
     }
 
     void draw(Canvas& cv) override {
-        const bool bad = focused && !error.get().empty();
+        const bool bad = focused && !error.value().empty();
         if (focused) {
             TextFieldNode::draw(cv);
         } else { // the value itself, not a draft
@@ -184,14 +184,14 @@ private:
         if (m_editing) return;
         m_editing = true;
         value = shown();
-        if (!error.get().empty()) error = std::string();
+        if (!error.value().empty()) error = std::string();
     }
     // Writes the draft when it is a number in the range; true then.
     bool take() {
-        const std::string wrong = detail::numberError(value.get(), options);
-        if (wrong != error.get()) error = wrong;
+        const std::string wrong = detail::numberError(value.value(), options);
+        if (wrong != error.value()) error = wrong;
         if (!wrong.empty()) return false;
-        const double v = *detail::parseNumber(value.get());
+        const double v = *detail::parseNumber(value.value());
         if (v != current() && onChange) onChange(v);
         return true;
     }
@@ -214,8 +214,8 @@ inline Element numberField(std::function<double()> current,
             std::make_unique<NumberFieldNode>(m, draft, error, current, onChange, options));
         // The same places with or without an error, so the field keeps its focus.
         return Column(std::move(field),
-                      error.get().empty() ? Element::none()
-                                          : Text(error.get(), t.captionFont, t.danger));
+                      error.value().empty() ? Element::none()
+                                          : Text(error.value(), t.captionFont, t.danger));
     }));
 }
 
@@ -231,7 +231,7 @@ inline Element numberField(std::function<double()> current,
 //
 //   NumberField(sim.gain(), [](double g) { sim.send(SetGain{g}); }, {.decimals = 3})
 inline Element NumberField(State<double> value, NumberFieldOptions options = {}, Modifier m = {}) {
-    return detail::numberField([value] { return value.get(); },
+    return detail::numberField([value] { return value.value(); },
                                [value](double v) { value = v; },
                                std::move(options),
                                std::move(m));

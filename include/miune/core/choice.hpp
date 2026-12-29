@@ -42,7 +42,7 @@ struct ChoiceSelection {
     ChoiceSelection(std::function<int()> current, std::function<void(int)> fn)
         : onSelect(std::move(fn)), current_(std::move(current)) {}
 
-    int get() const { return state ? state->get() : current_ ? current_() : index; }
+    int get() const { return state ? state->value() : current_ ? current_() : index; }
     void set(int i) const {
         if (state) *state = i;
         else if (onSelect) onSelect(i);
@@ -650,7 +650,7 @@ Element tabRow(std::function<T()> selected, std::function<void(T)> onSelect,
 
 template <class T>
 std::function<T()> readFrom(State<T> state) {
-    return [state] { return state.get(); };
+    return [state] { return state.value(); };
 }
 template <class T>
 std::function<T()> fixed(T value) {
