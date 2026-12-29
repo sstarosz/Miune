@@ -2,7 +2,7 @@
 //
 // The whole example is this one file: the sections, the screen, and the
 // window host at the bottom. Everything is composition-driven, like Compose:
-// animations and periodic work live inside the sections as LaunchedEffect
+// animations and periodic work live inside the sections as section
 // coroutines — `delay()` is the timer equivalent, `withFrameMillis()` the
 // per-frame one (see ProgressCard / FramePulse). The window wakes up by itself
 // when one of them is due; no state is shared with the window loop.
@@ -19,7 +19,7 @@
 
 #include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 
 using namespace miune;
@@ -80,10 +80,10 @@ static Element BonusCard() {
 }
 
 // Animated progress bar — driven from inside the composition by a
-// LaunchedEffect coroutine (≈ Compose's LaunchedEffect + delay).
+// section coroutine (≈ Compose's LaunchedEffect + delay).
 static Element ProgressCard() {
     auto progress = watch(0.0f);
-    LaunchedEffect(0, [progress]() -> Effect {
+    startSectionCoroutine([progress]() -> SectionCoroutine {
         while (true) {
             co_await delay(50);
             float p = progress + 0.012f;
@@ -113,8 +113,8 @@ static Element ProgressCard() {
 static Element ItemList() {
     auto selected = watch(-1);
     auto flash = watch(-1);
-    // Restart when the selection changes: a keyed LaunchedEffect (≈ Compose).
-    LaunchedEffect(selected, [selected, flash]() -> Effect {
+    // Restart when the selection changes: a section coroutine with a key.
+    startSectionCoroutine(selected, [selected, flash]() -> SectionCoroutine {
         flash = (int)selected;
         co_await delay(1200);
         flash = -1;
@@ -157,7 +157,7 @@ static Element ItemList() {
                          .background(currentTheme().primary.withAlpha(30))
                          .cornerRadius(6),
                Text("Picked item " + std::to_string(flash + 1) +
-                        " — effect restarted by the key change",
+                        " — coroutine restarted by the key change",
                     currentTheme().captionFont, currentTheme().primary)
            )),
         Spacer(Modifier{}.size(0, 4)),
@@ -244,7 +244,7 @@ static Element VolumeCard() {
 // A tiny dot that pulses with the frame clock (≈ Compose withFrameMillis).
 static Element FramePulse() {
     auto t = watch(0.0f);
-    LaunchedEffect(0, [t]() -> Effect {
+    startSectionCoroutine([t]() -> SectionCoroutine {
         while (true) {
             long long ms = co_await withFrameMillis();
             t = (float)(ms % 1600) / 1600.f;   // 0..1 sawtooth over 1.6 s

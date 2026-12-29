@@ -108,7 +108,7 @@ static void test_write_recomposes_readers() {
 }
 
 // A section and the onDraw that follows see the same value, even when a
-// write comes in between. Handlers and effects see the newest.
+// write comes in between. Handlers and coroutines see the newest.
 static void test_one_value_per_frame() {
     const auto data = sharedStateOf(std::vector<int>{1, 2, 3});
     std::size_t composed = 0, drawn = 0;
@@ -198,12 +198,12 @@ static void test_outlives_composer() {
     CHECK(value.copy() == 100);
 }
 
-// A State used as an effect key restarts the effect; so does a CrossThreadState.
-static void test_effect_key() {
+// A State used as a coroutine key restarts the coroutine; so does a CrossThreadState.
+static void test_coroutine_key() {
     CrossThreadState<int> job(1);
     std::vector<int> started;
     Composer comp(elementRoot([&]() -> Element {
-        LaunchedEffect(job, [&]() -> Effect {
+        startSectionCoroutine(job, [&]() -> SectionCoroutine {
             started.push_back(job.copy());
             co_await delay(1000);
         });
@@ -357,7 +357,7 @@ int main() {
     test_one_value_per_frame();
     test_hidden_reader_sleeps();
     test_outlives_composer();
-    test_effect_key();
+    test_coroutine_key();
     test_no_step_is_lost();
     test_threads();
     test_last_copy_dropped_elsewhere();

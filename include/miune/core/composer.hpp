@@ -501,26 +501,26 @@ public:
     // before the first update().
     const Group* rootGroup() const { return root_; }
 
-    // ---- effects (LaunchedEffect-style side channels) ---------------------
-    // The coroutine layer (effect.hpp) registers resume/cancel thunks; the
-    // host loop drives everything with runEffects() each timer tick / frame.
+    // ---- section coroutines ------------------------------------------------
+    // The coroutine layer (section_coroutine.hpp) registers resume/cancel thunks; the
+    // host loop drives everything with runCoroutines() each timer tick / frame.
     ~Composer();
     long long nowMs() const { return nowMs_; }
-    int addEffect(std::function<void()> resume, std::function<void()> cancel);
-    void removeEffect(int id);
-    void scheduleEffectDelay(int id, long long ms);
-    void scheduleEffectFrame(int id);
-    void runEffects(long long nowMs);
-    void cancelAllEffects();
+    int addCoroutine(std::function<void()> resume, std::function<void()> cancel);
+    void removeCoroutine(int id);
+    void scheduleCoroutineDelay(int id, long long ms);
+    void scheduleCoroutineFrame(int id);
+    void runCoroutines(long long nowMs);
+    void cancelAllCoroutines();
 
-    // Takes everything off the screen, as when the window closes: effects stop,
+    // Takes everything off the screen, as when the window closes: coroutines stop,
     // and what each part keeps is destroyed, inner parts before the part around
     // them. After it, update() builds nothing. The destructor calls it too.
     void close();
-    // When the host must call runEffects() next: the earliest pending delay()
-    // deadline, or nowMs() when an effect waits for the next frame. -1 when no
-    // effect is waiting, so an idle host needs no timer.
-    long long nextEffectDeadlineMs() const;
+    // When the host must call runCoroutines() next: the earliest pending delay()
+    // deadline, or nowMs() when a coroutine waits for the next frame. -1 when no
+    // coroutine is waiting, so an idle host needs no timer.
+    long long nextCoroutineDeadlineMs() const;
 
     // ---- work from other threads ------------------------------------------
     // Have runPosted() call fn on the UI thread, in the order posted. Any
@@ -599,7 +599,7 @@ private:
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
     Node* popupNode_ = nullptr;     // its popup is open
     // The element with a tooltip under the pointer, since when (-1: the next
-    // runEffects() starts the wait), and whether its tooltip shows, where.
+    // runCoroutines() starts the wait), and whether its tooltip shows, where.
     Node* tipNode_ = nullptr;
     long long tipSinceMs_ = -1;
     bool tipShown_ = false;
@@ -653,19 +653,19 @@ private:
 
     Stats stats_;
 
-    // effects scheduler (see effect.hpp)
-    struct EffectEntry {
+    // scheduler of the section coroutines (section_coroutine.hpp)
+    struct CoroutineEntry {
         std::function<void()> resume;  // resumes the coroutine
         std::function<void()> cancel;  // destroys the coroutine frame
         long long deadlineMs = -1;     // -1 → frame waiter
         bool cancelled = false;
     };
-    std::vector<std::unique_ptr<EffectEntry>> effects_;
+    std::vector<std::unique_ptr<CoroutineEntry>> coroutines_;
     std::vector<int> delayQueue_;
     std::vector<int> frameQueue_;
     long long nowMs_ = 0;
 
-    void resumeEffect(int id);
+    void resumeCoroutine(int id);
     void deactivateGroup(Group& g);
 
     Group* createGroup(Group* parent, std::function<void(ComposeScope&)> fn);
@@ -1232,7 +1232,7 @@ inline void Composer::close() {
         return;
     }
     closed_ = true;
-    cancelAllEffects();
+    cancelAllCoroutines();
     // From the root down: each group lets go of its children before what it
     // keeps itself, so an inner part never outlives an object it uses.
     if (root_) {
@@ -1255,18 +1255,18 @@ inline bool Composer::runPosted() {
     return !posted.empty();
 }
 
-inline int Composer::addEffect(std::function<void()> resume, std::function<void()> cancel) {
-    const int id = static_cast<int>(effects_.size());
-    auto e = std::make_unique<EffectEntry>();
+inline int Composer::addCoroutine(std::function<void()> resume, std::function<void()> cancel) {
+    const int id = static_cast<int>(coroutines_.size());
+    auto e = std::make_unique<CoroutineEntry>();
     e->resume = std::move(resume);
     e->cancel = std::move(cancel);
-    effects_.push_back(std::move(e));
+    coroutines_.push_back(std::move(e));
     return id;
 }
 
-inline void Composer::removeEffect(int id) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    EffectEntry& e = *effects_[id];
+inline void Composer::removeCoroutine(int id) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    CoroutineEntry& e = *coroutines_[id];
     if (e.cancelled) return;
     e.cancelled = true;
     if (e.cancel) e.cancel();
@@ -1274,26 +1274,26 @@ inline void Composer::removeEffect(int id) {
                       delayQueue_.end());
     frameQueue_.erase(std::remove(frameQueue_.begin(), frameQueue_.end(), id),
                       frameQueue_.end());
-    effects_[id].reset();
+    coroutines_[id].reset();
 }
 
-inline void Composer::scheduleEffectDelay(int id, long long ms) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    EffectEntry& e = *effects_[id];
+inline void Composer::scheduleCoroutineDelay(int id, long long ms) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    CoroutineEntry& e = *coroutines_[id];
     if (e.cancelled) return;
     e.deadlineMs = nowMs_ + ms;
     delayQueue_.push_back(id);
 }
 
-inline void Composer::scheduleEffectFrame(int id) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    if (effects_[id]->cancelled) return;
+inline void Composer::scheduleCoroutineFrame(int id) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    if (coroutines_[id]->cancelled) return;
     frameQueue_.push_back(id);
 }
 
-inline void Composer::resumeEffect(int id) {
-    if (id < 0 || id >= static_cast<int>(effects_.size()) || !effects_[id]) return;
-    EffectEntry& e = *effects_[id];
+inline void Composer::resumeCoroutine(int id) {
+    if (id < 0 || id >= static_cast<int>(coroutines_.size()) || !coroutines_[id]) return;
+    CoroutineEntry& e = *coroutines_[id];
     if (e.cancelled) return;
     delayQueue_.erase(std::remove(delayQueue_.begin(), delayQueue_.end(), id),
                       delayQueue_.end());
@@ -1302,7 +1302,7 @@ inline void Composer::resumeEffect(int id) {
     if (e.resume) e.resume();
 }
 
-inline void Composer::runEffects(long long nowMs) {
+inline void Composer::runCoroutines(long long nowMs) {
     nowMs_ = nowMs;
     if (tipNode_ && !tipShown_ && !tipBlocked_) {
         if (tipSinceMs_ < 0) tipSinceMs_ = nowMs;
@@ -1311,21 +1311,21 @@ inline void Composer::runEffects(long long nowMs) {
     // Frame waiters resume first (one per frame).
     std::vector<int> frames;
     frames.swap(frameQueue_);
-    for (int id : frames) resumeEffect(id);
-    // Due delays — repeat so a resumed effect that schedules another due
-    // effect runs in the same tick, but bound the work per call.
+    for (int id : frames) resumeCoroutine(id);
+    // Due delays — repeat so a resumed coroutine that schedules another due
+    // coroutine runs in the same tick, but bound the work per call.
     int budget = 4096;
     bool progressed = true;
     while (progressed && budget > 0) {
         progressed = false;
         for (size_t i = 0; i < delayQueue_.size() && budget > 0;) {
             const int id = delayQueue_[i];
-            EffectEntry* e = (id >= 0 && id < static_cast<int>(effects_.size()))
-                                 ? effects_[static_cast<size_t>(id)].get()
+            CoroutineEntry* e = (id >= 0 && id < static_cast<int>(coroutines_.size()))
+                                 ? coroutines_[static_cast<size_t>(id)].get()
                                  : nullptr;
             if (e && !e->cancelled && e->deadlineMs <= nowMs_) {
                 delayQueue_.erase(delayQueue_.begin() + static_cast<ptrdiff_t>(i));
-                resumeEffect(id);
+                resumeCoroutine(id);
                 progressed = true;
                 --budget;
             } else {
@@ -1335,7 +1335,7 @@ inline void Composer::runEffects(long long nowMs) {
     }
 }
 
-inline long long Composer::nextEffectDeadlineMs() const {
+inline long long Composer::nextCoroutineDeadlineMs() const {
     if (!frameQueue_.empty()) return nowMs_;
     long long next = -1;
     if (tipNode_ && !tipShown_ && !tipBlocked_) {
@@ -1343,15 +1343,15 @@ inline long long Composer::nextEffectDeadlineMs() const {
         next = tipSinceMs_ + kTooltipDelayMs;
     }
     for (int id : delayQueue_) {
-        const auto& e = effects_[static_cast<size_t>(id)];
+        const auto& e = coroutines_[static_cast<size_t>(id)];
         if (!e || e->cancelled) continue;
         if (next < 0 || e->deadlineMs < next) next = e->deadlineMs;
     }
     return next;
 }
 
-inline void Composer::cancelAllEffects() {
-    for (size_t i = 0; i < effects_.size(); ++i) removeEffect(static_cast<int>(i));
+inline void Composer::cancelAllCoroutines() {
+    for (size_t i = 0; i < coroutines_.size(); ++i) removeCoroutine(static_cast<int>(i));
 }
 
 inline void Composer::reportError(const std::string& msg) {

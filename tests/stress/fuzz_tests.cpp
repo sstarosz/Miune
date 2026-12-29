@@ -1,9 +1,9 @@
 // Miune — randomized engine fuzzer (local stress tool).
 //
 // Drives a moderately complex app — theme toggling, conditional sections,
-// keyed list reordering, LaunchedEffect coroutines, buttons/switches/mouse
+// keyed list reordering, section coroutines, buttons/switches/mouse
 // input — with a deterministic RNG, interleaving state writes, input events,
-// and effect ticks exactly like the windowed host loop. Asserts engine
+// and coroutine ticks exactly like the windowed host loop. Asserts engine
 // invariants after every pass:
 //
 //   - no error is ever reported (the fuzzer's own UI must not throw;
@@ -35,7 +35,7 @@
 
 #include "miune/core/choice.hpp"
 #include "miune/core/composer.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/node.hpp"
 
@@ -114,7 +114,7 @@ std::vector<std::string> collectSentinels(Node& root) {
 
 // ---------------------------------------------------------------------------
 // Fuzz UI — one always-present card per section (each its own recomposition
-// group) with conditional content, a keyed item list, an effect, and several
+// group) with conditional content, a keyed item list, a coroutine, and several
 // interactive nodes.
 // ---------------------------------------------------------------------------
 struct Item {
@@ -126,7 +126,7 @@ struct CardData {
     State<bool> extra;                     // conditional block on/off
     State<int> counter;                    // +1 button / item clicks
     State<bool> sw;                        // switch
-    State<float> progress;                 // written by the effect
+    State<float> progress;                 // written by the coroutine
     State<float> volume;                   // written by the slider
     State<std::vector<Item>> items;        // order shuffled by the fuzzer
     State<std::string> text;               // typed into the TextField
@@ -140,7 +140,7 @@ using CardDataPtr = std::shared_ptr<CardData>;
 int g_sentinelCounter = 0;
 
 Element SectionCard(CardDataPtr s, int idx) {
-    LaunchedEffect(idx, [s, idx]() mutable -> Effect {
+    startSectionCoroutine(idx, [s, idx]() mutable -> SectionCoroutine {
         while (true) {
             co_await delay(37 + idx * 7);
             float p = s->progress + 0.05f;
@@ -417,9 +417,9 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         }
         // (else: nothing — an idle pass)
 
-        // One host "frame": advance the virtual clock, tick effects, compose.
+        // One host "frame": advance the virtual clock, tick coroutines, compose.
         clock += rng.range(1, 120);
-        comp.runEffects(clock);
+        comp.runCoroutines(clock);
         comp.update();
 
         // ---- invariants ----

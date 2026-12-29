@@ -7,7 +7,7 @@
 //   - makes paint-level assertions (exact pixels + the recorded draw ops).
 //
 // This is what catches "the bar moved but the pixels didn't" style regressions
-// (like the LaunchedEffect/TLS recomposition bug) before you ever open a
+// (like the startSectionCoroutine/TLS recomposition bug) before you ever open a
 // window.
 
 #include <cmath>

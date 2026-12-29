@@ -113,7 +113,7 @@ static Element Plot(State<float> amplitude) {
     auto grabbed = watch(false);   // the drag moves the arrow, not the view
     auto holding = watch(false);   // the left button is held on the plot
     auto playing = watch(true);
-    LaunchedEffect(playing, [position, playing]() -> Effect {
+    startSectionCoroutine(playing, [position, playing]() -> SectionCoroutine {
         if (!playing) co_return;
         long long last = co_await withFrameMillis();
         while (true) {

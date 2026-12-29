@@ -266,7 +266,7 @@ void keyTests(Compositor& compositor) {
     });
 }
 
-// ---- threads, effects and frames ----------------------------------------------
+// ---- threads, coroutines and frames ----------------------------------------------
 
 std::atomic<int> g_painted{0}, g_ticks{0}, g_frames{0};
 std::atomic<long long> g_value{-1};
@@ -274,7 +274,7 @@ std::atomic<long long> g_value{-1};
 void loopTests(Compositor& compositor) {
     const CrossThreadState<long long> value(0);
     App app(Modifier{}.size(320, 260), elementRoot([value]() -> Element {
-                LaunchedEffect([]() -> Effect {
+                startSectionCoroutine([]() -> SectionCoroutine {
                     while (true) {
                         co_await delay(20);
                         ++g_ticks;
@@ -304,7 +304,7 @@ void loopTests(Compositor& compositor) {
         const int painted = g_painted;
         const int ticks = g_ticks;
         report(waitFor([=] { return g_painted >= painted + 20 && g_ticks >= ticks + 10; }),
-               "a busy thread leaves room to paint and for effects");
+               "a busy thread leaves room to paint and for coroutines");
         stop = true;
         flood.join();
 
@@ -315,7 +315,7 @@ void loopTests(Compositor& compositor) {
         const int before = g_ticks;
         value = -3;
         report(waitFor([=] { return g_ticks >= before + 5; }) && g_painted == hidden,
-               "a hidden window does not draw, and its effects go on");
+               "a hidden window does not draw, and its coroutines go on");
         compositor.hide(false);
         report(waitFor([] { return g_value == -3; }), "it draws again when it is seen");
     });
@@ -323,13 +323,13 @@ void loopTests(Compositor& compositor) {
     value = 1;
 
     App animated(Modifier{}.size(320, 260), []() -> Element {
-        LaunchedEffect([]() -> Effect {
+        startSectionCoroutine([]() -> SectionCoroutine {
             while (true) {
                 co_await withFrameMillis();
                 ++g_frames;
             }
         });
-        return Text("effects running");
+        return Text("coroutines running");
     });
     runApp(compositor, animated, [&] {
         report(waitFor([] { return g_frames >= 5; }), "withFrameMillis() runs");

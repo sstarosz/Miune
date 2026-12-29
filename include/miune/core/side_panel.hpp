@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "miune/core/composer.hpp"
-#include "miune/core/effect.hpp"
+#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
@@ -262,7 +262,7 @@ inline Element sidePanel(bool open,
                                              content = std::move(content),
                                              m = std::move(m)] {
         auto shown = watch(open ? 1.f : 0.f);
-        LaunchedEffect(open, [shown, open]() -> Effect {
+        startSectionCoroutine(open, [shown, open]() -> SectionCoroutine {
             const float target = open ? 1.f : 0.f;
             const float start = shown.value();
             if (start == target) co_return;

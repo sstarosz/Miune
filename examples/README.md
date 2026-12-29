@@ -12,7 +12,7 @@ them with `cmake --build --preset default` and run them from
 A counter, a toggle with conditional content, text fields, a slider, an animated
 progress bar and a long selectable list. Every card is its own section, so a
 click recomposes only that card. Animation and periodic work run as
-`LaunchedEffect` coroutines inside the composition.
+section coroutines inside the composition.
 
 ![The demo](../docs/images/examples/example-demo.png)
 

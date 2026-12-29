@@ -20,13 +20,13 @@ struct AppConfig {
     int width = 960;      // logical DIPs
     int height = 640;     // logical DIPs
     Composer::RootFn root;                            // the root section
-    // How LaunchedEffect's delay()/withFrameMillis() are driven:
-    //   0  = automatic: the window wakes up when the next effect is due (at
+    // How startSectionCoroutine's delay()/withFrameMillis() are driven:
+    //   0  = automatic: the window wakes up when the next coroutine is due (at
     //        display-like rate for frame waiters), and not at all without one
-    //   >0 = fixed tick: effects only advance every timerIntervalMs
+    //   >0 = fixed tick: coroutines only advance every timerIntervalMs
     int timerIntervalMs = 0;
     Backend backend = Backend::Vulkan;
-    // Runtime error reporting (effect/section/click-handler exceptions,
+    // Runtime error reporting (coroutine/section/click-handler exceptions,
     // backend failures). Default: printed to stderr.
     Composer::ErrorHandler onError;
 };
