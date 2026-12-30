@@ -405,6 +405,40 @@ void test_cells_stand_out() {
     std::printf("ok: a cell stands out, and so does every second row\n");
 }
 
+void test_row_stands_out() {
+    const Color stripe{10, 20, 30};
+    const Color red{200, 0, 0};
+    const auto style = [red](const Recording& recording) {
+        return recording.minutes < 20 ? RowStyle{.color = red, .background = red.withAlpha(40)}
+                                      : RowStyle{};
+    };
+    Scene s(elementRoot([=]() -> Element {
+                return Table(kRecordings,
+                             {.evenRows = stripe},
+                             styledBy(style),
+                             Modifier{}.width(300),
+                             TableColumn("Name", &Recording::name),
+                             TableColumn("Quality",
+                                         &Recording::quality,
+                                         qualityName,
+                                         styledBy(qualityStyle)));
+            }),
+            400,
+            300);
+    std::vector<int> tinted;
+    for (const test::DrawCall& call : s.canvas.of(test::DrawCall::Kind::FillRect)) {
+        CHECK(!(call.color == stripe)); // the second row has a color of its own
+        if (call.color == red.withAlpha(40)) {
+            CHECK(call.rect.w == 300);
+            tinted.push_back(static_cast<int>(call.rect.y));
+        }
+    }
+    CHECK((tinted == std::vector<int>{26, 2 * 26}));
+    CHECK(find(s, "Rain")->color == red && find(s, "Train")->color == Theme::Light().text);
+    CHECK(find(s, "draft")->color == (Color{1, 2, 3})); // the style of a cell goes first
+    std::printf("ok: a whole row stands out\n");
+}
+
 void test_narrow_table() {
     // "Length in km" wants 12 * 7 + 14 + 20 = 118; its number needs 4 * 7 + 20 = 48.
     struct River {
@@ -518,6 +552,7 @@ int main() {
     test_short_table_leaves_the_wheel();
     test_no_rows();
     test_cells_stand_out();
+    test_row_stands_out();
     test_narrow_table();
     test_room_for_the_scrollbar();
     std::printf("Table tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);

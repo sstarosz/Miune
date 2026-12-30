@@ -1118,7 +1118,8 @@ return Table(opened, recordings, keyedBy(&Recording::id),
   `enum` without its text.
 
 A cell stands out by a function that gives its `CellStyle`, from the value or from the whole
-row. `evenRows` colors every second row:
+row. A `styledBy` before the columns gives the `RowStyle` of a whole row, and `evenRows` colors
+every second one:
 
 ```cpp table-cell-style
 CellStyle qualityStyle(Quality quality) {
@@ -1134,18 +1135,27 @@ CellStyle lengthStyle(double minutes) {
     }
     return {.background = Colors::primary.withAlpha(48), .area = CellArea::WholeCell};
 }
+
+RowStyle recordingStyle(const Recording& recording) {
+    if (recording.minutes > 0) {
+        return {};
+    }
+    return {.color = Colors::textSecondary, .background = Colors::danger.withAlpha(30)};
+}
 ```
 
 ```cpp table-styles
 return Table(recordings,
              {.evenRows = currentTheme().text.withAlpha(10)},
+             styledBy(recordingStyle),
              TableColumn("Name", &Recording::name),
              TableColumn("Length (min)", &Recording::minutes, {.decimals = 1},
                          styledBy(lengthStyle)),
              TableColumn("Quality", &Recording::quality, qualityName, styledBy(qualityStyle)));
 ```
 
-By default the background and the border go around the text, with rounded corners.
+By default the background and the border of a cell go around its text, with rounded corners.
+The style of a cell goes over that of its row, which goes over `evenRows`.
 
 Demo: `miune_table_demo` (`examples/table`).
 

@@ -57,6 +57,14 @@ struct CellStyle {
     bool operator==(const CellStyle&) const = default;
 };
 
+// How a row stands out from the others. A CellStyle goes over it.
+struct RowStyle {
+    std::optional<Color> color = std::nullopt; // of its text
+    std::optional<Color> background = std::nullopt;
+
+    bool operator==(const RowStyle&) const = default;
+};
+
 struct TableOptions {
     // The background of every second row, as they are shown. The other rows
     // have the background of the Modifier.
@@ -97,6 +105,7 @@ struct TableContent {
     std::vector<TableHeader> columns;
     std::vector<std::vector<std::string>> rows;
     std::vector<std::vector<CellStyle>> styles; // of each cell; empty when none has one
+    std::vector<RowStyle> rowStyles;            // of each row; empty when none has one
     TableOptions options;
     std::optional<TableSort> sort;
     std::function<void(std::size_t column)> onSort;
@@ -547,7 +556,12 @@ private:
         for (int row = first; row < last; ++row) {
             const int y = area.y + row * m_rowH - m_scroll;
             const Rect line{area.x, y, area.w, m_rowH};
-            if (content->options.evenRows && row % 2 == 1) { // the first row is 0
+            const RowStyle style = content->rowStyles.empty()
+                                       ? RowStyle{}
+                                       : content->rowStyles[static_cast<std::size_t>(row)];
+            if (style.background) {
+                cv.fillRect(line, *style.background);
+            } else if (content->options.evenRows && row % 2 == 1) { // the first row is 0
                 cv.fillRect(line, *content->options.evenRows);
             }
             if (row == content->selected) {
@@ -564,7 +578,7 @@ private:
                 drawCell(cv,
                          cell(static_cast<std::size_t>(row), column),
                          theme.bodyFont,
-                         theme.text,
+                         style.color.value_or(theme.text),
                          Rect{span.x + kPadX, y, span.w - 2 * kPadX, m_rowH},
                          content->columns[column].align,
                          styleOf(static_cast<std::size_t>(row), column),
@@ -611,8 +625,14 @@ private:
 //
 //   TableColumn("Quality", &Recording::quality, qualityName, styledBy(qualityStyle))
 //
-// TableOptions, such as {.evenRows = lightGray}, and then a Modifier go before
-// the columns. With a height, the rows scroll below the header. Without the State and the key, rows cannot be selected:
+// Before the columns, styledBy() names a function that gives the RowStyle of a
+// whole row:
+//
+//   Table(opened, recordings, keyedBy(&Recording::id), styledBy(recordingStyle),
+//         TableColumn(...), ...)
+//
+// TableOptions, such as {.evenRows = lightGray}, go before that, and a Modifier
+// after it. With a height, the rows scroll below the header. Without the State and the key, rows cannot be selected:
 //
 //   Table(recordings, Modifier{}.fillMaxWidth().height(300), TableColumn(...), ...)
 //
@@ -791,8 +811,11 @@ void sortRows(std::vector<Iterator>& rows, const Column& column, SortDirection d
 }
 
 // The rows in the order they are shown, and the content but for the selection.
-template <class Call, class Rows, class... Columns>
-auto tableContent(const Rows& rows, TableOptions options, const Columns&... columns) {
+template <class Call, class Rows, class RowStyleOf, class... Columns>
+auto tableContent(const Rows& rows,
+                  TableOptions options,
+                  const RowStyleOf& rowStyleOf,
+                  const Columns&... columns) {
     using Iterator = std::ranges::iterator_t<const Rows>;
     const auto sort = keepForCall<State<std::optional<TableSort>>, Call>(std::optional<TableSort>{});
 
@@ -823,19 +846,31 @@ auto tableContent(const Rows& rows, TableOptions options, const Columns&... colu
                 *row, std::invoke(columns.field, *row), columns.style.styleOf)...});
         }
     }
+    if constexpr (!std::same_as<RowStyleOf, NoStyle>) {
+        constexpr bool takesRow = std::is_invocable_r_v<RowStyle, const RowStyleOf&, RowOf<Rows>>;
+        static_assert(takesRow,
+                      "miune: the function of styledBy() before the columns takes a row and "
+                      "returns a RowStyle. For a CellStyle, put it in a TableColumn.");
+        if constexpr (takesRow) {
+            for (const Iterator& row : shown) {
+                content.rowStyles.push_back(std::invoke(rowStyleOf, *row));
+            }
+        }
+    }
     content.onSort = [sort](std::size_t column) { sort.set(nextSort(sort.value(), column)); };
     return std::pair{std::move(content), std::move(shown)};
 }
 
-template <class Call, class T, class Rows, class Key, class... Columns>
+template <class Call, class T, class Rows, class Key, class RowStyleOf, class... Columns>
 Element selectTable(const T& selected,
                     std::function<void(T)> onSelect,
                     const Rows& rows,
                     const Key& key,
                     TableOptions options,
+                    const RowStyleOf& rowStyleOf,
                     Modifier m,
                     const Columns&... columns) {
-    auto [content, shown] = tableContent<Call>(rows, options, columns...);
+    auto [content, shown] = tableContent<Call>(rows, options, rowStyleOf, columns...);
     std::vector<T> keys;
     keys.reserve(shown.size());
     for (const auto& row : shown) {
@@ -858,23 +893,36 @@ template <class Rows, class Key, class T>
 concept KeyOf = std::ranges::forward_range<const Rows&> && std::equality_comparable<T> &&
                 std::is_invocable_r_v<T, const Key&, RowOf<Rows>>;
 
-// What ends a call of Table: the columns, with a Modifier before them or not.
+// What ends a call of Table: the columns. A styledBy() for the rows, a Modifier
+// or both may be before them.
 template <class First, class... Rest>
 inline constexpr bool isTableEnd = isTableColumn<First> && (isTableColumn<Rest> && ...);
 template <class... Rest>
 inline constexpr bool isTableEnd<Modifier, Rest...> =
     sizeof...(Rest) > 0 && (isTableColumn<Rest> && ...);
+template <class StyleOf, class... Rest>
+inline constexpr bool isTableEnd<StyledBy<StyleOf>, Rest...> = false;
+template <class StyleOf, class Next, class... Rest>
+inline constexpr bool isTableEnd<StyledBy<StyleOf>, Next, Rest...> = isTableEnd<Next, Rest...>;
 template <class... End>
 concept TableEnd = sizeof...(End) > 0 && isTableEnd<End...>;
 
-// Calls make(modifier, columns...).
-template <class Make, class First, class... Rest>
-Element withModifier(const Make& make, First first, Rest... rest) {
+// Calls make(rowStyleOf, modifier, columns...).
+template <class Make, class RowStyleOf, class First, class... Rest>
+Element withModifier(const Make& make, const RowStyleOf& rowStyleOf, First first, Rest... rest) {
     if constexpr (std::same_as<First, Modifier>) {
-        return make(std::move(first), rest...);
+        return make(rowStyleOf, std::move(first), rest...);
     } else {
-        return make(Modifier{}.fillMaxWidth(), first, rest...);
+        return make(rowStyleOf, Modifier{}.fillMaxWidth(), first, rest...);
     }
+}
+template <class Make, class... End>
+Element withTableEnd(const Make& make, End... end) {
+    return withModifier(make, NoStyle{}, std::move(end)...);
+}
+template <class Make, class StyleOf, class... End>
+Element withTableEnd(const Make& make, StyledBy<StyleOf> style, End... end) {
+    return withModifier(make, style.styleOf, std::move(end)...);
 }
 
 } // namespace detail
@@ -883,11 +931,11 @@ Element withModifier(const Make& make, First first, Rest... rest) {
 template <class Call = decltype([] {}), std::ranges::forward_range Rows, class... End>
     requires detail::TableEnd<End...>
 Element Table(const Rows& rows, TableOptions options, End... end) {
-    return detail::withModifier(
-        [&](Modifier m, const auto&... columns) {
+    return detail::withTableEnd(
+        [&](const auto& rowStyleOf, Modifier m, const auto&... columns) {
             return Element(std::make_unique<TableNode>(
                 std::move(m),
-                std::move(detail::tableContent<Call>(rows, options, columns...).first)));
+                std::move(detail::tableContent<Call>(rows, options, rowStyleOf, columns...).first)));
         },
         std::move(end)...);
 }
@@ -905,13 +953,14 @@ Element Table(T selected,
               KeyedBy<Key> key,
               TableOptions options,
               End... end) {
-    return detail::withModifier(
-        [&](Modifier m, const auto&... columns) {
+    return detail::withTableEnd(
+        [&](const auto& rowStyleOf, Modifier m, const auto&... columns) {
             return detail::selectTable<Call, T>(selected,
                                                 std::move(onSelect),
                                                 rows,
                                                 key.projection,
                                                 options,
+                                                rowStyleOf,
                                                 std::move(m),
                                                 columns...);
         },

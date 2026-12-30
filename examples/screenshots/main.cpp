@@ -76,6 +76,13 @@ struct Recording {
     double minutes = 0;
 };
 
+RowStyle recordingStyle(const Recording& recording) {
+    if (recording.quality != Quality::Final) {
+        return {};
+    }
+    return {.background = currentTheme().success.withAlpha(36)};
+}
+
 std::vector<Recording> Recordings() {
     return {{1, "Rain on a tin roof", Quality::Final, 3, 12.4},
             {2, "Harbor at night", Quality::Good, 8, 48.0},
@@ -285,6 +292,7 @@ std::vector<Scene> Scenes() {
                           Recordings(),
                           keyedBy(&Recording::id),
                           {.evenRows = currentTheme().text.withAlpha(10)},
+                          styledBy(recordingStyle),
                           Modifier{}
                               .fillMaxWidth()
                               .fillMaxHeight()

@@ -71,6 +71,13 @@ static CellStyle flowStyle(double flow) {
     return {.background = Color{255, 193, 7, 80}, .area = CellArea::WholeCell};
 }
 
+static RowStyle riverStyle(const River& river) {
+    if (river.kilometers < 6500) {
+        return {};
+    }
+    return {.background = currentTheme().success.withAlpha(40)};
+}
+
 static Element MainScreen() {
     const auto chosen = watch(std::optional<int>{});
     const auto river = std::ranges::find(kRivers, chosen.value(), &River::id);
@@ -83,6 +90,7 @@ static Element MainScreen() {
               kRivers,
               keyedBy(&River::id),
               {.evenRows = theme.text.withAlpha(10)},
+              styledBy(riverStyle),
               Modifier{}.fillMaxWidth().weight(1).background(theme.surface).border(theme.border),
               TableColumn("Name", &River::name),
               TableColumn("Continent", &River::continent, continentName, styledBy(continentStyle)),

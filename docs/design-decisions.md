@@ -475,6 +475,8 @@ Table(opened, recordings, keyedBy(&Recording::id),
 - `keyedBy` says what the id is for, as in `ForEach`.
 - `styledBy(stateStyle)` takes the value or the whole row. `{.style = stateStyle}` would not
   compile: C++ does not find the type of a function in braces.
+- `styledBy` before the columns is for the whole row, with a `RowStyle` of its own: a row has no
+  text to put a frame around.
 - Every second row is an option of the table. A function of the row can't do it: the place of a
   row changes with the order.
 - A narrow table cuts titles and text before numbers: a number that is cut reads as another one.

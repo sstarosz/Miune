@@ -109,7 +109,8 @@ While the version is 0.x, a minor release may break the API.
 - **Tables of objects:** `Table(opened, recordings, keyedBy(&Recording::id), TableColumn("Name",
   &Recording::name), ...)` shows a field of each object in a column. A click on a header
   sorts, a click or the arrow keys select a row, and the rows scroll below the header.
-  `styledBy(function)` gives a cell its text color, background and border, and
+  `styledBy(function)` gives a cell its text color, background and border, or a whole row
+  its colors, and
   `{.evenRows = color}` colors every second row.
   The new example `miune_table_demo` shows it.
 - **Dialog:** `Dialog(asking, {.title = "Delete the route?"}, Text(...), DialogButton("Cancel"),
