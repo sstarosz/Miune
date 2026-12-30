@@ -73,8 +73,8 @@ static Element Plot(CrossThreadState<Signal> signal, State<int> lines, State<int
 }
 
 static Element Count(CrossThreadState<Signal> signal) {
-    return Text(std::to_string(signal.copy().taken) + " samples", currentTheme().captionFont,
-                currentTheme().textSecondary);
+    return Text(std::to_string(signal.copy().taken) + " samples",
+                {.font = currentTheme().captionFont, .color = currentTheme().textSecondary});
 }
 
 static Element View(State<int> lines, State<int> window) {
@@ -102,8 +102,9 @@ static Element Controls(CrossThreadState<bool> paused) {
         Button(job.running() ? "Working..." : "Start a slow job",
                Modifier{}.clickable([job] { job.startThread(); })),
         Spacer(Modifier{}.size(12, 0)),
-        Text(job.value().empty() ? "No job yet" : job.value(), currentTheme().bodyFont,
-             currentTheme().textSecondary, Modifier{}.align(Modifier::Align::Center)));
+        Text(job.value().empty() ? "No job yet" : job.value(),
+             {.color = currentTheme().textSecondary},
+             Modifier{}.align(Modifier::Align::Center)));
 }
 
 static Element MainScreen(CrossThreadState<Signal> signal, CrossThreadState<bool> paused) {
@@ -118,8 +119,8 @@ static Element MainScreen(CrossThreadState<Signal> signal, CrossThreadState<bool
                       .shortcut(Char{'5'}, [window] { window = 2; }),
                   Title("Live data"),
                   Section(Count, signal),
-                  Text("Space pauses. 1, 2 and 5 pick the window.", currentTheme().captionFont,
-                       currentTheme().textSecondary),
+                  Text("Space pauses. 1, 2 and 5 pick the window.",
+                       {.font = currentTheme().captionFont, .color = currentTheme().textSecondary}),
                   Spacer(Modifier{}.size(0, 12)),
                   Section(View, lines, window),
                   Spacer(Modifier{}.size(0, 12)),

@@ -71,7 +71,7 @@ Element PlotWithSettings(SidePanelMode mode, bool open) {
                    auto window = watch(60.0);
                    auto row = [&t](const char* label, Element value) {
                        return Row(Modifier{}.fillMaxWidth().padding(0, 4),
-                                  Text(label, t.bodyFont, t.textSecondary,
+                                  Text(label, {.color = t.textSecondary},
                                        Modifier{}.width(100).padding(0, 5, 0, 0)),
                                   std::move(value));
                    };
@@ -95,8 +95,8 @@ Element Card(std::string title, std::string line, Color color) {
                                d.fillRoundedRect(RectF{10.f, h - 26.f, 40.f, 16.f}, 4.f, color);
                            }),
                   Spacer(Modifier{}.height(8)),
-                  Text(title, t.labelFont, t.text),
-                  Text(line, t.captionFont, t.textSecondary));
+                  Text(title, {.font = t.labelFont}),
+                  Text(line, {.font = t.captionFont, .color = t.textSecondary}));
 }
 
 enum class Page { map, dynamics, log };
@@ -285,7 +285,7 @@ std::vector<Scene> Scenes() {
              auto name = watch(std::string("Ada"));
              return Column({.spacing = 12},
                            Modifier{}.fillMaxWidth(),
-                           Text("Name", currentTheme().labelFont),
+                           Text("Name", {.font = currentTheme().labelFont}),
                            TextField(name, Modifier{}.fillMaxWidth()),
                            If(name.value().empty(), Text("A name is needed")),
                            Text("Hello, {}", name),
@@ -299,7 +299,8 @@ std::vector<Scene> Scenes() {
              return Row(Modifier{}.fillMaxWidth().fillMaxHeight(),
                         Column(Modifier{}.width(140),
                                Text("Trial 3"),
-                               Text("Zig-zag 10/10", t.captionFont, t.textSecondary)),
+                               Text("Zig-zag 10/10",
+                                    {.font = t.captionFont, .color = t.textSecondary})),
                         Box(Modifier{}.weight(1).fillMaxHeight(),
                             LinePlot({Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
                                      Modifier{}.fillMaxWidth().fillMaxHeight()),
@@ -315,7 +316,8 @@ std::vector<Scene> Scenes() {
              auto length = watch(110.0);
              auto row = [&t](const char* label, Element field) {
                  return Row(Modifier{}.fillMaxWidth().padding(0, 4),
-                            Text(label, t.bodyFont, t.textSecondary, Modifier{}.width(130).padding(0, 5, 0, 0)),
+                            Text(label, {.color = t.textSecondary},
+                                 Modifier{}.width(130).padding(0, 5, 0, 0)),
                             std::move(field));
              };
              return Column(Modifier{}.fillMaxWidth(),
@@ -368,7 +370,8 @@ std::vector<Scene> Scenes() {
              auto model = watch(false);
              auto smooth = watch(false);
              return Column(Modifier{}.fillMaxWidth(),
-                           Text("Runs to show", t.labelFont, t.text, Modifier{}.padding(0, 0, 0, 6)),
+                           Text("Runs to show", {.font = t.labelFont},
+                                Modifier{}.padding(0, 0, 0, 6)),
                            Checkbox(trial1, "Trial 1, zig-zag 10/10"),
                            Checkbox(trial2, "Trial 2, zig-zag 20/20"),
                            Checkbox(model, "Model"),
@@ -406,6 +409,60 @@ std::vector<Scene> Scenes() {
              v.advance(0);
              v.advance(0);
              v.advance(detail::kSidePanelSlideMs / 2);
+         }},
+        {"text-wrap", 640, 166,
+         [] {
+             const Theme& t = currentTheme();
+             const auto card = [&t](const char* title, Element content) {
+                 return Column(Modifier{}.weight(1).background(t.surface).border(t.border)
+                                   .cornerRadius(8).padding(12),
+                               Text(title, {.font = t.labelFont, .color = t.textSecondary}),
+                               Spacer(Modifier{}.height(8)), std::move(content));
+             };
+             const auto file = [&t](const char* name, const char* size) {
+                 return Row(Modifier{}.fillMaxWidth().padding(0, 3),
+                            Text(name, {.maxLines = 1}, Modifier{}.weight(1)),
+                            Text(size, {.color = t.textSecondary}, Modifier{}.padding(8, 0, 0, 0)));
+             };
+             const char* const note =
+                 "Calm sea in the morning. The wind turned to the west after noon and grew to "
+                 "six by the evening, so we came in early.";
+             return Row(Modifier{}.fillMaxWidth(),
+                        card("Wraps", Text("The ship keeps its heading until the next waypoint "
+                                           "is reached. Then it turns, and the new leg begins.")),
+                        Spacer(Modifier{}.width(12)),
+                        card("One line",
+                             Column(Modifier{}.fillMaxWidth(),
+                                    file("harbour-approach-chart.png", "2 MB"),
+                                    file("crew.csv", "4 KB"),
+                                    file("voyage-2026-12-25-telemetry.csv", "38 MB"))),
+                        Spacer(Modifier{}.width(12)),
+                        card("Two lines", Text(note, {.maxLines = 2})));
+         }},
+        {"text-in-a-row", 640, 170,
+         [] {
+             const Theme& t = currentTheme();
+             const auto message = [&t](Color color, const char* text, const char* action) {
+                 return Row(Modifier{}.fillMaxWidth().background(t.surface).border(t.border)
+                                .cornerRadius(8).padding(12).align(Modifier::Align::Center),
+                            Box(Modifier{}.size(12, 12).cornerRadius(6).background(color)),
+                            Text(text, Modifier{}.padding(12, 0)), Button(action));
+             };
+             const auto half = [&](Element content) {
+                 return Column(Modifier{}.weight(1), std::move(content));
+             };
+             return Column(
+                 Modifier{}.fillMaxWidth(),
+                 Row(Modifier{}.fillMaxWidth(),
+                     half(message(t.danger,
+                                  "No position for ten seconds. The ship slows down until it is "
+                                  "back.",
+                                  "Stop")),
+                     Spacer(Modifier{}.width(12)), half(message(t.success, "Saved", "Undo"))),
+                 Spacer(Modifier{}.height(12)),
+                 Text("Drag the chart to move it\nTurn the wheel to zoom",
+                      {.color = t.textSecondary, .align = TextAlign::Center},
+                      Modifier{}.fillMaxWidth()));
          }},
         {"plot-band-sides", 640, 300,
          [] {

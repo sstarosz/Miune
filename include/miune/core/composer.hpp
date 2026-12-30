@@ -21,6 +21,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <source_location>
 #include <stdexcept>
@@ -42,6 +43,7 @@
 #include "miune/core/pointer.hpp"
 #include "miune/core/post_queue.hpp"
 #include "miune/core/state.hpp"
+#include "miune/core/text_lines.hpp"
 #include "miune/core/theme.hpp"
 
 namespace miune { inline namespace v1 {
@@ -1463,29 +1465,10 @@ inline void Composer::showTooltip() {
     const Modifier::TooltipSpec& tip = *tipNode_->mod.tooltip_;
     const Font& font = tip.theme.captionFont;
     constexpr int kPadX = 8, kPadY = 5;
-    // Word wrap at kTooltipMaxWidth; a newline in the text breaks too.
-    tipLines_.clear();
     const int maxW = kTooltipMaxWidth - 2 * kPadX;
-    std::string_view rest = tip.text;
-    while (!rest.empty()) {
-        const std::size_t nl = rest.find('\n');
-        std::string_view para = rest.substr(0, nl);
-        rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
-        std::string line;
-        while (!para.empty()) {
-            const std::size_t sp = para.find(' ');
-            const std::string_view word = para.substr(0, sp);
-            para = sp == std::string_view::npos ? std::string_view{} : para.substr(sp + 1);
-            const std::string wider = line.empty() ? std::string(word) : line + " " + std::string(word);
-            if (!line.empty() && measureText(wider, font).w > maxW) {
-                tipLines_.push_back(std::move(line));
-                line = std::string(word);
-            } else {
-                line = wider;
-            }
-        }
-        tipLines_.push_back(std::move(line));
-    }
+    tipLines_ = detail::breakLines(tip.text, maxW, std::nullopt, [&](std::string_view line) {
+        return measureText(line, font).w;
+    });
     int w = 0;
     const int lineH = measureText("Ag", font).h;
     for (const std::string& l : tipLines_) w = std::max(w, measureText(l, font).w);

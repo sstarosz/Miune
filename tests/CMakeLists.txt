@@ -20,7 +20,7 @@ function(miune_add_test name source)
 endfunction()
 
 # ---- unit: headless, fast ----------------------------------------------------
-foreach(t core dsl section_coroutine text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox side_panel section foreach spacing)
+foreach(t core dsl section_coroutine text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox side_panel section foreach text_wrap spacing)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
 

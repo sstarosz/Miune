@@ -350,6 +350,40 @@ ForEach(ships, keyedBy(&Ship::id), ShipRow)
   users know what `[&]` does.
 - `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.
 
+## A text wraps where its width is limited
+
+```cpp
+Text(description)                                          // as many lines as it takes
+Row(Text(file.name, {.maxLines = 1}, Modifier{}.weight(1)),    // one line, then "…"
+    Text(file.size))
+Row(Icon(), Text(longText), Button("Open"))                // the text wraps, the button stays
+```
+
+**Why**
+
+- A text that runs over what is beside it is never what an app wants.
+- `maxLines` covers one line and a short preview with one word.
+- Miune finds the lines itself, so they follow the same rules on Windows and Linux.
+
+**What it gives up**
+
+- A text that wraps changes the height of its row. `{.maxLines = 1}` keeps one line.
+- A full `Row` measures the children that give way twice.
+- Chinese and Japanese break between any two characters.
+
+**Not chosen**
+
+- A `Row` that shrinks each child by the same part, as in CSS: the short size of a file would
+  wrap as well as its long name.
+- A `Row` that offers each child what the ones before it left, as in Compose: a long text first in
+  the row takes all of it, and the button after it is gone.
+- `Text(text, font, color)` next to `Text(text, {.font = ..., .color = ...})`: two ways to say the
+  same.
+- `{.wrap = true}`: the default would stay the broken one.
+- `TextOverflow::Ellipsis`: a preview of two lines needs a count as well.
+- The line breaking of DirectWrite, and a Unicode library on Linux: two sets of rules, and one more
+  library.
+
 ## The spacing is an option of the container
 
 ```cpp

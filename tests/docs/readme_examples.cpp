@@ -114,6 +114,17 @@ Element numberField(State<double> rate) {
     );
 }
 
+Element longText(std::string note) {
+    struct File {
+        std::string name;
+        std::string size;
+    };
+    const File file;
+    return Column(
+#include "readme/long-text.inc"
+    );
+}
+
 // ---- quick tour ----
 
 namespace quick_tour {

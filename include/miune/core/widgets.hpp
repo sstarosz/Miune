@@ -13,6 +13,7 @@
 #include <cmath>
 #include <exception>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -26,6 +27,9 @@
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/row_widths.hpp"
+#include "miune/core/text_align.hpp"
+#include "miune/core/text_lines.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/utf8.hpp"
 
@@ -167,6 +171,14 @@ struct ColumnNode : Node {
         }
     }
 
+    int narrowestWidth() const override {
+        int widest = 0;
+        for (const Node* ch : flatChildren_) {
+            widest = std::max(widest, ch->narrowestWidth());
+        }
+        return narrowestAround(widest);
+    }
+
     void draw(Canvas&) override {}
 };
 
@@ -204,17 +216,17 @@ struct RowNode : Node {
 
             // As in ColumnNode, along the width.
             childSizes_.resize(flatChildren_.size());
+            measureFreeChildren(ic, weighted, comp);
             int maxH = 0;
             int sumW = 0;
             for (size_t i = 0; i < flatChildren_.size(); ++i) {
                 Node* ch = flatChildren_[i];
                 if (i > 0) sumW += spacing;
                 if (weighted && ch->mod.weight_ > 0.f) continue;
-                const int leftW = room >= Constraints::kUnbounded || !ch->mod.fillMaxWidth_
-                                      ? Constraints::kUnbounded
-                                      : std::max(0, room - sumW);
-                Constraints cc{0, leftW, 0, ic.maxH};
-                ch->measuredSize = ch->measure(cc, comp);
+                if (takesTheRest(*ch, ic)) {
+                    const Constraints left{0, std::max(0, room - sumW), 0, ic.maxH};
+                    ch->measuredSize = ch->measure(left, comp);
+                }
                 childSizes_[i] = ch->measuredSize;
                 maxH = std::max(maxH, childSizes_[i].h);
                 sumW += childSizes_[i].w;
@@ -257,7 +269,54 @@ struct RowNode : Node {
         }
     }
 
+    int narrowestWidth() const override {
+        int sum = spacing * std::max(0, static_cast<int>(flatChildren_.size()) - 1);
+        for (const Node* ch : flatChildren_) {
+            sum += ch->narrowestWidth();
+        }
+        return narrowestAround(sum);
+    }
+
     void draw(Canvas&) override {}
+
+private:
+    static bool takesTheRest(const Node& ch, const Constraints& room) {
+        return ch.mod.fillMaxWidth_ && room.hasBoundedWidth();
+    }
+
+    // Measures the children with neither a weight nor fillMaxWidth(). Each has the
+    // width it wants. When that is more than there is, those with text in them
+    // get less, and the text wraps.
+    void measureFreeChildren(const Constraints& room, bool weighted, Composer& comp) {
+        std::vector<Node*> free;
+        std::vector<detail::ChildWidth> widths;
+        long long sum = 0;
+        for (Node* ch : flatChildren_) {
+            if ((weighted && ch->mod.weight_ > 0.f) || takesTheRest(*ch, room)) {
+                continue;
+            }
+            ch->measuredSize =
+                ch->measure(Constraints{0, Constraints::kUnbounded, 0, room.maxH}, comp);
+            free.push_back(ch);
+            widths.push_back({ch->measuredSize.w, ch->narrowestWidth()});
+            sum += ch->measuredSize.w;
+        }
+        if (!room.hasBoundedWidth() || flatChildren_.empty()) {
+            return;
+        }
+        const int left =
+            std::max(0, room.maxW - spacing * (static_cast<int>(flatChildren_.size()) - 1));
+        if (sum <= left) {
+            return;
+        }
+        const int limit = detail::commonLimit(widths, left);
+        for (std::size_t i = 0; i < free.size(); ++i) {
+            const int width = widths[i].within(limit);
+            if (width < widths[i].whole) {
+                free[i]->measuredSize = free[i]->measure(Constraints{0, width, 0, room.maxH}, comp);
+            }
+        }
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -305,6 +364,14 @@ struct BoxNode : Node {
         }
     }
 
+    int narrowestWidth() const override {
+        int widest = 0;
+        for (const Node* ch : flatChildren_) {
+            widest = std::max(widest, ch->narrowestWidth());
+        }
+        return narrowestAround(widest);
+    }
+
     void draw(Canvas&) override {}
 };
 
@@ -328,12 +395,14 @@ struct ThemeNode : BoxNode {
 };
 
 // ---------------------------------------------------------------------------
-// TextNode
+// TextNode — wraps to the width it is offered.
 // ---------------------------------------------------------------------------
 struct TextNode : Node {
     std::string text;
     Font font;
     Color color;
+    std::optional<int> maxLines;
+    TextAlign align = TextAlign::Start;
 
     TextNode(Modifier m, std::string text_, Font font_ = {}, Color color_ = Colors::text)
         : Node(NodeKind::Text, std::move(m)),
@@ -344,14 +413,31 @@ struct TextNode : Node {
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
         const auto& o = static_cast<const TextNode&>(src);
+        if (text != o.text || font != o.font || maxLines != o.maxLines || align != o.align) {
+            m_whole.reset();
+            m_wrapped.reset();
+        }
         text = o.text;
         font = o.font;
         color = o.color;
+        maxLines = o.maxLines;
+        align = o.align;
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
-        const Size t = comp.measureText(text, font);
-        Size r = measureWithModifier(mod, c, [&](const Constraints&) { return t; });
+        Size r = measureWithModifier(mod, c, [&](const Constraints& room) {
+            if (!m_whole) {
+                m_whole = comp.measureText(text, font);
+            }
+            const bool linesFit = !maxLines || text.find('\n') == std::string::npos;
+            // With no width at all, nothing can be seen: a line for each character
+            // would only make the parent tall.
+            m_showsWhole = room.maxW <= 0 || (m_whole->w <= room.maxW && linesFit);
+            if (!m_showsWhole && (!m_wrapped || m_wrapped->width != room.maxW)) {
+                m_wrapped = wrap(room.maxW, comp);
+            }
+            return m_showsWhole ? *m_whole : m_wrapped->size;
+        });
         measuredSize = r;
         return r;
     }
@@ -360,8 +446,56 @@ struct TextNode : Node {
         bounds = {x, y, measuredSize.w, measuredSize.h};
     }
 
+    int narrowestWidth() const override {
+        // Room for a few letters, or the text is of no use.
+        return narrowestAround(std::min(m_whole ? m_whole->w : 0, static_cast<int>(font.size * 3)));
+    }
+
     void draw(Canvas& cv) override {
-        cv.drawText(text, font, color, bounds.x + mod.padLeft(), bounds.y + mod.padTop());
+        const std::string& shown = m_showsWhole ? text : m_wrapped->text;
+        const int x = bounds.x + mod.padLeft();
+        const int y = bounds.y + mod.padTop();
+        if (align == TextAlign::Start) {
+            cv.drawText(shown, font, color, x, y);
+            return;
+        }
+        // Each line on its own, as each starts somewhere else.
+        const int room = bounds.w - mod.padLeft() - mod.padRight();
+        const int height = m_showsWhole ? m_whole->h : m_wrapped->size.h;
+        const int count = 1 + static_cast<int>(std::ranges::count(shown, '\n'));
+        std::string_view rest = shown;
+        for (int line = 0; line < count; ++line) {
+            const std::string_view words = rest.substr(0, rest.find('\n'));
+            rest.remove_prefix(std::min(words.size() + 1, rest.size()));
+            const int offset = detail::alignedOffset(align, room, cv.measureText(words, font).w);
+            cv.drawText(words, font, color, x + offset, y + height * line / count);
+        }
+    }
+
+private:
+    // The lines of the text, with a '\n' between, and the width they were made for.
+    struct Wrapped {
+        int width;
+        std::string text;
+        Size size;
+    };
+    // Both are kept, as finding the lines measures the text many times, and a Row
+    // may ask for both in one layout.
+    std::optional<Size> m_whole;
+    std::optional<Wrapped> m_wrapped;
+    bool m_showsWhole = true;
+
+    Wrapped wrap(int width, Composer& comp) const {
+        const std::vector<std::string> lines =
+            detail::breakLines(text, width, maxLines, [&](std::string_view line) {
+                return comp.measureText(line, font).w;
+            });
+        std::string joined = lines.front();
+        for (std::size_t i = 1; i < lines.size(); ++i) {
+            joined += '\n' + lines[i];
+        }
+        const Size size = comp.measureText(joined, font);
+        return {width, std::move(joined), size};
     }
 };
 
