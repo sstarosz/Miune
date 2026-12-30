@@ -458,6 +458,32 @@ Dialog(asking,
 - `if (co_await ask("Delete?"))`: short for a yes or no, but it does not fit a form.
 - A window of the desktop: it could leave the app's window, but needs code for each platform.
 
+## A split keeps the size of each pane in a state of the app
+
+```cpp
+SplitRow(Pane(listWidth, {.min = 120}, FileList),
+         Pane(Editor))
+```
+
+**Why**
+
+- The size is written once. The app can save it, and start with it.
+- One pane has no size and takes the rest, so the panes always fill the window. No such pane, or
+  two, does not compile.
+- Only the user changes the state. In a small window the panes shrink, and come back as they were.
+
+**What it gives up**
+
+- A pane can't be hidden: the panes are known when the app is compiled.
+- Two equal halves don't stay equal when the window grows.
+
+**Not chosen**
+
+- `Divider(listWidth)` between two children of a `Row`: the width is written twice, also in
+  `Modifier{}.width(listWidth)`, and nothing checks that both are the same.
+- A share from 0 to 1: a list at the side would grow with the window.
+- `.resizable` on `SidePanel`: no divider between a plot and a table.
+
 ## A table shows the app's own objects, a field in each column
 
 ```cpp

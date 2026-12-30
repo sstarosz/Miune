@@ -105,6 +105,19 @@ so an idle window costs **zero** GPU work.
       Content(Modifier{}.weight(1)),
       SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
   ```
+- **SplitRow** and **SplitColumn** — panes with a divider to drag between them.
+  Each pane has its size in a `State<int>`, except the one that takes the rest,
+  also when the window grows. A program with no such pane, or two, does not
+  compile. A split can be in a pane of another one:
+  ```cpp split
+  auto listWidth = watch(220);
+  auto logHeight = watch(120);
+  return SplitRow(Pane(listWidth, {.min = 140, .max = 400}, FileList),
+                  Pane(SplitColumn(Pane(Editor),
+                                   Pane(logHeight, Log))));
+  ```
+  In a window too small for them the panes shrink, and come back as they were.
+  Tab goes to a divider; the arrow keys, Home and End move it.
 - **Checkbox** — a box with a check mark and its label; a click on either, or
   Space, toggles it. For options to include, such as which runs to show:
   ```cpp checkbox
@@ -170,7 +183,7 @@ so an idle window costs **zero** GPU work.
   of them.
 - **Layout** — Compose-style two-pass measure/place with `Constraints`;
   `Column` / `Row` (with `weight` distribution) / `Box` / `Text` /
-  `Button` / `Grid` / `Spacer` / `Switch` / `TextField` / `TextArea` /
+  `Button` / `Grid` / `SplitRow` / `SplitColumn` / `Spacer` / `Switch` / `TextField` / `TextArea` /
   `ScrollColumn` / `ScrollRow` / `LazyColumn` / `Slider` / `Dropdown` /
   `SegmentedButtons` / `RadioGroup` / `DrawArea` / `LinePlot`.
 - **Input** — hit-testing from the layout tree, hover/press visual states,

@@ -139,6 +139,45 @@ Element PlotWithSettings(SidePanelMode mode, bool open) {
                }));
 }
 
+// The panes of the split scenes: the recordings, the one selected, its events.
+Element RecordingList() {
+    const Theme& t = currentTheme();
+    return Column(Modifier{}.fillMaxWidth().fillMaxHeight().background(t.surface).padding(8),
+                  Text("Recordings", {.font = t.labelFont, .color = t.textSecondary}, Modifier{}.padding(8, 4)),
+                  ForEach(std::vector<std::string>{"Monday morning", "Monday evening", "Tuesday"},
+                          keyedBy(std::identity{}),
+                          [t](const std::string& name) -> Element {
+                              const bool selected = name == "Monday evening";
+                              return Row(Modifier{}
+                                             .fillMaxWidth()
+                                             .padding(8, 6)
+                                             .cornerRadius(6)
+                                             .background(selected ? t.primary.withAlpha(30)
+                                                                  : Colors::transparent),
+                                         Text(name));
+                          }));
+}
+Element SpeedPlot() {
+    return Box(
+        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().surface).padding(10),
+        LinePlot({Wave("Speed", 35, 20), Wave("Slope", 20, 30)},
+                 Modifier{}.fillMaxWidth().fillMaxHeight()));
+}
+Element EventTable() {
+    return Box(
+        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().surface).padding(10),
+        Table({{"Event"}, {"Time", TextAlign::End}},
+              {{"Started", "0:12"}, {"Highest speed", "0:31"}, {"Stopped", "0:58"}},
+              Modifier{}.fillMaxWidth()));
+}
+
+Element RecordingBrowser() {
+    auto listWidth = watch(180);
+    auto eventsHeight = watch(140);
+    return SplitRow(Pane(listWidth, {.min = 120}, RecordingList),
+                    Pane({.min = 200}, SplitColumn(Pane(SpeedPlot), Pane(eventsHeight, EventTable))));
+}
+
 // A card of the gallery in the grid scene: a colored picture, a title, a line.
 Element Card(std::string title, std::string line, Color color) {
     const Theme& t = currentTheme();
@@ -651,6 +690,14 @@ std::vector<Scene> Scenes() {
                  Text("Drag the chart to move it\nTurn the wheel to zoom",
                       {.color = t.textSecondary, .align = TextAlign::Center},
                       Modifier{}.fillMaxWidth()));
+         }},
+        {"split", 760, 400, RecordingBrowser},
+        {"split-dragged", 760, 400, RecordingBrowser,
+         // The divider of the list, held 100 to the right of where it was.
+         [](OffscreenView& v) {
+             v.composer().handleMouseMove(200, 120);
+             v.composer().handleMouseDown(200, 120);
+             v.composer().handleMouseMove(300, 120);
          }},
         {"plot-band-sides", 640, 300,
          [] {
