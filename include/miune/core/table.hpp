@@ -13,14 +13,11 @@
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
+#include "miune/core/text_align.hpp"
 #include "miune/core/theme.hpp"
 
 namespace miune {
 inline namespace v1 {
-
-// Where the text of a cell goes: at the start of its column, or at its end,
-// for numbers.
-enum class TextAlign { Start, End };
 
 // A column of a Table: the title in the header row, and where the cells' text
 // goes.
@@ -113,7 +110,7 @@ struct TableNode : Node {
             const Size t = cv.measureText(s, font);
             const bool cut = t.w > r.w;
             if (cut) cv.pushClip(r);
-            const int x = columns[j].align == TextAlign::End && !cut ? r.right() - t.w : r.x;
+            const int x = r.x + (cut ? 0 : detail::alignedOffset(columns[j].align, r.w, t.w));
             cv.drawText(s, font, color, x, y + (h - t.h) / 2);
             if (cut) cv.popClip();
         }

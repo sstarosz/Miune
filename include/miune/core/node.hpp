@@ -1,6 +1,7 @@
 // Miune — scene nodes: the widget instances that form the UI tree.
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <string>
@@ -51,6 +52,16 @@ public:
     // Compose-style two-pass layout.
     virtual Size measure(const Constraints& c, Composer& comp) = 0;
     virtual void place(int x, int y) = 0;   // sets the absolute bounds rect
+
+    // Asked by a Row after measure() with no limit on the width: how narrow the
+    // node can get when there is less room, by wrapping the text in it.
+    virtual int narrowestWidth() const { return measuredSize.w; }
+    // The same for a node around content that can be as narrow as `content`.
+    int narrowestAround(int content) const {
+        const bool fixed = mod.size_ && mod.size_->w >= 0;
+        return fixed ? measuredSize.w
+                     : std::min(measuredSize.w, content + mod.padLeft() + mod.padRight());
+    }
 
     // Widget-specific content drawing (modifier backdrop/border handled by
     // Composer::drawNode).

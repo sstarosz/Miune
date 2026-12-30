@@ -198,9 +198,8 @@ struct Modifier {
     // the weighted ones split the width (Column: height) that is left, in
     // proportion to their weights, whatever the size of their content. Where
     // there is no limit, as along a ScrollColumn, weight() does nothing.
-    // A Row measures a child without weight() with no limit on the width (a
-    // Column, on the height), so fillMaxWidth() does nothing on a child of a
-    // Row, and fillMaxHeight() nothing on a child of a Column.
+    // A child without weight() gets the width it wants. When a Row is too narrow
+    // for all of them, the texts in it wrap, the widest first.
     Modifier& weight(float w) { weight_ = w; return *this; }
     Modifier& fillMaxWidth() { fillMaxWidth_ = true; fillFraction_ = 1.f; return *this; }
     // Compose-style partial fill: width = fraction * max width.

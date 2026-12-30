@@ -18,7 +18,8 @@
 //   Element Screen() {
 //       return Column(
 //           Modifier{}.fillMaxWidth().padding(16),
-//           Text("Hello", Font{"Segoe UI", 24, FontWeight::Bold}, Colors::primary),
+//           Text("Hello",
+//                {.font = Font{"Segoe UI", 24, FontWeight::Bold}, .color = Colors::primary}),
 //           TelemetryRow,                            // auto recomposition boundary
 //           If(show, Spacer(Modifier{}.size(0, 8))),  // conditional content
 //           For(4, [](int) -> Element { return Text("row"); })  // loops
@@ -115,12 +116,32 @@ private:
 // Leaf widget builders — plain expressions, no scope.
 // ---------------------------------------------------------------------------
 
-// Text. Where the width is limited, as in a Column, it wraps between words. A
-// child of a Row has no limit unless it has a weight or a width.
-inline Element Text(std::string_view text, Font font = currentTheme().bodyFont,
-                    Color color = currentTheme().text, Modifier m = {}) {
-    return Element(std::make_unique<TextNode>(std::move(m), std::string(text),
-                                              std::move(font), color));
+// How a text looks. What is left out comes from the theme.
+struct TextOptions {
+    Font font = currentTheme().bodyFont;
+    Color color = currentTheme().text;
+    TextAlign align = TextAlign::Start;           // of each line; fillMaxWidth() gives room
+    std::optional<int> maxLines = std::nullopt;   // then "…"; none: as many as it takes
+};
+
+// Text. It wraps where the width is limited, as in a Column or a full Row:
+//
+//   Text("Connected")
+//   Text("Too hot", {.color = Colors::danger})
+//   Text(file.name, {.maxLines = 1}, Modifier{}.weight(1))
+inline Element Text(std::string_view text, TextOptions options = {}, Modifier m = {}) {
+    auto node = std::make_unique<TextNode>(std::move(m), std::string(text),
+                                           std::move(options.font), options.color);
+    node->align = options.align;
+    node->maxLines = options.maxLines;
+    return Element(std::move(node));
+}
+
+// Text("Name", Modifier{}.width(80)). A template, so that Text("Name", {...})
+// always means TextOptions.
+template <std::same_as<Modifier> M>
+inline Element Text(std::string_view text, M m) {
+    return Text(text, TextOptions{}, std::move(m));
 }
 
 // A text with values in it, as in std::format; a wrong format does not compile:
@@ -136,29 +157,12 @@ inline Element Text(std::format_string<First, Rest...> text, First&& first, Rest
 
 // A heading, in the title font of the theme:   Title("Device")
 inline Element Title(std::string_view text, Modifier m = {}) {
-    return Text(text, currentTheme().titleFont, currentTheme().text, std::move(m));
+    return Text(text, {.font = currentTheme().titleFont}, std::move(m));
 }
 template <typename First, typename... Rest>
     requires std::formattable<std::remove_cvref_t<First>, char>
 inline Element Title(std::format_string<First, Rest...> text, First&& first, Rest&&... rest) {
     return Title(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
-}
-
-struct TextOptions {
-    std::optional<int> maxLines = std::nullopt;   // then "…"; none: as many as it takes
-    Font font = currentTheme().bodyFont;
-    Color color = currentTheme().text;
-};
-
-// Text that ends in "…" when it does not fit:
-//
-//   Text(file.name, {.maxLines = 1})
-//   Text(note.body, {.maxLines = 2, .color = t.textSecondary}, Modifier{}.weight(1))
-inline Element Text(std::string_view text, TextOptions options, Modifier m = {}) {
-    auto node = std::make_unique<TextNode>(std::move(m), std::string(text),
-                                           std::move(options.font), options.color);
-    node->maxLines = options.maxLines;
-    return Element(std::move(node));
 }
 
 inline Element Button(std::string_view label, Modifier m = {},

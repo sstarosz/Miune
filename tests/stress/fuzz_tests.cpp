@@ -184,10 +184,10 @@ Element SectionCard(CardDataPtr s, int idx) {
         ScrollColumn(
             Modifier{}.key("items-" + std::to_string(idx)).fillMaxWidth().height(48),
             ForEach(s->items.value(), keyedBy(&Item::id), [s](const Item& it) -> Element {
-                return Text(
-                    it.label, currentTheme().captionFont,
-                    currentTheme().textSecondary,
-                    Modifier{}.clickable(
+                return Text(it.label,
+                            {.font = currentTheme().captionFont,
+                              .color = currentTheme().textSecondary},
+                            Modifier{}.clickable(
                         [s, it]() mutable {
                             s->counter = s->counter + it.id + 1;
                         }));

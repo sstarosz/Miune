@@ -135,7 +135,8 @@ int main() {
 
     // A Text in a narrow column: its lines stay in it, one below the other.
     Composer composer(elementRoot([&font] {
-        return Column(Modifier{}.width(120), Text("The ship keeps its heading", font, kBlack));
+        return Column(Modifier{}.width(120), Text("The ship keeps its heading",
+                                                  {.font = font, .color = kBlack}));
     }));
     composer.setMeasureCanvas(&canvas);
     composer.setViewport(kWidth, kHeight);

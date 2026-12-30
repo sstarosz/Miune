@@ -23,7 +23,7 @@ so an idle window costs **zero** GPU work.
       auto count = watch(0);
       return Column(
           Modifier{}.padding(16),
-          Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold}),
+          Text("Count: " + std::to_string(count), {.font = Font{"Segoe UI", 24, FontWeight::Bold}}),
           Button("+1", [count] { count = count + 1; }));
   }
   ```
@@ -110,12 +110,15 @@ so an idle window costs **zero** GPU work.
   NumberField(rate, {.unit = "°/s", .min = 1, .max = 10, .step = 0.5}),
   NumberField(sim.gain(), [](double g) { sim.send(SetGain{g}); }, {.decimals = 3})
   ```
-- **Long text** — `Text` wraps between words where its width is limited, as in
-  a `Column`. In a `Row`, give it a `weight`: a child without one has no limit.
-  `maxLines` cuts it, and the last line ends in "…":
+- **Long text** — `Text` wraps between words, or after a hyphen or a slash,
+  where its width is limited, as in a `Column`. In a `Row` that is full the widest
+  texts wrap first, and buttons keep their size. A `weight` puts what follows at
+  the end of the row. `maxLines` cuts the text, and the last line ends in "…".
+  `align` moves each line within the text, so give it room with `fillMaxWidth()`:
   ```cpp long-text
   Row(Text(file.name, {.maxLines = 1}, Modifier{}.weight(1)), Text(file.size)),
-  Text(note, {.maxLines = 2, .color = currentTheme().textSecondary})
+  Text(file.size, {.align = TextAlign::Center}, Modifier{}.fillMaxWidth()),
+  Text(note, {.color = currentTheme().textSecondary, .maxLines = 2})
   ```
   A no-break space (`\u00a0`) keeps a number with its unit: `"12\u00a0kn"`.
 - **Filling the rest** — in a `Column` with a bounded height, a child with
@@ -231,7 +234,8 @@ static Element ClickCounter() {   // a section: redraws on its own
 static Element Screen() {
     return Column(
         Modifier{}.fillMaxWidth().padding(24),
-        Text("Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold}, Colors::primary),
+        Text("Hello Miune",
+             {.font = Font{"Segoe UI", 26, FontWeight::Bold}, .color = Colors::primary}),
         ClickCounter);                              // placed by name
 }
 
@@ -328,7 +332,7 @@ Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
 Column(Title("Device"),                                         // the theme's title font
        Text("Connected"),                                       // the theme's body font
        Text("{:.1f} °C at {} V", now.celsius, now.volts),       // values, as in std::format
-       Text("Too hot", currentTheme().bodyFont, Colors::danger));   // another font or color
+       Text("Too hot", {.color = Colors::danger}));             // another font or color
 ```
 
 The compiler checks the format: a wrong or a missing value does not compile. A text with no
@@ -465,7 +469,7 @@ groups that read themed defaults. Explicit colors/fonts always win over theme
 defaults. The demo shows a live dark-mode switch.
 
 A theme has four fonts, `titleFont`, `bodyFont`, `labelFont` and `captionFont`, and its text
-colors apart from them: `Text("Live data", currentTheme().titleFont)`.
+colors apart from them: `Text("Live data", {.font = currentTheme().titleFont})`.
 
 ## Error handling
 

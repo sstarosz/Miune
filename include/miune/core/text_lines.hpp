@@ -31,6 +31,37 @@ constexpr std::string_view withoutTrailingSpace(std::string_view text) {
     return text.substr(0, text.find_last_not_of(" \r") + 1);
 }
 
+// Whether a line may end after text[at], a hyphen or a slash: with two letters
+// before it and two after it, so not in "km/h", "-5", "x-axis" or a date.
+constexpr bool canBreakAfter(std::string_view text, std::size_t at) {
+    const auto isIn = [&](std::size_t from, std::string_view set) {
+        return from < text.size() && set.contains(text[from]);
+    };
+    constexpr std::string_view kNoLetter = " -/:.\n";
+    if (!isIn(at, "-/") || at < 2) {
+        return false;
+    }
+    std::size_t before = at - 1;
+    while (before > 0 && utf8IsContinuation(static_cast<std::uint8_t>(text[before]))) {
+        --before;
+    }
+    const std::size_t second = characterStart(text, at + 2);
+    return before > 0 && !isIn(before, kNoLetter) && !isIn(before - 1, kNoLetter) &&
+           second < text.size() && !isIn(at + 1, kNoLetter) && !isIn(at + 1, "0123456789") &&
+           !isIn(second, kNoLetter);
+}
+
+// Where the line that has room for `fitting` bytes of `text` ends.
+constexpr std::size_t lineEnd(std::string_view text, std::size_t fitting) {
+    const std::size_t indent = std::min(text.find_first_not_of(' '), text.size());
+    for (std::size_t end = fitting; end > indent; --end) {
+        if (text[end] == ' ' || canBreakAfter(text, end - 1)) {
+            return end;
+        }
+    }
+    return fitting; // in the middle of a word
+}
+
 // The length of the longest beginning of `text`, in whole characters, that
 // `fits` accepts. If it accepts one, it must accept every shorter one.
 template <typename Fits>
@@ -67,8 +98,9 @@ constexpr std::size_t longestFitting(std::string_view text, const Fits &fits) {
 
 // `text` in lines of at most `maxWidth`, as `widthOf(line)` measures them.
 //
-//   - A line breaks at a space, which is then left out. A word wider than a
-//     whole line breaks between two characters. A '\n' always breaks.
+//   - A line breaks at a space, which is then left out, or after a hyphen or a
+//     slash. A word wider than a whole line breaks between two characters. A
+//     '\n' always breaks.
 //   - With `maxLines`, the last line ends in "…" when there is more text.
 //   - Each line gets at least one character, or the "…", however narrow.
 template <typename WidthOf>
@@ -103,13 +135,7 @@ constexpr std::vector<std::string> breakLines(std::string_view text, int maxWidt
                 }
                 break;
             }
-            std::size_t end = fitting;
-            if (paragraph[end] != ' ') {
-                const std::size_t space = paragraph.rfind(' ', end);
-                if (space != std::string_view::npos && paragraph.find_first_not_of(' ') < space) {
-                    end = space;
-                }
-            }
+            const std::size_t end = lineEnd(paragraph, fitting);
             lines.emplace_back(withoutTrailingSpace(paragraph.substr(0, end)));
             paragraph.remove_prefix(
                 std::min(paragraph.find_first_not_of(' ', end), paragraph.size()));

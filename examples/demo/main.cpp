@@ -35,10 +35,10 @@ static Element CounterCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Counter", currentTheme().labelFont),
+        Text("Counter", {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 6)),
-        Text("Count: " + std::to_string(count), Font{"Segoe UI", 26, FontWeight::Bold},
-             currentTheme().primary),
+        Text("Count: " + std::to_string(count),
+             {.font = Font{"Segoe UI", 26, FontWeight::Bold}, .color = currentTheme().primary}),
         Spacer(Modifier{}.size(0, 12)),
         Row(
             Modifier{}.fillMaxWidth(),
@@ -61,9 +61,9 @@ static Element BonusCard() {
         Row(
             Modifier{}.fillMaxWidth(),
             Column(
-                Text("Bonus features", currentTheme().labelFont),
+                Text("Bonus features", {.font = currentTheme().labelFont}),
                 Text("Conditional content appears when enabled",
-                     currentTheme().captionFont, currentTheme().textSecondary)
+                     {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
             ),
             Spacer(Modifier{}.weight(1)),
             Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
@@ -74,7 +74,7 @@ static Element BonusCard() {
                Modifier{}.fillMaxWidth().background(currentTheme().success.withAlpha(26))
                          .cornerRadius(10).padding(12),
                Text("Bonus row is visible — conditional composition works.",
-                    currentTheme().captionFont, currentTheme().success)
+                    {.font = currentTheme().captionFont, .color = currentTheme().success})
            ))
     );
 }
@@ -95,10 +95,10 @@ static Element ProgressCard() {
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Progress", currentTheme().labelFont),
+            Text("Progress", {.font = currentTheme().labelFont}),
             Spacer(Modifier{}.weight(1)),
             Text(std::to_string((int)(progress * 100.f)) + "%",
-                 currentTheme().captionFont, currentTheme().textSecondary)
+                 {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
         ),
         Spacer(Modifier{}.size(0, 10)),
         Box(
@@ -126,10 +126,10 @@ static Element ItemList() {
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Select an item", currentTheme().labelFont),
+            Text("Select an item", {.font = currentTheme().labelFont}),
             Spacer(Modifier{}.weight(1)),
-            Text("lazy: 1000 items", currentTheme().captionFont,
-                 currentTheme().textSecondary)
+            Text("lazy: 1000 items",
+                 {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
         ),
         Spacer(Modifier{}.size(0, 8)),
         // A LAZY list: 1000 items, only the visible window is composed and
@@ -148,8 +148,8 @@ static Element ItemList() {
                               .cornerRadius(8)
                               .clickable([selected, i] { selected = i; }),
                     Text("Item " + std::to_string(i + 1) + (sel ? "   (selected)" : ""),
-                         currentTheme().captionFont,
-                         sel ? currentTheme().primary : currentTheme().text)
+                         {.font = currentTheme().captionFont,
+                           .color = sel ? currentTheme().primary : currentTheme().text})
                 );
             }
         ),
@@ -160,11 +160,11 @@ static Element ItemList() {
                          .cornerRadius(6),
                Text("Picked item " + std::to_string(flash + 1) +
                         " — coroutine restarted by the key change",
-                    currentTheme().captionFont, currentTheme().primary)
+                    {.font = currentTheme().captionFont, .color = currentTheme().primary})
            )),
         Spacer(Modifier{}.size(0, 4)),
         Text("Each card is its own section — clicking one recomposes only that section.",
-             currentTheme().captionFont, currentTheme().textSecondary)
+             {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
     );
 }
 
@@ -176,14 +176,13 @@ static Element NameCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Type your name", currentTheme().labelFont),
+        Text("Type your name", {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 8)),
         TextField(name, Modifier{}.fillMaxWidth()),
         Spacer(Modifier{}.size(0, 8)),
         Text(n.empty() ? "Hello, stranger — click the field and type."
                        : "Hello, " + n + "!",
-             currentTheme().bodyFont,
-             n.empty() ? currentTheme().textSecondary : currentTheme().primary)
+             {.color = n.empty() ? currentTheme().textSecondary : currentTheme().primary})
     );
 }
 
@@ -196,15 +195,15 @@ static Element NotesCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Notes (multi-line)", currentTheme().labelFont),
+        Text("Notes (multi-line)", {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 8)),
         TextArea(notes, Modifier{}.fillMaxWidth().height(90)),
         Spacer(Modifier{}.size(0, 8)),
         Text(n.empty() ? "Type, press Enter, use the arrows — 0 chars"
                        : std::format("{} chars: {}", n.size(), n),
-             {.maxLines = 1,
-              .font = currentTheme().captionFont,
-              .color = currentTheme().textSecondary})
+             {.font = currentTheme().captionFont,
+              .color = currentTheme().textSecondary,
+              .maxLines = 1})
     );
 }
 
@@ -217,10 +216,10 @@ static Element VolumeCard() {
                   .cornerRadius(12).border(currentTheme().border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Volume", currentTheme().labelFont),
+            Text("Volume", {.font = currentTheme().labelFont}),
             Spacer(Modifier{}.weight(1)),
             Text(std::to_string(static_cast<int>(volume * 100.f)) + "%",
-                 currentTheme().bodyFont, currentTheme().primary)
+                 {.color = currentTheme().primary})
         ),
         Spacer(Modifier{}.size(0, 10)),
         Slider(volume, Modifier{}.fillMaxWidth()),
@@ -278,7 +277,7 @@ static Element MainScreen(State<bool> dark) {
                 Title("Miune"),
                 Spacer(Modifier{}.size(0, 4)),
                 Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
-                     currentTheme().bodyFont, currentTheme().textSecondary)
+                     {.color = currentTheme().textSecondary})
             ),
             Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
         ),
@@ -299,7 +298,7 @@ static Element MainScreen(State<bool> dark) {
         Spacer(Modifier{}.size(0, 12)),
         Text("Esc to close · Tab to navigate · try the buttons, switch, "
              "the name field, notes, and the animated bar",
-             currentTheme().captionFont, currentTheme().textSecondary)
+             {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
     );
 }
 
