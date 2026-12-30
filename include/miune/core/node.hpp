@@ -80,6 +80,9 @@ public:
     // Composer::drawNode).
     virtual void draw(Canvas& cv) = 0;
 
+    // False: the node takes no press and no focus, and neither does what lies under it.
+    virtual bool isEnabled() const { return true; }
+
     // ---- focus / keyboard (implemented by focusable widgets) -------------
     // The Composer routes keyboard input to the focused node; the default
     // implementations ignore it. comp is the routing Composer (for text
