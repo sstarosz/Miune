@@ -697,8 +697,8 @@ static Element Player(State<bool> playing, State<double> speed) {
 
 `ScrollColumn(Modifier{}.fillMaxWidth().height(200), children...)` lays its
 children out with unbounded height, clips them to the viewport, and scrolls
-them with the **mouse wheel** (a scrollbar appears when the content
-overflows). Give it a bounded height (`.height(200)` or `.fillMaxHeight()`);
+them with the **mouse wheel**. When the content overflows, a scrollbar
+appears beside it, and the children get 12 less of the width. Give it a bounded height (`.height(200)` or `.fillMaxHeight()`);
 without one it sizes to its content and has nothing to scroll. Children are
 placed at on-screen positions, so clicks and focus follow what is visible.
 
@@ -725,7 +725,7 @@ is a 1000-item `LazyColumn`.
 
 `ScrollRow` is the horizontal mirror — children are laid out with unbounded
 width, clipped to the viewport, and scrolled with the **horizontal wheel**
-(`WM_MOUSEHWHEEL`) or **Shift+wheel**. The demo's Volume card has a
+(`WM_MOUSEHWHEEL`) or **Shift+wheel**. Its scrollbar takes 12 of the height. The demo's Volume card has a
 horizontally scrollable strip of color swatches.
 
 `Slider(value, {.min = 0, .max = 4, .steps = 3}, Modifier{}.fillMaxWidth())` is a horizontal value slider controlled by the State — clicking
