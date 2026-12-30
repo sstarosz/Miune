@@ -2146,17 +2146,17 @@ inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inheri
         const Rect visible = n.bounds.intersected(clip);
         if (visible.w > 0 && visible.h > 0) overRegions_.emplace_back(&n, visible);
     }
+    const std::size_t scrollbar = scrollbarRegions_.size();
+    if (n.isScrollContainer()) {
+        scrollbarRegions_.push_back({&n, n.bounds.intersected(clip), 0});
+    }
     if (n.contentGroup) {
         Rect inner = n.isScrollContainer() ? n.innerBounds().intersected(clip) : clip;
         if (const auto own = n.childClip()) inner = own->intersected(inner);
-        const std::size_t scrollbar = scrollbarRegions_.size();
-        if (n.isScrollContainer()) {
-            scrollbarRegions_.push_back({&n, n.bounds.intersected(clip), 0});
-        }
         collectHitRegionsGroup(*n.contentGroup, inner, cursor);
-        if (n.isScrollContainer()) {
-            scrollbarRegions_[scrollbar].hitRegionsBelow = std::ssize(hitRegions_);
-        }
+    }
+    if (n.isScrollContainer()) {
+        scrollbarRegions_[scrollbar].hitRegionsBelow = std::ssize(hitRegions_);
     }
 }
 

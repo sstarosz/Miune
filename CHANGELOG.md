@@ -48,6 +48,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **`TextColumn`:** the column of a `Table` of plain text is now called `TextColumn`;
+  `TableColumn` is a column of a table of objects. `Table({{"Name"}, ...}, rows)` stays.
 - **One order for arguments:** what an element shows, its options, the `Modifier`, then its
   children. `LinePlot(series, options, m)`, `Image(bitmap, scale, m)`,
   `Slider(value, {.min = 0, .max = 4}, m)`, `LazyColumn(count, height, m, row)` and
@@ -107,6 +109,13 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Tables of objects:** `Table(opened, recordings, keyedBy(&Recording::id), TableColumn("Name",
+  &Recording::name), ...)` shows a field of each object in a column. A click on a header
+  sorts, a click or the arrow keys select a row, and the rows scroll below the header.
+  `styledBy(function)` gives a cell its text color, background and border, or a whole row
+  its colors, and
+  `{.evenRows = color}` colors every second row.
+  The new example `miune_table_demo` shows it.
 - **Dialog:** `Dialog(asking, {.title = "Delete the route?"}, Text(...), DialogButton("Cancel"),
   DialogButton("Delete", deleteRoute, ButtonStyle::Danger))`, over the window until it is
   answered. `Node::isModal()` does it, for any element.
