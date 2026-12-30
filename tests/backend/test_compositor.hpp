@@ -25,6 +25,8 @@
 #include <vector>
 
 #include "miune/core/canvas.hpp"
+#include "fractional-scale-v1-server-protocol.h"
+#include "viewporter-server-protocol.h"
 #include "xdg-shell-server-protocol.h"
 
 namespace miune_test {
@@ -51,6 +53,8 @@ public:
         offer<&wl_subcompositor_interface, subcompositorRequests>(1);
         offer<&xdg_wm_base_interface, shellRequests>(2);
         offer<&wl_seat_interface, seatRequests>(8);
+        offer<&wp_viewporter_interface, viewporterRequests>(1);
+        offer<&wp_fractional_scale_manager_v1_interface, scaleRequests>(1);
 
         m_wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
         m_wakeSource = wl_event_loop_add_fd(
@@ -146,6 +150,19 @@ public:
     // ---- the window -----------------------------------------------------------
     void resize(int width, int height) {
         call([=, this] { configure(width, height); });
+    }
+    // Of the screen the window is on.
+    void setScale(double scale) {
+        call([=, this] {
+            wp_fractional_scale_v1_send_preferred_scale(m_scale,
+                                                        static_cast<std::uint32_t>(scale * 120));
+        });
+    }
+    // The size the window asks to be shown in, whatever its pixels.
+    std::pair<int, int> shownSize() {
+        std::pair<int, int> size;
+        call([&] { size = m_shownSize; });
+        return size;
     }
     void askToClose() {
         call([this] { xdg_toplevel_send_close(m_toplevel); });
@@ -340,6 +357,43 @@ private:
         return &requests;
     }
 
+    static const void* viewporterRequests() {
+        static const struct wp_viewporter_interface requests = {
+            .destroy = destroy,
+            .get_viewport =
+                [](wl_client* client, wl_resource* from, std::uint32_t id, wl_resource* surface) {
+                    static const struct wp_viewport_interface ofWindow = {
+                        .destroy = destroy,
+                        .set_source = ignore,
+                        .set_destination =
+                            [](wl_client*, wl_resource* viewport, std::int32_t width,
+                               std::int32_t height) {
+                                Surface& target = surfaceOf(viewport);
+                                if (&target == target.compositor->m_window)
+                                    target.compositor->m_shownSize = {width, height};
+                            },
+                    };
+                    add(client, &wp_viewport_interface, versionOf(from), id, &ofWindow,
+                        &surfaceOf(surface));
+                },
+        };
+        return &requests;
+    }
+
+    static const void* scaleRequests() {
+        static const struct wp_fractional_scale_manager_v1_interface requests = {
+            .destroy = destroy,
+            .get_fractional_scale =
+                [](wl_client* client, wl_resource* from, std::uint32_t id, wl_resource*) {
+                    static const struct wp_fractional_scale_v1_interface scale = {.destroy =
+                                                                                      destroy};
+                    self(from).m_scale = add(client, &wp_fractional_scale_v1_interface,
+                                             versionOf(from), id, &scale, &self(from));
+                },
+        };
+        return &requests;
+    }
+
     static const void* seatRequests() {
         static const struct wl_seat_interface requests = {
             .get_pointer =
@@ -498,6 +552,8 @@ private:
     wl_resource* m_toplevel = nullptr;
     wl_resource* m_pointer = nullptr;
     wl_resource* m_keyboard = nullptr;
+    wl_resource* m_scale = nullptr;
+    std::pair<int, int> m_shownSize;
     bool m_configured = false;
     bool m_keyboardInside = false;
     bool m_hidden = false;

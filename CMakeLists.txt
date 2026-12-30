@@ -125,6 +125,10 @@ elseif(MIUNE_HAS_VULKAN)
   target_link_libraries(miune_app
     PUBLIC Miune::core
     PRIVATE Miune::vulkan PkgConfig::MIUNE_WINDOW $<BUILD_INTERFACE:miune_warnings>)
+  include(MiuneWayland)
+  miune_wayland_protocol(miune_app client-header
+    stable/viewporter/viewporter.xml
+    staging/fractional-scale/fractional-scale-v1.xml)
 endif()
 if(TARGET miune_app)
   add_library(Miune::app ALIAS miune_app)
