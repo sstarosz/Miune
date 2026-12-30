@@ -24,7 +24,7 @@
 //
 // The host drives it: App calls Composer::runCoroutines() before each frame and when the
 // next one is due (Composer::nextCoroutineDeadlineMs()), or on every tick of a fixed
-// AppConfig::timerIntervalMs.
+// AppOptions::timerIntervalMs.
 
 #pragma once
 

@@ -651,7 +651,7 @@ static void test_dsl_draw() {
 }
 
 // elementRoot also accepts a pre-built or already-deferred Element (the form
-// used by App(Modifier{...}, root)). Both must materialize the same tree.
+// used by App({...}, root)). Both must materialize the same tree.
 static void test_dsl_element_root() {
     RecordingCanvas cv;
     // Deferred root (like passing a section function to App).

@@ -17,7 +17,7 @@ equivalent, with real code from both sides. It assumes Jetpack Compose
 | Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
 | Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
 | Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `WithTheme(theme, ...)` + `currentTheme()` |
-| Host loop | Android framework / Compose Desktop `Window` | `App(Modifier{}.title(...).size(...), Root).run()` |
+| Host loop | Android framework / Compose Desktop `Window` | `App({.title = .., .width = ..}, Root).run()` |
 
 ---
 
@@ -196,7 +196,7 @@ Both implement the same two-pass model:
 
 | Jetpack Compose | Miune |
 |-----------------|------------|
-| `setContent { }` on an Activity | `App(Modifier{}.title(...), Root).run()` |
+| `setContent { }` on an Activity | `App({.title = ..}, Root).run()` |
 | recomposition scheduled by the frame clock | recomposition runs inside `Composer::update()` on `WM_PAINT`; the window wakes itself when a coroutine is due |
 | `LaunchedEffect { }` / coroutines | `startSectionCoroutine(fn, args...)`, again when an argument changes — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
 | `runOnUiThread { }` | `app.post(fn)` |

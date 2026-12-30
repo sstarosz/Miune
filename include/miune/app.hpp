@@ -6,64 +6,50 @@
 // window costs zero GPU work.
 #pragma once
 
+#include <concepts>
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "miune/core/composer.hpp"
 #include "miune/core/element.hpp"
 
 namespace miune { inline namespace v1 {
 
-struct AppConfig {
+// What draws the window.
+enum class Backend {
+    Vulkan, // without it, App on Windows falls back to Direct2D and reports it
+    D2D,    // Direct2D (Windows only)
+};
+
+struct AppOptions {
     std::string title = "Miune";
-    int width = 960;      // logical DIPs
-    int height = 640;     // logical DIPs
-    Composer::RootFn root;                            // the root section
-    // How startSectionCoroutine's delay()/withFrameMillis() are driven:
-    //   0  = automatic: the window wakes up when the next coroutine is due (at
-    //        display-like rate for frame waiters), and not at all without one
-    //   >0 = fixed tick: coroutines only advance every timerIntervalMs
-    int timerIntervalMs = 0;
+    int width = 960; // of the content, in DIPs
+    int height = 640;
     Backend backend = Backend::Vulkan;
-    // Runtime error reporting (coroutine/section/click-handler exceptions,
-    // backend failures). Default: printed to stderr.
+    // 0: coroutines run when they are due. More: only every so many milliseconds.
+    int timerIntervalMs = 0;
+    // Told about an exception in the app's code or a failing backend. Without
+    // it, they are printed to stderr.
     Composer::ErrorHandler onError;
 };
 
-namespace detail {
-// Builds an AppConfig from a Modifier (title/size/timer/backend) + an adapted root.
-inline AppConfig configFromModifier(const Modifier& m, Composer::RootFn root) {
-    AppConfig cfg;
-    cfg.title = m.title_;
-    if (m.size_) {
-        cfg.width = m.size_->w;
-        cfg.height = m.size_->h;
-    }
-    cfg.root = std::move(root);
-    cfg.timerIntervalMs = m.timerIntervalMs_;
-    cfg.backend = m.backend_;
-    return cfg;
-}
-} // namespace detail
-
+// A window that shows a screen, a function that returns an Element:
+//
+//   int main() {
+//       return App({.title = "Hello", .width = 640, .height = 480}, MainScreen).run();
+//   }
+//
+// A screen that takes arguments goes in with them: elementRoot(MainScreen, speed).
 class App {
 public:
-    explicit App(AppConfig cfg);
+    App(AppOptions options, Composer::RootFn root);
+    template <typename Screen>
+        requires(!std::convertible_to<Screen, Composer::RootFn>)
+    App(AppOptions options, Screen&& screen)
+        : App(std::move(options), elementRoot(std::forward<Screen>(screen))) {}
     ~App();
-
-    // DSL form — the window config lives on a Modifier and the second
-    // argument is the "main window" section: a function name, a lambda, a
-    // pre-built Element, or an already-adapted RootFn.
-    //
-    //   return App(Modifier{}.title("Hello").size(640, 480)
-    //                        .timerIntervalMs(50), MainScreen).run();
-    //
-    // The low-level App(AppConfig) form remains available for host-loop work.
-    App(Modifier cfg, Composer::RootFn root)
-        : App(detail::configFromModifier(cfg, std::move(root))) {}
-    template <typename F>
-    App(Modifier cfg, F&& root) : App(cfg, elementRoot(std::forward<F>(root))) {}
 
     App(const App&) = delete;
     App& operator=(const App&) = delete;

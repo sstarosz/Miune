@@ -298,14 +298,15 @@ static Element Screen() {
 
 int main() {
     return App(
-        Modifier{}.title("My App").size(640, 480),   // window config on a Modifier
-        Screen                                        // root section
+        {.title = "My App", .width = 640, .height = 480},   // the window
+        Screen                                              // the root section
     ).run();
 }
 ```
 
-Window config (title/size/timer) lives on a `Modifier`; the root is any
-section (function name, lambda, pre-built `Element`, or adapted `RootFn`).
+The window's settings are `AppOptions`: `title`, `width` and `height`, `backend`,
+`timerIntervalMs` and `onError`. The root is any section (function name, lambda, pre-built
+`Element`, or adapted `RootFn`).
 
 Rules of the road:
 
@@ -360,7 +361,7 @@ Rules of the road:
   counts; `shown` goes in as the state itself, so the coroutine can write it. A lambda works too.
   `co_await delay(ms)` waits, and `co_await withFrameMillis()` or `withFrameNanos()` waits for the
   next frame. The window goes on meanwhile, and wakes up by itself when a coroutine is due; set
-  `.timerIntervalMs(ms)` only if you want a fixed tick instead. Slow work in it holds up the window: use a [section thread](#threads-that-belong-to-a-section) for that.
+  `.timerIntervalMs` only if you want a fixed tick instead. Slow work in it holds up the window: use a [section thread](#threads-that-belong-to-a-section) for that.
 - **State scoping** — UI state lives in its section via
   `watch(...)` (e.g. a counter's value). With coroutines inside the
   composition (`startSectionCoroutine`/`delay`/`withFrameMillis`) there is usually
@@ -378,7 +379,7 @@ Rules of the road:
 - `elementRoot` reuses the exact `emit`/`scopedContent`/`section` machinery,
   so targeted recomposition, `keep`, reconciliation, and dependency
   tracking behave identically (verified by `tests/unit/dsl_tests.cpp`). It also has
-  an argument form — `cfg.root = elementRoot(MainScreen, passes, groups, ...)`
+  an argument form — `App({}, elementRoot(MainScreen, passes, groups, ...))`
   — so `main()` needs no lambda wrapper for the root.
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
@@ -544,7 +545,7 @@ colors apart from them: `Text("Live data", {.font = currentTheme().titleFont})`.
 
 User code that throws — inside a `startSectionCoroutine` body, a section body, or
 a `clickable(...)` or `pointerInput(...)` handler — is caught by the engine instead
-of crashing the app. The error is reported through `AppConfig::onError` (or
+of crashing the app. The error is reported through `AppOptions::onError` (or
 `Composer::setErrorHandler(...)`); the default handler prints to stderr. A
 throwing section leaves the last committed tree on screen and is retried on
 the next frame; a throwing coroutine is cancelled and never resumed; a throwing
@@ -1375,7 +1376,7 @@ int main() {
     const CrossThreadState<float> knots(0.f);
     std::atomic<bool> stop{false};
     std::thread sensor([&] { while (!stop) knots = readSensor(); });
-    const int code = App(Modifier{}.title("Speed"), elementRoot(Speed, knots)).run();
+    const int code = App({.title = "Speed"}, elementRoot(Speed, knots)).run();
     stop = true;
     sensor.join();
     return code;
@@ -1489,10 +1490,7 @@ using namespace miune;
 
 int main() {
     const State<int> count{0};   // observable state
-    AppConfig cfg;
-    cfg.title = "My app";
-    cfg.width = 640; cfg.height = 480;
-    cfg.root = [count](ComposeScope& s) {
+    const auto screen = [count](ComposeScope& s) {
         Column(s, Modifier{}.fillMaxWidth().padding(24), [count](ComposeScope& c) {
             Text(c, "Hello Miune", Font{"Segoe UI", 26, FontWeight::Bold});
             Button(c, "Click me", Modifier{}.clickable([count] {
@@ -1502,7 +1500,7 @@ int main() {
                 Text(c, "More than three clicks!", Font{"Segoe UI", 14}, Colors::success);
         });
     };
-    return App(std::move(cfg)).run();   // message loop
+    return App({.title = "My app", .width = 640, .height = 480}, screen).run();
 }
 ```
 
@@ -1550,7 +1548,7 @@ target_link_libraries(app PRIVATE Miune::core)    # header-only core, any platfo
   `Miune::core` and the system libraries with it.
 - `Miune::vulkan`: the Vulkan canvas, present when the package was built with the Vulkan SDK.
   The config file finds Vulkan for you. `App` draws with it; where Vulkan cannot start,
-  Direct2D draws and `onError` is told. `.backend(Backend::D2D)` asks for Direct2D.
+  Direct2D draws and `onError` is told. `{.backend = Backend::D2D}` asks for Direct2D.
 - `MIUNE_VERSION_*` macros live in `<miune/version.hpp>`, generated from the
   CMake project version. `MIUNE_VERSION_STRING` carries the pre-release
   marker, so `main` reads "0.2.0-dev" and a release "0.2.0".

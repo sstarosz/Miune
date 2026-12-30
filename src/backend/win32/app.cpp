@@ -32,7 +32,7 @@ namespace miune { inline namespace v1 {
 
 namespace {
 constexpr wchar_t kClassName[] = L"MiuneWindow";
-constexpr UINT_PTR kTickTimer = 1;     // fixed tick (AppConfig::timerIntervalMs)
+constexpr UINT_PTR kTickTimer = 1;     // fixed tick (AppOptions::timerIntervalMs)
 constexpr UINT_PTR kCoroutineTimer = 2;   // one-shot: the next coroutine is due
 constexpr UINT_PTR kPostTimer = 3;     // looks for more posted functions
 constexpr UINT kPostedMessage = WM_APP + 1;   // the first one was posted
@@ -212,7 +212,7 @@ HCURSOR cursorHandle(Cursor c, UINT dpi) {
 } // namespace
 
 struct App::Window {
-    explicit Window(AppConfig cfg);
+    Window(AppOptions options, Composer::RootFn root);
     ~Window();
 
     int run();
@@ -231,7 +231,7 @@ struct App::Window {
     int toDipX(int px) const;
     int toDipY(int py) const;
 
-    AppConfig cfg_;
+    AppOptions cfg_;
     HWND hwnd_ = nullptr;
     std::unique_ptr<Canvas> canvas_;
     Composer composer_;
@@ -243,7 +243,8 @@ struct App::Window {
     int viewportH_ = 0;
 };
 
-App::Window::Window(AppConfig cfg) : cfg_(std::move(cfg)), composer_(cfg_.root) {
+App::Window::Window(AppOptions options, Composer::RootFn root)
+    : cfg_(std::move(options)), composer_(std::move(root)) {
     if (cfg_.onError) composer_.setErrorHandler(std::move(cfg_.onError));
     // The canvas provides both rendering and text measurement.
     // Text measurement must use the real metrics for BOTH layout and
@@ -285,13 +286,15 @@ int App::Window::run() {
     }
 
     const UINT dpi = GetDpiForSystem();
-    const int widthPx = MulDiv(cfg_.width, static_cast<int>(dpi), 96);
-    const int heightPx = MulDiv(cfg_.height, static_cast<int>(dpi), 96);
+    RECT frame{0, 0, MulDiv(cfg_.width, static_cast<int>(dpi), 96),
+               MulDiv(cfg_.height, static_cast<int>(dpi), 96)};
+    // CreateWindowExW takes the size with the title bar and the borders.
+    AdjustWindowRectExForDpi(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
 
     const std::wstring title = utf8ToWide(cfg_.title);
     hwnd_ = CreateWindowExW(0, kClassName, title.c_str(),
                             WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                            widthPx, heightPx, nullptr, nullptr, hInst, this);
+                            frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, hInst, this);
     if (!hwnd_) {
         std::fprintf(stderr, "CreateWindowExW failed: %lu\n", GetLastError());
         return 1;
@@ -636,7 +639,8 @@ int App::Window::toDipY(int py) const {
     return MulDiv(py, 96, static_cast<int>(dpi));
 }
 
-App::App(AppConfig cfg) : window_(std::make_unique<Window>(std::move(cfg))) {}
+App::App(AppOptions options, Composer::RootFn root)
+    : window_(std::make_unique<Window>(std::move(options), std::move(root))) {}
 App::~App() = default;
 
 int App::run() {

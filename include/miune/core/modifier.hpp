@@ -20,13 +20,6 @@
 
 namespace miune { inline namespace v1 {
 
-// Which GPU canvas renders the window (host config carried by the Modifier;
-// consumed by App, ignored by widgets).
-enum class Backend {
-    Vulkan,   // the default; without it, App on Windows falls back to Direct2D and reports it
-    D2D,      // Direct2D (Windows only)
-};
-
 // Where a child sits in a Box, on both axes: across (Start, Center, End) and
 // down (Top, Center, Bottom). In a Row only the vertical part counts; in a
 // Column only the horizontal one.
@@ -78,9 +71,6 @@ struct Modifier {
     bool  fillMaxHeight_ = false;
     float fillFraction_ = 1.f;       // fraction of max width for fillMaxWidth(f)
     std::string key_;                // stable identity hint for reconciliation
-    std::string title_ = "Miune"; // app/window title (App only)
-    int timerIntervalMs_ = 0;          // app periodic tick, ms (App only)
-    Backend backend_ = Backend::Vulkan;  // app rendering backend (App only)
 
     // ---- fluent builders ----
     Modifier& padding(int l, int t, int r, int b) { padding_ = PaddingSpec{l, t, r, b}; return *this; }
@@ -230,11 +220,6 @@ struct Modifier {
     }
     Modifier& fillMaxHeight() { fillMaxHeight_ = true; return *this; }
     Modifier& key(std::string k) { key_ = std::move(k); return *this; }
-
-    // App/window config — consumed by App, ignored by widgets.
-    Modifier& title(std::string t) { title_ = std::move(t); return *this; }
-    Modifier& timerIntervalMs(int ms) { timerIntervalMs_ = ms; return *this; }
-    Modifier& backend(Backend b) { backend_ = b; return *this; }
 
     // ---- accessors ----
     int padLeft() const { return padding_ ? padding_->left : 0; }

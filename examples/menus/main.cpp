@@ -93,5 +93,7 @@ int main(int argc, char** argv) {
             return saveScreenshot(elementRoot(MenusApp), 640, 400, argv[i + 1]) ? 0 : 1;
         }
     }
-    return App(Modifier{}.title("Miune — Menus").size(640, 400).backend(backend), MenusApp).run();
+    return App({.title = "Miune — Menus", .width = 640, .height = 400, .backend = backend},
+               MenusApp)
+        .run();
 }

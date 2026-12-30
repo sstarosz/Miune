@@ -106,12 +106,17 @@ While the version is 0.x, a minor release may break the API.
   to the next stop, also from between two. `{.enabled = false}` dims it.
 - **Legend that switches series:** `PlotSeries::visible` takes a `State<bool>`, and a click on
   the legend entry flips it. `PlotOptions::onToggle`, which named the series by index, is gone.
+- **Window settings:** `App({.title = "Demo", .width = 860, .height = 1140}, MainScreen)` takes
+  `AppOptions` in place of a `Modifier`, so an option that a window does not have no longer
+  compiles, nor does a `title` on an element. `AppConfig` is gone; `onError` is in `AppOptions`.
+  On Windows the size is now that of the content, as on Linux: it was that of the whole window, with its
+  title bar.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
 - **Vulkan by default:** `App` draws with Vulkan. Where Vulkan cannot start, or Miune was built
   without it, Direct2D draws instead and the error handler is told. An app no longer needs
-  `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in
+  `vulkan-1.dll` to start. `{.backend = Backend::D2D}` asks for Direct2D, as `--direct2d` does in
   the examples, in place of `--vulkan`.
 - **Faster text:** the Vulkan canvas keeps what it laid out, so a text that is measured or
   drawn again costs little, and text that is out of sight is not laid out to be drawn.

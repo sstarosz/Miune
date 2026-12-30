@@ -143,8 +143,10 @@ int main(int argc, char** argv) {
         paused = true;
         code = saveScreenshot(elementRoot(MainScreen, signal, paused), 760, 520, argv[2]) ? 0 : 1;
     } else {
-        code = App(Modifier{}.title("Miune live data").size(760, 520)
-                             .backend(direct2d ? Backend::D2D : Backend::Vulkan),
+        code = App({.title = "Miune live data",
+                    .width = 760,
+                    .height = 520,
+                    .backend = direct2d ? Backend::D2D : Backend::Vulkan},
                          elementRoot(MainScreen, signal, paused)).run();
     }
     stop = true;

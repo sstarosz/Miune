@@ -641,3 +641,25 @@ LinePlot({{.label = "Rudder", .points = rudder, .visible = showRudder},     // a
 
 - `.onToggle` with the index of the series: move a series, and the wrong line hides.
 - Every entry can be clicked, with the state kept in the plot: the app could not read it or save it.
+
+## A window has options of its own
+
+```cpp
+App({.title = "Demo", .width = 860, .height = 1140, .backend = backend}, MainScreen).run();
+```
+
+**Why**
+
+- `App(Modifier{}.padding(16), MainScreen)` and `Text("Hello", Modifier{}.title("Demo"))` compiled and
+  did nothing. Neither compiles now.
+- All settings are in one struct, as with `Button` and `Slider`. Before, `onError` was only in `AppConfig`.
+
+**What it gives up**
+
+- The width and the height are those of the content at the start. The window is a little larger, as the
+  title bar and the borders come on top.
+
+**Not chosen**
+
+- The settings on a `Modifier`: it styles an element, and a window is none.
+- The screen as an option, `{.root = ...}`: a window without one compiles.
