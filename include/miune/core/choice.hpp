@@ -198,8 +198,8 @@ struct SegmentedButtonsNode : ChoiceNode {
             drawLabel(cv, options[static_cast<size_t>(i)],
                       i == sel ? theme.onPrimary : theme.text, inside, true);
         }
-        cv.strokeRoundedRect(b, 6.f, focused ? 2.f : 1.f,
-                             focused ? theme.primary : theme.border);
+        cv.strokeRoundedRect(b, 6.f, focusVisible ? 2.f : 1.f,
+                             focusVisible ? theme.primary : theme.border);
     }
 };
 
@@ -244,7 +244,7 @@ struct RadioGroupNode : ChoiceNode {
                 cv.fillRoundedRect(Rect{mark.x + 4, mark.y + 4, kMark - 8, kMark - 8},
                                    radius - 4.f, theme.primary);
             }
-            if (focused && i == std::max(sel, 0)) {
+            if (focusVisible && i == std::max(sel, 0)) {
                 cv.strokeRoundedRect(Rect{mark.x - kRing, mark.y - kRing, kMark + 2 * kRing,
                                           kMark + 2 * kRing},
                                      radius + kRing, 1.5f, theme.primary);
@@ -314,7 +314,7 @@ struct TabRowNode : ChoiceNode {
             }
             drawLabel(cv, options[static_cast<size_t>(i)],
                       i == sel ? theme.primary : theme.textSecondary, t, true);
-            if (focused && i == std::max(sel, 0))
+            if (focusVisible && i == std::max(sel, 0))
                 cv.strokeRoundedRect(Rect{t.x + 2, t.y + 2, t.w - 4, t.h - 4}, 4.f, 2.f,
                                      theme.primary);
         }
@@ -483,8 +483,8 @@ struct DropdownNode : ChoiceNode {
         const float y = static_cast<float>(b.y) + static_cast<float>(b.h) / 2.f;
         cv.drawPolyline({{x - 4.5f, y - 2.f}, {x, y + 2.5f}, {x + 4.5f, y - 2.f}},
                         theme.textSecondary, 1.5f);
-        cv.strokeRoundedRect(b, 6.f, focused ? 2.f : 1.f,
-                             focused ? theme.primary : theme.border);
+        cv.strokeRoundedRect(b, 6.f, focusVisible ? 2.f : 1.f,
+                             focusVisible ? theme.primary : theme.border);
     }
 
     void drawPopup(Canvas& cv) override {

@@ -113,7 +113,6 @@ struct DividerNode : Node {
     }
 
     void onFocus(Composer&, int x, int y) override {
-        m_byKeyboard = !bounds.contains(x, y); // Tab gives a point outside of the window
         m_grabbedAt = axis == Axis::X ? x : y;
         m_grabbedSize = m_shown;
     }
@@ -141,7 +140,6 @@ struct DividerNode : Node {
         } else {
             return false;
         }
-        m_byKeyboard = true;
         return true;
     }
 
@@ -162,7 +160,7 @@ struct DividerNode : Node {
                 bounds.x + (bounds.w - across) / 2, bounds.y + (bounds.h - down) / 2, across, down};
         };
         const int length = axis == Axis::X ? bounds.h : bounds.w;
-        if (hovered || pressed || (focused && m_byKeyboard)) {
+        if (hovered || pressed || focusVisible) {
             cv.fillRoundedRect(centered(3, length), 1.5f, activeColor);
             return;
         }
@@ -171,7 +169,6 @@ struct DividerNode : Node {
     }
 
 private:
-    bool m_byKeyboard = false; // a click does not leave the divider lit
     int m_grabbedAt = 0;
     int m_grabbedSize = 0;
 

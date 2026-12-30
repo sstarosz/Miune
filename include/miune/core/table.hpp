@@ -218,7 +218,6 @@ struct TableNode : Node {
 
     void onFocus(Composer&, int x, int y) override {
         m_press = {x, y};
-        m_focusedByClick = bounds.contains(x, y);
     }
 
     bool onHover(Composer&, int x, int y) override {
@@ -317,8 +316,7 @@ struct TableNode : Node {
             }
             cv.popClip();
         }
-        // Not after a click: the selected row shows where the keys go. Inside of a border.
-        if (focused && !m_focusedByClick) {
+        if (focusVisible) { // inside of a border
             cv.strokeRoundedRect(
                 bounds.outset(-1), static_cast<float>(mod.cornerRadius_), 2.f, theme.primary);
         }
@@ -350,7 +348,6 @@ private:
     int m_headerH = 0;
     int m_rowH = 0;
     bool m_reveal = false;
-    bool m_focusedByClick = false;
     // Interaction state — preserved via node reuse.
     int m_scroll = 0;
     int m_grab = 0; // pointer offset from the thumb's top at press

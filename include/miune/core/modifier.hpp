@@ -50,7 +50,11 @@ struct Modifier {
     struct SizeSpec       { int w = -1, h = -1; };          // -1 = unspecified
     struct BackgroundSpec { Color color; };
     struct BorderSpec     { Color color; float width = 1.f; };
-    struct ClickableSpec  { std::function<void()> onClick; };
+    struct ClickableSpec  {
+        std::function<void()> onClick;
+        Color focusRing;      // around the element while the keyboard is on it, with
+        Color focusRingGap;   // this line inside, to show on a fill of the same color
+    };
     struct PointerSpec    { std::function<bool(const PointerEvent&)> onEvent; };
     struct TooltipSpec    { std::string text; Theme theme; };
     struct ContextMenuSpec { std::vector<MenuItem> items; Theme theme; };
@@ -92,7 +96,12 @@ struct Modifier {
     Modifier& background(Color c) { background_ = BackgroundSpec{c}; return *this; }
     Modifier& border(Color c, float w = 1.f) { border_ = BorderSpec{c, w}; return *this; }
     Modifier& cornerRadius(int r) { cornerRadius_ = r; return *this; }
-    Modifier& clickable(std::function<void()> f) { clickable_ = ClickableSpec{std::move(f)}; return *this; }
+    // Calls f on a click. A Tab stop: Enter and Space click it too.
+    Modifier& clickable(std::function<void()> f) {
+        const Theme theme = currentTheme();
+        clickable_ = ClickableSpec{std::move(f), theme.primary, theme.surface};
+        return *this;
+    }
     // Raw mouse input with local coordinates: f(const PointerEvent&) is called
     // for every event on this element (see pointer.hpp).
     //

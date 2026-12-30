@@ -685,3 +685,28 @@ int main() {   // tests/examples/demo_tests.cpp
 
 - It finds what is broken anywhere: old pictures, errors, elements out of reach. It can't know what
   a button should do; that needs a test of its own.
+
+## The focus ring is for the keyboard
+
+```cpp
+Box(Modifier{}.clickable(open), Text("Kitchen"));   // Tab goes to it, scrolls to it and shows a ring
+LazyColumn(1000, 32, Row);                          // one Tab stop; the arrows go through the items
+```
+
+**Why**
+
+- A person who uses the keyboard has to see where it is, on everything that can be clicked. An app
+  does nothing for it.
+- After a click the pointer shows where one is. A ring there would stay behind on every card.
+- A list of 1000 items with a stop for each is a list that `Tab` never leaves.
+
+**What it gives up**
+
+- The items of a `Column` or `ScrollColumn` are a stop each: Miune can't tell a list from a form.
+- A `LazyColumn` whose focused item is scrolled away with the wheel loses the focus.
+
+**Not chosen**
+
+- A ring outside of every element: a list item that fills its list has no room for it.
+- A switch to turn the ring off, or a number for the order of `Tab`: the first makes an app of no
+  use without a mouse, the second repeats the order of the code.
