@@ -666,3 +666,22 @@ scene.errors;              // "the window would show an old picture at (24, 344)
 
 - Draw everything every frame: right by itself, and slow for a map or a long table.
 - Compare pixels: slower, needs a graphics driver, and says neither what is old nor why.
+
+## Controls are equally tall
+
+```cpp
+Row(TextField(name, Modifier{}.weight(1)), Button("Add", add));   // line up with no sizes given
+```
+
+**Why**
+
+- A field and its button stand side by side in every form, and a different height looks like a mistake.
+- The height is a line of the theme's `bodyFont` with 6 above and below, whatever font the control has.
+
+**What it gives up**
+
+- A `Checkbox`, a `Switch` and a `Slider` keep their own height: they have no box to line up.
+
+**Not chosen**
+
+- Stretch a `Row` to its tallest child: it would stretch a text or a switch too.
