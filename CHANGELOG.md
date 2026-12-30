@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Plot bands:** a band of one color is filled between its two lines also where they cross;
+  parts were missing, and others lay outside the lines.
 - **NumberField keeps its value:** only an edit writes it. Moving the caret or pressing Enter
   wrote back the rounded number on show. A large number now shows all of its digits.
 - **Demo:** the cards have a gap between them; they touched each other.
