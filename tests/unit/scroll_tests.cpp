@@ -198,7 +198,7 @@ static void test_weighted_lists_get_the_space_left() {
     CHECK(scroll.y == 14 && scroll.h == 186);
     const Rect lazy = listBounds(elementRoot([]() -> Element {
         return Column(Modifier{}.fillMaxHeight(), Text("header"),
-                      LazyColumn(Modifier{}.weight(1), 100, 24,
+                      LazyColumn(100, 24, Modifier{}.weight(1),
                                  [](int) -> Element { return Text("x"); }));
     }));
     CHECK(lazy.y == 14 && lazy.h == 186);

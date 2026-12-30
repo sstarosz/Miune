@@ -765,9 +765,9 @@ static void test_line_plot_golden() {
         }
         return Column(
             Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::surface).padding(10),
-            LinePlot({wave, ramp}, Modifier{}.fillMaxWidth().weight(1), {.window = 30}),
+            LinePlot({wave, ramp}, {.window = 30}, Modifier{}.fillMaxWidth().weight(1)),
             Spacer(Modifier{}.size(0, 10)),
-            LinePlot({wave}, Modifier{}.fillMaxWidth().weight(1), {.minY = 0, .maxY = 5}));
+            LinePlot({wave}, {.minY = 0, .maxY = 5}, Modifier{}.fillMaxWidth().weight(1)));
     }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(320, 300);
@@ -823,7 +823,7 @@ static void test_image_golden() {
     cv.resize(250, 70);
     Composer comp(elementRoot([bmp]() -> Element {
         auto box = [&](ContentScale s) {
-            return Image(bmp, Modifier{}.size(50, 50).background(Colors::surface), s);
+            return Image(bmp, s, Modifier{}.size(50, 50).background(Colors::surface));
         };
         return Row(Modifier{}.fillMaxWidth().fillMaxHeight().background(Colors::background)
                        .padding(10),

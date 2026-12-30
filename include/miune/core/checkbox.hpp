@@ -1,6 +1,7 @@
 // Miune — Checkbox: a box with a check mark, and its label beside it.
 #pragma once
 
+#include <concepts>
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -132,6 +133,16 @@ inline Element Checkbox(State<bool> checked,
         [checked](bool on) { checked = on; },
         options,
         std::move(m));
+}
+
+template <std::same_as<Modifier> M>
+inline Element Checkbox(State<bool> checked, std::string_view label, M m) {
+    return Checkbox(std::move(checked), label, CheckboxOptions{}, std::move(m));
+}
+template <std::same_as<Modifier> M>
+inline Element Checkbox(bool checked, std::string_view label, std::function<void(bool)> onChange,
+                        M m) {
+    return Checkbox(checked, label, std::move(onChange), CheckboxOptions{}, std::move(m));
 }
 
 } // namespace v1

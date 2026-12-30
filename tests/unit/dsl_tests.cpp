@@ -17,6 +17,10 @@
 #include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/layout.hpp"
+#include "miune/core/checkbox.hpp"
+#include "miune/core/number_field.hpp"
+#include "miune/core/plot.hpp"
+#include "miune/core/side_panel.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
@@ -989,6 +993,45 @@ static_assert(TextTakes<std::string>);
 static_assert(TextTakes<State<int>>);
 static_assert(!TextTakes<NotPrintable>);
 static_assert(!TextTakes<Font>);    // a font goes in TextOptions
+
+// ---------------------------------------------------------------------------
+// The order of arguments: what it shows, options, Modifier, children
+// ---------------------------------------------------------------------------
+using Panel = std::function<Element()>;
+template <typename... Args>
+concept Plots = requires(Args... args) { LinePlot(args...); };
+static_assert(Plots<std::vector<PlotSeries>, PlotOptions, Modifier>);
+static_assert(Plots<std::vector<PlotSeries>, Modifier>);
+static_assert(!Plots<std::vector<PlotSeries>, Modifier, PlotOptions>);
+template <typename... Args>
+concept Slides = requires(Args... args) { Slider(args...); };
+static_assert(Slides<State<float>, SliderOptions, Modifier>);
+static_assert(Slides<State<float>, Modifier>);
+static_assert(!Slides<State<float>, Modifier, SliderOptions>);
+template <typename... Args>
+concept Shows = requires(Args... args) { Image(args...); };
+static_assert(Shows<Bitmap, ContentScale, Modifier>);
+static_assert(Shows<Bitmap, Modifier>);
+static_assert(!Shows<Bitmap, Modifier, ContentScale>);
+template <typename... Args>
+concept Folds = requires(Args... args) { SidePanel(args...); };
+static_assert(Folds<State<bool>, SidePanelOptions, Modifier, Panel>);
+static_assert(Folds<State<bool>, SidePanelOptions, Panel>);
+static_assert(!Folds<State<bool>, SidePanelOptions, Panel, Modifier>);
+template <typename... Args>
+concept Presses = requires(Args... args) { Button("Go", args...); };
+static_assert(Presses<std::function<void()>, ButtonOptions, Modifier>);
+static_assert(Presses<std::function<void()>, Modifier>);
+static_assert(!Presses<std::function<void()>, Modifier, ButtonOptions>);
+static_assert(!Presses<Modifier, Color>);
+template <typename... Args>
+concept Ticks = requires(Args... args) { Checkbox(args...); };
+static_assert(Ticks<State<bool>, const char*, Modifier>);
+static_assert(Ticks<bool, const char*, std::function<void(bool)>, Modifier>);
+template <typename... Args>
+concept Edits = requires(Args... args) { NumberField(args...); };
+static_assert(Edits<State<double>, Modifier>);
+static_assert(Edits<double, std::function<void(double)>, Modifier>);
 
 static void test_title_and_format() {
     test::Scene scene(elementRoot([] {

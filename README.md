@@ -64,9 +64,9 @@ so an idle window costs **zero** GPU work.
   ```
   In a `Row` only the vertical part of an `Alignment` counts, and in a `Column`
   only the horizontal one.
-- **Buttons** — a label and an action, `Button("Play", play)`, in one of three
-  looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined) or
-  `Text` (the label only). `{.selected = on}` keeps a button lit, such as the
+- **Buttons** — a label and an action, `Button("Play", play)`, in one of four
+  looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined),
+  `Text` (the label only) or `Danger` (red). `{.selected = on}` keeps a button lit, such as the
   current mode; `{.enabled = false}` dims it and ignores clicks:
   ```cpp buttons
   Row(Button("Play", play),
@@ -74,7 +74,7 @@ so an idle window costs **zero** GPU work.
       Button("Follow ship", follow, {.style = ButtonStyle::Secondary, .selected = following}),
       Button("Save", save, {.enabled = changed}))
   ```
-  `Button(label, Modifier, bg, fg)` with `clickable` still works.
+  `Button(label, Modifier)` with `clickable` works too.
 - **Grid** — items in rows that wrap, for a gallery of cards: as many columns
   as fit, each at least `minCellWidth` wide, sharing the width. Each row is as
   tall as its tallest item. In a `ScrollColumn` it scrolls:
@@ -227,7 +227,7 @@ static Element ClickCounter() {   // a section: redraws on its own
             Button("-1", [count] { count = count - 1; }, ButtonStyle::Secondary,
                    Modifier{}.weight(1)),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
+            Button("+1", [count] { count = count + 1; }, Modifier{}.weight(1))),
         If(count > 3, Text("More than three!")));   // conditional content
 }
 
@@ -325,6 +325,18 @@ Rules of the road:
   — so `main()` needs no lambda wrapper for the root.
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
+
+## The order of arguments
+
+Every element takes them in the same order: what it shows, its options, a
+`Modifier`, then its children. Options and `Modifier` can be left out:
+
+```cpp argument-order
+Column(Modifier{}.padding(16),                                  // children: Modifier before them
+       Text("Name", {.maxLines = 1}, Modifier{}.fillMaxWidth()),   // no children: Modifier last
+       Slider(speed, {.min = 0, .max = 4}, Modifier{}.width(200)),
+       Button("Reset", reset, ButtonStyle::Danger))
+```
 
 ## Text and headings
 
@@ -652,8 +664,8 @@ placed at on-screen positions, so clicks and focus follow what is visible.
 
 ```cpp lazy-column
 LazyColumn(
-    Modifier{}.fillMaxWidth().height(220),   // the viewport
     1000, 32,                                 // itemCount, itemHeight
+    Modifier{}.fillMaxWidth().height(220),   // the viewport
     [selected](int i) -> Element {            // the item factory
         return Box(
             Modifier{}.fillMaxWidth().height(32)
@@ -674,8 +686,7 @@ width, clipped to the viewport, and scrolled with the **horizontal wheel**
 (`WM_MOUSEHWHEEL`) or **Shift+wheel**. The demo's Volume card has a
 horizontally scrollable strip of color swatches.
 
-`Slider(State<float> value, Modifier{}.fillMaxWidth(), min = 0, max = 1,
-steps = 0)` is a horizontal value slider controlled by the State — clicking
+`Slider(value, {.min = 0, .max = 4, .steps = 3}, Modifier{}.fillMaxWidth())` is a horizontal value slider controlled by the State — clicking
 or dragging the track writes it, `Left`/`Right` arrows nudge by one step,
 `Home`/`End` jump to the ends, and with `steps > 0` the value snaps to
 `steps + 2` evenly spaced positions. It is focusable (Tab traversal draws a
@@ -775,7 +786,7 @@ It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
 
 ## Images
 
-`Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG
+`Image(bitmap, scale, Modifier)` shows a picture. `loadPng(path)` reads a PNG
 file, and gives a `Bitmap` unless the file is missing or broken:
 
 ```cpp image
@@ -940,15 +951,15 @@ static Element Map(State<Affine2D> view) {
 
 ## Line plots
 
-`LinePlot(series, Modifier, options)` draws values over time, or over any other
+`LinePlot(series, options, Modifier)` draws values over time, or over any other
 x, with labeled axes, a grid and a legend:
 
 ```cpp line-plot
 static Element Rudder(CrossThreadState<PlotSeries> angle, CrossThreadState<PlotSeries> order) {
     return LinePlot({angle.copy(), order.copy()},
-                    Modifier{}.fillMaxWidth().height(160),
                     {.window = 60, .minY = -35, .maxY = 35,
-                     .xTitle = "Time (s)", .yTitle = "Angle (°)"});
+                     .xTitle = "Time (s)", .yTitle = "Angle (°)"},
+                    Modifier{}.fillMaxWidth().height(160));
 }
 ```
 
@@ -978,9 +989,9 @@ angle.update([&](PlotSeries& s) {
   ```cpp plot-toggle
   auto shown = watch(std::vector<bool>{true, true});
   series[1].visible = shown.value()[1];
-  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+  LinePlot(series, {.onToggle = [shown](std::size_t i, bool on) {
       shown.update([&](std::vector<bool>& all) { all[i] = on; });
-  }});
+  }}, m);
   ```
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
@@ -1005,7 +1016,7 @@ angle.update([&](PlotSeries& s) {
   ```cpp plot-band
   PlotSeries model{.label = "Heading", .group = "Model"};
   PlotSeries trial{.label = "Heading", .group = "Trial"};
-  LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
+  LinePlot({trial, model}, {.bands = {{.from = model, .to = trial, .label = "Difference"}}}, m);
   ```
   `above` and `below` give each side its own tint and legend entry, switching
   where the lines cross: `.above = {.color = theme.danger, .label = "Model above"}`.
@@ -1355,7 +1366,7 @@ enclosing frame has returned.
 | `LaunchedEffect`           | `startSectionCoroutine(fn, args...)`            |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
-| — (chart libraries)        | `LinePlot(series, modifier, options)`           |
+| — (chart libraries)        | `LinePlot(series, options, modifier)`           |
 | `drawPath` (filled)        | `d.fillPolygon(points, c)` / `d.drawMesh(mesh, c)` |
 | `Stroke(..)`               | `StrokeStyle{.width = .., .dash = {..}, ..}`    |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |

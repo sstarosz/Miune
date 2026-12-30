@@ -390,7 +390,7 @@ int main() {
     {
         Composer comp(elementRoot([]() -> Element {
             return Column(Modifier{}.padding(8),
-                          LazyColumn(Modifier{}.fillMaxWidth().height(80), 3, 24,
+                          LazyColumn(3, 24, Modifier{}.fillMaxWidth().height(80),
                                      [](int i) -> Element {
                                          return Box(Modifier{}.fillMaxWidth().height(24),
                                                     Text("Item " + std::to_string(i)));
