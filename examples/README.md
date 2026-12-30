@@ -50,6 +50,16 @@ opens a menu of its own.
 
 ![The menus example](../docs/images/examples/example-menus.png)
 
+## Split
+
+[`split/main.cpp`](split/main.cpp) · `miune_split_demo`
+
+Notes in three panes: the list, the note and its numbers. The dividers between
+them are dragged with the mouse, or moved with Tab and the arrow keys. The menu
+View hides the list and the numbers.
+
+![The split example](../docs/images/examples/example-split.png)
+
 ## Table
 
 [`table/main.cpp`](table/main.cpp) · `miune_table_demo`

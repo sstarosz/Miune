@@ -11,6 +11,9 @@ if(TARGET miune_app)
   add_executable(miune_menus_demo menus/main.cpp)
   target_link_libraries(miune_menus_demo PRIVATE Miune::app miune_warnings)
 
+  add_executable(miune_split_demo split/main.cpp)
+  target_link_libraries(miune_split_demo PRIVATE Miune::app miune_warnings)
+
   add_executable(miune_table_demo table/main.cpp)
   target_link_libraries(miune_table_demo PRIVATE Miune::app miune_warnings)
 

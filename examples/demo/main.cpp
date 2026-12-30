@@ -24,6 +24,7 @@
 #include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/menu.hpp"
+#include "miune/core/split.hpp"
 
 using namespace miune;
 
@@ -155,9 +156,19 @@ static SectionCoroutine FlashItem(int item, State<int> flash) {
     flash = -1;
 }
 
-// Selectable list (built static with For).
+// What the pane beside the list shows.
+static Element ItemDetails(int selected) {
+    return Column(
+        Modifier{}.fillMaxWidth().padding(12, 8),
+        If(selected < 0,
+           Text("Nothing selected", {.color = currentTheme().textSecondary}),
+           Text("Item " + std::to_string(selected + 1), {.font = currentTheme().titleFont})));
+}
+
+// Selectable list, with a divider to drag between it and the details.
 static Element ItemList() {
     auto selected = watch(-1);
+    auto listWidth = watch(420);
     auto flash = watch(-1);
     startSectionCoroutine(FlashItem, selected, flash);   // again for each selection
     return Column(
@@ -173,24 +184,28 @@ static Element ItemList() {
         Spacer(Modifier{}.size(0, 8)),
         // A LAZY list: 1000 items, only the visible window is composed and
         // item nodes are recycled as you scroll.
-        LazyColumn(
-            1000, 32,
-            Modifier{}.fillMaxWidth().height(96)
-                      .background(currentTheme().surface).cornerRadius(8)
-                      .border(currentTheme().border),
-            [selected](int i) -> Element {
-                const bool sel = selected == i;
-                return Box(
-                    Modifier{}.fillMaxWidth().height(32).padding(10, 8)
-                              .background(sel ? currentTheme().primaryLight.withAlpha(70)
-                                              : Colors::transparent)
-                              .cornerRadius(8)
-                              .clickable([selected, i] { selected = i; }),
-                    Text("Item " + std::to_string(i + 1) + (sel ? "   (selected)" : ""),
-                         {.font = currentTheme().captionFont,
-                           .color = sel ? currentTheme().primary : currentTheme().text})
-                );
-            }
+        SplitRow(
+            Modifier{}.fillMaxWidth().height(190),
+            Pane(listWidth, {.min = 120}, LazyColumn(
+                1000, 32,
+                Modifier{}.fillMaxWidth().fillMaxHeight()
+                          .background(currentTheme().surface).cornerRadius(8)
+                          .border(currentTheme().border),
+                [selected](int i) -> Element {
+                    const bool sel = selected == i;
+                    return Box(
+                        Modifier{}.fillMaxWidth().height(32).padding(10, 8)
+                                  .background(sel ? currentTheme().primaryLight.withAlpha(70)
+                                                  : Colors::transparent)
+                                  .cornerRadius(8)
+                                  .clickable([selected, i] { selected = i; }),
+                        Text("Item " + std::to_string(i + 1) + (sel ? "   (selected)" : ""),
+                             {.font = currentTheme().captionFont,
+                              .color = sel ? currentTheme().primary : currentTheme().text})
+                    );
+                }
+            )),
+            Pane({.min = 140}, ItemDetails(selected))
         ),
         If(flash >= 0,
            Box(

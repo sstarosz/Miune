@@ -38,6 +38,7 @@
 #include "miune/core/grid.hpp"
 #include "miune/core/number_field.hpp"
 #include "miune/core/side_panel.hpp"
+#include "miune/core/split.hpp"
 #include "miune/core/table.hpp"
 #include "miune/core/text_lines.hpp"
 #include "miune/core/theme.hpp"

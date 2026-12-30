@@ -312,6 +312,14 @@ std::vector<Point> island() { return {}; }
 #include "readme/mesh.inc"
 }
 
+// ---- split ----
+Element split() {
+    const auto FileList = [] { return Text("files"); };
+    const auto Editor = [] { return Text("text"); };
+    const auto Log = [] { return Text("log"); };
+#include "readme/split.inc"
+}
+
 // ---- plots and tables ----
 
 namespace line_plot {
