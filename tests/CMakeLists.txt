@@ -14,15 +14,20 @@ function(miune_add_test name source)
     target_compile_definitions(miune_${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
   endif()
   add_test(NAME ${name} COMMAND miune_${name})
+  # test::Scene writes this when a window would not draw something again.
+  set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "Miune scene:")
   if(ARG_WORKDIR)
     set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY ${ARG_WORKDIR})
   endif()
 endfunction()
 
 # ---- unit: headless, fast ----------------------------------------------------
-foreach(t core dsl section_coroutine text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox switch side_panel section foreach text_wrap spacing dialog menu split)
+foreach(t core dsl section_coroutine text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox switch disabled side_panel section foreach text_wrap spacing dialog menu split)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
+
+# It makes this mistake on purpose, to see that the check finds it.
+set_tests_properties(testing_tests PROPERTIES FAIL_REGULAR_EXPRESSION "")
 
 # Also worth running with -fsanitize=thread.
 find_package(Threads REQUIRED)
@@ -112,6 +117,14 @@ if(TARGET miune_app)
   target_link_libraries(miune_benchmark PRIVATE Miune::app miune_warnings)
   target_include_directories(miune_benchmark PRIVATE stress)
   add_test(NAME benchmark_quick COMMAND miune_benchmark --quick)
+endif()
+
+# ---- examples: each one clicked through at several sizes, with no window -----------
+if(TARGET miune_app)
+  foreach(example demo drawing live menus split table)
+    miune_add_test(example_${example}_tests examples/${example}_tests.cpp
+      INCLUDES examples LIBS Miune::app)
+  endforeach()
 endif()
 
 # tests/consumer is NOT part of this build: it is a separate project that

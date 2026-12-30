@@ -9,6 +9,15 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **One height for controls:** a `Button`, `TextField`, `NumberField`, `Dropdown`, `MenuButton` and
+  `SegmentedButtons` beside each other are equally tall. A text field was lower than the button
+  next to it.
+- **Old pictures in the window:** when an element appeared, went away or changed its size, the
+  elements it moved stayed on screen where they were, while clicks went to their new places. They
+  are drawn again now. So are the focus rings of a `Checkbox` and a `Slider` that went away, and
+  the scrollbar of a `ScrollColumn` or `ScrollRow` with new content.
+- **Demo:** its window scrolls, so all of it can be reached, and its shopping list has items to add,
+  tick and remove. The plot of the drawing example takes the height that the window has.
 - **Room for the scrollbar:** in a `ScrollColumn`, a `LazyColumn` and a `ScrollRow` the content
   that overflows ends beside the scrollbar, not under it. It gets 12 less of the width, or of
   the height in a `ScrollRow`.
@@ -27,6 +36,15 @@ While the version is 0.x, a minor release may break the API.
 - **Children stay inside their parent:** a child that fills a parent with
   `fillMaxWidth(0.5f)`, or with a size larger than the room it is in, ended up larger than
   that parent. The items of a `LazyColumn` with a width of its own did too.
+- **A focus that can be seen:** everything with a `clickable` modifier shows the focus ring, such
+  as a card or a list item, not only buttons, switches and checkboxes. On a button or switch in
+  the theme's primary color the ring was invisible; it now has a line inside.
+- **Tab scrolls:** `ScrollColumn`, `ScrollRow` and `LazyColumn` scroll to what `Tab` focuses.
+- **Held `Enter` or `Space`** on a button clicks it once.
+- **A click on a disabled `Button`, `Checkbox`, `Switch` or `Slider` does nothing:** it ran the
+  `clickable` of the element's own `Modifier`, or that of the card or the row under it.
+- **Two clicks on a `Checkbox` before the next frame** tick it and clear it again. They counted
+  as one.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
   end and the items after it moved up.
@@ -111,6 +129,11 @@ While the version is 0.x, a minor release may break the API.
   compiles, nor does a `title` on an element. `AppConfig` is gone; `onError` is in `AppOptions`.
   On Windows the size is now that of the content, as on Linux: it was that of the whole window, with its
   title bar.
+- **`LazyColumn` is one Tab stop:** the arrows, `PageUp`, `PageDown`, `Home` and `End` go from item
+  to item, also to those not on screen. `Tab` leaves the list.
+- **The focus ring is for the keyboard:** a click still focuses a button, but shows no ring. A
+  widget of your own draws its focus when `Node::focusVisible` is set, or returns where the ring
+  goes from `Node::focusRing()`. `ButtonNode` and `SwitchNode` have no `focusColor`.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
@@ -123,6 +146,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **`test::Scene::outOfReach()`:** the elements that the edge of the window cuts off and nothing
+  scrolls to. A test clicks through every example and checks this at several window sizes.
 - **Tables of objects:** `Table(opened, recordings, keyedBy(&Recording::id), TableColumn("Name",
   &Recording::name), ...)` shows a field of each object in a column. A click on a header
   sorts, a click or the arrow keys select a row, and the rows scroll below the header.

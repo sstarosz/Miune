@@ -18,12 +18,19 @@ namespace miune { inline namespace v1 {
 class Composer;
 struct Group;
 class Node;
+struct ListNode;
 
 enum class NodeKind : uint8_t {
     Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
     ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
     SegmentedButtons, RadioGroup, Image, TabRow, Table, Grid, Checkbox, SidePanel, MenuButton,
     Menu, MenuBar, Dialog, Split, Divider
+};
+
+// Where the Composer draws the focus ring of an element.
+struct FocusRing {
+    Rect rect{};
+    float radius = 0.f;
 };
 
 // Base class for every widget instance.
@@ -64,9 +71,17 @@ public:
                      : std::min(measuredSize.w, content + mod.padLeft() + mod.padRight());
     }
 
+    // How far draw() goes beyond the bounds, in DIPs, such as with a focus ring
+    // around only a part of the widget. A line of 2 along the bounds needs no word
+    // here: a window draws 1 DIP more than what changed.
+    virtual int drawsOutside() const { return 0; }
+
     // Widget-specific content drawing (modifier backdrop/border handled by
     // Composer::drawNode).
     virtual void draw(Canvas& cv) = 0;
+
+    // False: the node takes no press and no focus, and neither does what lies under it.
+    virtual bool isEnabled() const { return true; }
 
     // ---- focus / keyboard (implemented by focusable widgets) -------------
     // The Composer routes keyboard input to the focused node; the default
@@ -76,6 +91,11 @@ public:
     virtual bool isFocusable() const { return false; }
     // False: a click leaves the focus where it is, and only Tab moves it here.
     virtual bool takesFocusOnClick() const { return true; }
+    // The ring while focusVisible is set. A focusable widget draws its own.
+    virtual std::optional<FocusRing> focusRing() const {
+        if (isFocusable() || !mod.clickable_) return std::nullopt;
+        return FocusRing{bounds, static_cast<float>(mod.cornerRadius_)};
+    }
     // While true, Tab moves only through the elements inside this node, such
     // as a panel open over the rest of the window.
     virtual bool keepsFocus() const { return false; }
@@ -180,8 +200,15 @@ public:
         (void)cv;
         return false;
     }
+    // This node as a list, whose items the arrow keys go through.
+    virtual ListNode* asList() { return nullptr; }
+    // Scrolls as little as needed to show r, a part of the content. Returns
+    // where r is afterwards.
+    virtual Rect scrollToShow(const Rect& r) { return r; }
     // Whether this node is a scroll container (for mouse-wheel routing).
     virtual bool isScrollContainer() const { return false; }
+    // How long all that it scrolls is. Its scrollbar shows it.
+    virtual int scrolledLength() const { return 0; }
     // Scroll by the given number of DIPs (positive = up). Return
     // true if the scroll offset actually moved (the Composer re-lays-out).
     virtual bool onScroll(int dips) {
@@ -229,13 +256,34 @@ public:
     Group* contentGroup = nullptr;
 
     Rect bounds{};          // absolute position after layout (DIPs)
+    Rect lastBounds{};      // bounds and scrolledLength() after the layout before
+    int lastScrolledLength = 0;
     Size measuredSize{};    // size produced by measure() this pass
 
     // Interaction state (persists across recomposition via node reuse).
     bool hovered = false;
     bool pointerOver = false;   // the pointer is over it or a child (Modifier::onHover)
     bool pressed = false;
-    bool focused = false;   // the Composer's focused node (text fields)
+    bool focused = false;   // the Composer's focused node
+    // Focused, and by the keyboard: a click on a button leaves no ring on it.
+    bool focusVisible = false;
+};
+
+// A list of items: one Tab stop, in which the arrow keys go from item to item.
+// Only some items may be in the tree.
+struct ListNode : Node {
+    using Node::Node;
+
+    int focusedItem = -1;   // the last one that had the focus
+
+    ListNode* asList() override { return this; }
+
+    virtual int itemCount() const = 0;
+    virtual int itemsPerPage() const = 0;
+    virtual int firstVisibleItem() const = 0;     // that is not cut off
+    virtual Node* itemNode(int item) const = 0;   // nullptr: not in the tree
+    virtual int itemOf(const Node& node) const = 0;   // -1: not an item of the list
+    virtual void scrollToItem(int item) = 0;      // it is in the tree after the next layout
 };
 
 // A slot entry inside a group's child list: either a node or a nested group.

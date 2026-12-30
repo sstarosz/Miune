@@ -663,3 +663,107 @@ App({.title = "Demo", .width = 860, .height = 1140, .backend = backend}, MainScr
 
 - The settings on a `Modifier`: it styles an element, and a window is none.
 - The screen as an option, `{.root = ...}`: a window without one compiles.
+
+## A test sees what a window would leave out
+
+```cpp
+test::Scene scene(elementRoot(Demo));
+scene.click(780, 253);     // the bonus row goes away, and the cards below it move up
+scene.frame();
+scene.errors;              // "the window would show an old picture at (24, 344), 812 x 62: ..."
+```
+
+**Why**
+
+- A window draws only what changed. What Miune forgets there shows on the screen and in no test:
+  a test had to ask about each element by name.
+- `Scene` compares the drawing calls of two frames, so every test looks for it, also those of apps.
+- It finds a mistake of the app too: a drawing that reads a value that is no `State`.
+
+**What it gives up**
+
+- Only what a `Scene` clicks is checked. Text is taken to be as large as it was measured.
+
+**Not chosen**
+
+- Draw everything every frame: right by itself, and slow for a map or a long table.
+- Compare pixels: slower, needs a graphics driver, and says neither what is old nor why.
+
+## Controls are equally tall
+
+```cpp
+Row(TextField(name, Modifier{}.weight(1)), Button("Add", add));   // line up with no sizes given
+```
+
+**Why**
+
+- A field and its button stand side by side in every form, and a different height looks like a mistake.
+- The height is a line of the theme's `bodyFont` with 6 above and below, whatever font the control has.
+
+**What it gives up**
+
+- A `Checkbox`, a `Switch` and a `Slider` keep their own height: they have no box to line up.
+
+**Not chosen**
+
+- Stretch a `Row` to its tallest child: it would stretch a text or a switch too.
+
+## Every example is clicked through in a test
+
+```cpp
+int main() {   // tests/examples/demo_tests.cpp
+    return clickThrough(elementRoot(MiuneApp), {860, 1140}) == 0 ? 0 : 1;   // the real main.cpp
+}
+```
+
+**Why**
+
+- The demo was cut off by the window at every size, and nothing said so: its test ran a copy of an
+  older demo, at one size, and looked only for crashes.
+- A new example needs one such file, and gets the clicks, the keys and the window sizes.
+
+**What it gives up**
+
+- It finds what is broken anywhere: old pictures, errors, elements out of reach. It can't know what
+  a button should do; that needs a test of its own.
+
+## The focus ring is for the keyboard
+
+```cpp
+Box(Modifier{}.clickable(open), Text("Kitchen"));   // Tab goes to it, scrolls to it and shows a ring
+LazyColumn(1000, 32, Row);                          // one Tab stop; the arrows go through the items
+```
+
+**Why**
+
+- A person who uses the keyboard has to see where it is, on everything that can be clicked. An app
+  does nothing for it.
+- After a click the pointer shows where one is. A ring there would stay behind on every card.
+- A list of 1000 items with a stop for each is a list that `Tab` never leaves.
+
+**What it gives up**
+
+- The items of a `Column` or `ScrollColumn` are a stop each: Miune can't tell a list from a form.
+- A `LazyColumn` whose focused item is scrolled away with the wheel loses the focus.
+
+**Not chosen**
+
+- A ring outside of every element: a list item that fills its list has no room for it.
+- A switch to turn the ring off, or a number for the order of `Tab`: the first makes an app of no
+  use without a mouse, the second repeats the order of the code.
+
+## A disabled element keeps the click
+
+```cpp
+Column(Modifier{}.clickable(openShip),                       // a card
+       Button("Delete", remove, {.enabled = canDelete}))     // disabled: a click on it opens nothing
+```
+
+**Why**
+
+- `{.enabled = false}` says that clicks do nothing. A click that opens the card behind the button does something.
+- Browsers do the same.
+
+**Not chosen**
+
+- The click goes on to the card: a button that is disabled just as it is clicked would open the card.

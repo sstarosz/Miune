@@ -10,17 +10,16 @@
 //   - removing conditional content damages the removed node's old area;
 //   - scrolling a container damages exactly its viewport;
 //   - a theme flip (whole-screen) damages everything;
+//   - an element that another one moves is damaged where it was and where it is;
+//   - every widget is damaged as far as it draws, whatever the input;
 //   - damage is consumed per frame (a no-op frame produces none).
 
 #include <cstdio>
 #include <string>
 #include <vector>
 
-#include "miune/core/canvas.hpp"
-#include "miune/core/composer.hpp"
-#include "miune/core/element.hpp"
-#include "miune/core/node.hpp"
-#include "miune/core/state.hpp"
+#include "miune/miune.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -256,6 +255,111 @@ static void test_theme_flip_damages_everything() {
                 full, d.w, d.h);
 }
 
+// ---- 6. a section that grows moves its neighbours, whose sections do not run ----
+static void test_moved_neighbours_are_drawn_again() {
+    static int below = 0;   // how often the neighbour ran
+    below = 0;
+    const State<bool> open(false);
+    Composer comp(elementRoot([open] {
+        return Column(Section([open] {
+                          return Column(Box(Modifier{}.size(200, 20)),
+                                        If(open, Box(Modifier{}.size(200, 40))));
+                      }),
+                      Section([] {
+                          ++below;
+                          return Box(Modifier{}.key("below").size(200, 30).background(
+                              Colors::primary));
+                      }));
+    }));
+    HeadlessCanvas cv;
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(400, 300);
+    comp.update();
+    Rect d;
+    comp.takeDirtyRegion(d);
+    for (const bool opens : {true, false}) {
+        open = opens;
+        comp.update();
+        CHECK(comp.takeDirtyRegion(d));
+        CHECK(contains(d, Rect{0, 20, 200, 30}));   // where it is while closed
+        CHECK(contains(d, Rect{0, 60, 200, 30}));   // ... and while open
+        CHECK(d.bottom() <= 92);                    // no more than that
+    }
+    CHECK(below == 1);
+    std::printf("ok: a neighbour that moves is drawn again at both places\n");
+}
+
+// ---- 7. every widget, through Tab, hover, press and click, at each place ----
+// test::Scene compares each frame with the one before.
+static void test_every_widget_is_drawn_again() {
+    const State<bool> on(false);
+    const State<bool> open(false);
+    const State<float> level(0.f);
+    const State<int> choice(0);
+    const State<int> tab(0);
+    const State<std::string> name(std::string("Name"));
+    const State<double> speed(12.5);
+    const State<int> width(100);
+    test::Scene scene(
+        elementRoot([=] {
+            return ScrollColumn(
+                Modifier{}.fillMaxWidth().fillMaxHeight().padding(20),
+                Section([open] {
+                    return Column(Button("Open", [open] { open = !open; }),
+                                  If(open, Box(Modifier{}.size(80, 30).border(Colors::primary, 6))),
+                                  Dialog(open, {.title = "Sure?"}, Text("Really"),
+                                         DialogButton("Yes")));
+                }),
+                Section([on] { return Checkbox(on, "Checkbox"); }),
+                Section([on] { return Switch(on); }),
+                Section([level] { return Slider(level, Modifier{}.width(150)); }),
+                Section([choice] { return Dropdown(choice, {"alpha", "beta"}); }),
+                Section([choice] { return RadioGroup(choice, {"one", "two"}); }),
+                Section([choice] { return SegmentedButtons(choice, {"left", "right"}); }),
+                Section([name] { return TextField(name, Modifier{}.width(150)); }),
+                Section([name] { return TextArea(name, Modifier{}.size(150, 50)); }),
+                Section([speed] { return NumberField(speed, {.min = 0, .max = 30}); }),
+                Section([on] { return MenuButton("Menu", {MenuItem("Flip", on)}); }),
+                Section([on] { return MenuBar(Menu("File", {MenuItem("Flip", on)})); }),
+                Section([width] {
+                    return SplitRow(Modifier{}.fillMaxWidth().height(60),
+                                    Pane(width, Text("left")), Pane(Text("right")));
+                }),
+                Section([] {
+                    return LazyColumn(100, 20, Modifier{}.fillMaxWidth().height(60),
+                                      [](int i) { return Button(std::to_string(i)); });
+                }),
+                Text("The end"));
+        }),
+        400, 300);
+    const auto step = [&](const auto& input) {
+        input();
+        scene.frame();
+        scene.advance(700);   // carets, tooltips
+    };
+    for (int round = 0; round < 60; ++round) {
+        step([&] { scene.composer.handleKeyDown({.key = Key::Tab}); });
+        const Key keys[] = {Key::Space, Key::Down, Key::Enter, Key::Right, Key::Escape};
+        for (const Key key : keys) {
+            step([&] { scene.composer.handleKeyDown({.key = key}); });
+        }
+    }
+    for (int scroll = 0; scroll < 12; ++scroll) {
+        for (int y = 5; y < 300; y += 14) {
+            for (const int x : {24, 60, 120, 385}) {
+                step([&] { scene.composer.handleMouseMove(x, y); });
+                step([&] { scene.composer.handleMouseDown(x, y); });
+                step([&] { scene.composer.handleMouseUp(x, y); });
+                step([&] { scene.composer.handleKeyDown({.key = Key::Escape}); });
+            }
+        }
+        step([&] { scene.composer.handleMouseWheel(200, 5, -1); });
+    }
+    CHECK(scene.errors.empty());
+    std::printf("ok: every widget is drawn again as a whole (%d errors)\n",
+                static_cast<int>(scene.errors.size()));
+}
+
 } // namespace
 
 int main() {
@@ -264,6 +368,8 @@ int main() {
     test_removed_content_damages_old_bounds();
     test_scroll_damages_viewport();
     test_theme_flip_damages_everything();
+    test_moved_neighbours_are_drawn_again();
+    test_every_widget_is_drawn_again();
     std::printf("Dirty-region tests: %d passed, %d failed\n",
                 g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

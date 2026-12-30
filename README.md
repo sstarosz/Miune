@@ -581,6 +581,11 @@ assert(scene.errors.empty());
 - **Layout:** `scene.nodes()` lists every node with its bounds, and
   `scene.nodes(NodeKind::Button)` or `scene.node(key)` find some of them.
 - **Input:** `scene.composer` takes keys, text, the wheel and mouse events.
+- **Old pictures:** a window draws again only what changed. When that leaves out something that
+  looks different, `scene.errors` says what and where, so `assert(scene.errors.empty())` finds it.
+- **Out of reach:** `scene.outOfReach()` lists the elements that are cut off by the edge of the
+  window with nothing that scrolls to them. Ask at each window size the app should work in, as
+  [`tests/examples/click_through.hpp`](tests/examples/click_through.hpp) does for the examples.
 - **Time:** `scene.advance(ms)` runs a frame later, for coroutines that `delay()`.
 - **Text size** is 7 DIPs per character and 14 high (`canvas.charWidth`,
   `canvas.lineHeight`), so a layout is the same on every machine, but not
@@ -658,13 +663,29 @@ caret visible. The same `State` control and subscription rules apply.
 
 ## Keyboard navigation
 
-`Tab` / `Shift+Tab` cycles focus through every focusable widget (text
-fields, text areas, and anything with a `clickable` modifier) in draw order,
-wrapping around; a focused text widget puts the caret at the end. `Enter`
-(or `Space`) activates the focused clickable — buttons, switches, list
-items — so the whole UI is operable without a mouse. Focused clickables draw
-a focus ring; text widgets show it in their border. Clicking a widget also
-focuses it; `Escape` drops focus.
+`Tab` / `Shift+Tab` moves the focus through every text field, every widget with a
+value and everything with a `clickable` modifier, in draw order, and around at the
+end. The whole UI works without a mouse, and an app does nothing for it:
+
+| Focus on | Keys |
+| --- | --- |
+| anything clickable: a button, switch, checkbox, card | `Enter` or `Space` clicks it, once while held |
+| `Slider` | the arrows step, `Home` / `End` go to the ends |
+| `SegmentedButtons`, `RadioGroup`, `TabRow` | the arrows, `Home` / `End` select |
+| `Dropdown` | the same; `Enter` or `Space` opens the list, `Escape` closes it |
+| `Table` | `Up` / `Down`, `PageUp` / `PageDown`, `Home` / `End` select another row |
+| the divider of a `SplitRow` or `SplitColumn` | the arrows move it, `Home` / `End` go to its limits |
+| an item of a `LazyColumn` | `Up` / `Down`, `PageUp` / `PageDown`, `Home` / `End` go to another item |
+
+- **The focus ring** goes around what has the focus, in the theme's `primary` color.
+  It shows when the keyboard is used: a click focuses a button too, but leaves no
+  ring on it. A text field always shows its focus.
+- **Scrolling:** a `ScrollColumn`, `ScrollRow` or `LazyColumn` scrolls to what `Tab`
+  focuses.
+- **Lists:** a `LazyColumn` is one `Tab` stop. `Tab` goes through the parts of one item
+  and then past the list; coming back, it returns to the item it left.
+- **Text:** a text field focused with `Tab` has the caret at the end.
+- `Escape` drops the focus.
 
 ## Keyboard shortcuts
 
@@ -703,7 +724,7 @@ static Element Player(State<bool> playing, State<double> speed) {
   slider), and `Enter` and `Space` click a focused button. Then the handlers:
   first those of the focused element and the elements around it, innermost
   first, then all others, the last in the tree first. A key nobody used moves
-  focus (`Tab`) or drops it (`Escape`). `Escape` with nothing focused closes
+  the focus (`Tab`, and the arrows in a list) or drops it (`Escape`). `Escape` with nothing focused closes
   the window.
 - **Typing wins:** while a text field is focused, a key that types a character
   goes to the field, not to a shortcut. `Ctrl+S` and `F5` still work.

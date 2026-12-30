@@ -63,6 +63,17 @@ inline void forEachNodeToLayOut(Group& g, Composer& comp, F&& f) {
         }
     });
 }
+namespace detail {
+// How far to scroll so that [start, start + length) can be seen in the view; 0
+// when it can, or when it fills the view.
+constexpr int scrollDistance(int start, int length, int viewStart, int viewLength) {
+    const int before = start - viewStart;
+    const int after = start + length - (viewStart + viewLength);
+    if (before < 0 && after < 0) return std::max(before, after);
+    if (before > 0 && after > 0) return std::min(before, after);
+    return 0;
+}
+} // namespace detail
 
 // ---------------------------------------------------------------------------
 // Cross-axis alignment helper
@@ -465,6 +476,12 @@ struct TextNode : Node {
         return narrowestAround(std::min(m_whole ? m_whole->w : 0, static_cast<int>(font.size * 3)));
     }
 
+    // Clear of the letters, which fill the bounds.
+    std::optional<FocusRing> focusRing() const override {
+        if (!mod.clickable_) return std::nullopt;
+        return FocusRing{{bounds.x - 4, bounds.y - 3, bounds.w + 8, bounds.h + 6}, 4.f};
+    }
+
     void draw(Canvas& cv) override {
         const std::string& shown = m_showsWhole ? text : m_wrapped->text;
         const int x = bounds.x + mod.padLeft();
@@ -513,38 +530,41 @@ private:
     }
 };
 
+// Above and below the text of a Button, TextField, NumberField, Dropdown and
+// SegmentedButtons. All are as tall as a line of the theme's bodyFont with this
+// around it, so that they line up in a Row.
+inline constexpr int kControlPadV = 6;
+
 // ---------------------------------------------------------------------------
 // ButtonNode
 // ---------------------------------------------------------------------------
 struct ButtonNode : Node {
     std::string label;
     Font font;
+    Font bodyFont = currentTheme().bodyFont;   // gives the height, with what is beside it
     Color bg;
     Color fg;
-    Color focusColor;
     Color line{0, 0, 0, 0}; // an outline; none when transparent
     bool enabled = true;   // a disabled button is dimmed, and takes no clicks
     int radius = 6;
     int trailing = 0;   // room after the label, for a mark a kind of button adds
 
     ButtonNode(Modifier m, std::string label_, Color bg_ = Colors::primary,
-               Color fg_ = Colors::white, Font font_ = {},
-               Color focusColor_ = currentTheme().primary)
+               Color fg_ = Colors::white, Font font_ = {})
         : Node(NodeKind::Button, std::move(m)),
           label(std::move(label_)),
           font(std::move(font_)),
           bg(bg_),
-          fg(fg_),
-          focusColor(focusColor_) {}
+          fg(fg_) {}
 
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
         const auto& o = static_cast<const ButtonNode&>(src);
         label = o.label;
         font = o.font;
+        bodyFont = o.bodyFont;
         bg = o.bg;
         fg = o.fg;
-        focusColor = o.focusColor;
         line = o.line;
         enabled = o.enabled;
     }
@@ -552,7 +572,8 @@ struct ButtonNode : Node {
     Size measure(const Constraints& c, Composer& comp) override {
         const Size t = comp.measureText(label, font);
         Size r = measureWithModifier(mod, c, [&](const Constraints&) {
-            return Size{t.w + 24 + trailing, t.h + 12};
+            const int line = std::max(t.h, comp.measureText("Ag", bodyFont).h);
+            return Size{t.w + 24 + trailing, line + 2 * kControlPadV};
         });
         measuredSize = r;
         return r;
@@ -560,6 +581,12 @@ struct ButtonNode : Node {
 
     void place(int x, int y) override {
         bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    bool isEnabled() const override { return enabled; }
+
+    std::optional<FocusRing> focusRing() const override {
+        return FocusRing{bounds, static_cast<float>(radius)};
     }
 
     void draw(Canvas& cv) override {
@@ -577,9 +604,6 @@ struct ButtonNode : Node {
         const float rad = static_cast<float>(radius);
         if (fill.a) cv.fillRoundedRect(bounds, rad, dim(fill));
         if (line.a) cv.strokeRoundedRect(bounds, rad, 1.f, dim(line));
-        if (focused) {   // Tab traversal focus ring
-            cv.strokeRoundedRect(bounds, rad, 2.f, focusColor);
-        }
         const Size t = cv.measureText(label, font);
         cv.drawText(label, font, dim(fg),
                     bounds.x + (bounds.w - trailing - t.w) / 2,
@@ -744,16 +768,13 @@ struct SwitchNode : Node {
     Color onColor = Colors::primary;
     Color offColor = Colors::trackOff;
     Color knobColor = Colors::white;
-    Color focusColor;
 
     SwitchNode(Modifier m, bool on_ = false,
                Color onColor_ = Colors::primary,
                Color offColor_ = Colors::trackOff,
-               Color knobColor_ = Colors::white,
-               Color focusColor_ = currentTheme().primary)
+               Color knobColor_ = Colors::white)
         : Node(NodeKind::Switch, std::move(m)), on(on_),
-          onColor(onColor_), offColor(offColor_), knobColor(knobColor_),
-          focusColor(focusColor_) {}
+          onColor(onColor_), offColor(offColor_), knobColor(knobColor_) {}
 
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
@@ -763,7 +784,6 @@ struct SwitchNode : Node {
         onColor = o.onColor;
         offColor = o.offColor;
         knobColor = o.knobColor;
-        focusColor = o.focusColor;
     }
 
     Size measure(const Constraints& c, Composer& comp) override {
@@ -777,6 +797,12 @@ struct SwitchNode : Node {
 
     void place(int x, int y) override {
         bounds = {x, y, measuredSize.w, measuredSize.h};
+    }
+
+    bool isEnabled() const override { return enabled; }
+
+    std::optional<FocusRing> focusRing() const override {
+        return FocusRing{bounds, static_cast<float>(bounds.h) / 2.f};
     }
 
     void draw(Canvas& cv) override {
@@ -801,9 +827,6 @@ struct SwitchNode : Node {
         const int knobX = on ? bounds.right() - 3 - knobD : bounds.x + 3;
         cv.fillRoundedRect(Rect{knobX, bounds.y + 3, knobD, knobD},
                            static_cast<float>(knobD) / 2.f, dim(knobColor));
-        if (focused && enabled) {   // Tab traversal focus ring
-            cv.strokeRoundedRect(bounds, radius, 2.f, focusColor);
-        }
     }
 };
 
@@ -834,7 +857,7 @@ inline void keepInText(const std::string& text, int& caret, int& selAnchor) {
 // ---------------------------------------------------------------------------
 struct TextFieldNode : Node {
     static constexpr int kPadH = 6;    // internal horizontal padding
-    static constexpr int kPadV = 4;    // internal vertical padding
+    static constexpr int kPadV = kControlPadV;
     static constexpr int kMinW = 120;  // default minimum field width
 
     State<std::string> value;
@@ -1641,6 +1664,7 @@ struct ScrollColumnNode : Node {
           trackColor(trackColor_), thumbColor(thumbColor_) {}
 
     bool isScrollContainer() const override { return true; }
+    int scrolledLength() const override { return contentH_; }
 
     // DIPs, positive = up.
     bool onScroll(int dips) override {
@@ -1649,6 +1673,13 @@ struct ScrollColumnNode : Node {
         const int before = scrollY;
         scrollY = std::clamp(scrollY - dips, 0, maxScroll);
         return scrollY != before;
+    }
+
+    Rect scrollToShow(const Rect& r) override {
+        const Rect view = innerBounds();
+        const int before = scrollY;
+        onScroll(-detail::scrollDistance(r.y, r.h, view.y, view.h));
+        return {r.x, r.y - (scrollY - before), r.w, r.h};
     }
 
     bool clipContent(Canvas& cv) override {
@@ -1798,7 +1829,7 @@ struct ScrollColumnNode : Node {
 // Element-returning factory here; an item must never be reduced to a bare
 // node, or its content is dropped.
 // ---------------------------------------------------------------------------
-struct LazyColumnNode : Node {
+struct LazyColumnNode : ListNode {
     static constexpr int kBuffer = 2;   // extra items composed beyond the viewport
 
     struct Window {
@@ -1817,11 +1848,13 @@ struct LazyColumnNode : Node {
     bool barDragging_ = false;
     int barRoom_ = 0;    // beside the items, when they overflow
     int barGrabY_ = 0;   // pointer offset from the thumb's top at press
+    std::vector<Node*> placed_;   // the items in the tree, from the last place()
+    int firstPlaced_ = 0;
 
     LazyColumnNode(Modifier m, std::shared_ptr<Window> w, State<int> scroll_,
                    Color trackColor_ = currentTheme().border.withAlpha(90),
                    Color thumbColor_ = currentTheme().textSecondary.withAlpha(160))
-        : Node(NodeKind::LazyColumn, std::move(m)),
+        : ListNode(NodeKind::LazyColumn, std::move(m)),
           window(std::move(w)), scroll(std::move(scroll_)),
           trackColor(trackColor_), thumbColor(thumbColor_) {}
 
@@ -1836,6 +1869,34 @@ struct LazyColumnNode : Node {
         const int before = scroll.value();
         scroll = std::clamp(scroll.value() - dips, 0, maxScroll);
         return scroll.value() != before;
+    }
+
+    // ---- items, for the arrow keys ----
+    int itemHeight() const { return std::max(1, window ? window->itemHeight : 1); }
+    int itemCount() const override { return window ? window->itemCount : 0; }
+    int itemsPerPage() const override { return std::max(1, innerBounds().h / itemHeight()); }
+    int firstVisibleItem() const override {
+        return (scroll.value() + itemHeight() - 1) / itemHeight();
+    }
+    Node* itemNode(int item) const override {
+        const int at = item - firstPlaced_;
+        return at >= 0 && at < static_cast<int>(placed_.size())
+                   ? placed_[static_cast<std::size_t>(at)]
+                   : nullptr;
+    }
+    int itemOf(const Node& node) const override {
+        const auto at = std::ranges::find(placed_, &node);
+        return at == placed_.end() ? -1 : firstPlaced_ + static_cast<int>(at - placed_.begin());
+    }
+    void scrollToItem(int item) override {
+        const Rect view = innerBounds();
+        scrollToShow({view.x, view.y + item * itemHeight() - scroll.value(), view.w, itemHeight()});
+    }
+    Rect scrollToShow(const Rect& r) override {
+        const Rect view = innerBounds();
+        const int before = scroll.value();
+        onScroll(-detail::scrollDistance(r.y, r.h, view.y, view.h));
+        return {r.x, r.y - (scroll.value() - before), r.w, r.h};
     }
 
     bool clipContent(Canvas& cv) override {
@@ -1986,12 +2047,15 @@ struct LazyColumnNode : Node {
         }
         const int availW = measuredSize.w - pl - pr - barRoom_;
         int k = 0;
+        placed_.clear();
+        firstPlaced_ = first;
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& ch) {
                 const int itemX =
                     x + pl +
                     crossAlignOffset(ch.mod, mod, availW, ch.measuredSize.w, detail::Axis::X);
                 ch.place(itemX, y + pt + (first + k) * itemHeight - s);
+                placed_.push_back(&ch);
                 ++k;
             });
         }
@@ -2064,6 +2128,7 @@ private:
 struct SliderNode : Node {
     static constexpr int kTrackH = 4;    // track thickness
     static constexpr int kThumbD = 14;   // thumb diameter
+    static constexpr int kRing = 3;      // from the thumb to the focus ring
     static constexpr int kMinW = 120;    // default minimum width
 
     std::function<double()> current;
@@ -2090,6 +2155,7 @@ struct SliderNode : Node {
         (void)current();
     }
 
+    bool isEnabled() const override { return options.enabled; }
     bool isFocusable() const override { return options.enabled; }
 
     // The thumb's travel range (left..right edge of the track, so the thumb
@@ -2128,6 +2194,8 @@ struct SliderNode : Node {
         measuredSize = r;
         return r;
     }
+
+    int drawsOutside() const override { return kRing + 1; }
 
     void place(int x, int y) override {
         bounds = {x, y, measuredSize.w, measuredSize.h};
@@ -2197,11 +2265,10 @@ struct SliderNode : Node {
                     : hovered && options.enabled ? lighten(thumbColor, 0.08f) : thumbColor;
         cv.fillRoundedRect(Rect{thumbX - kThumbD / 2, thumbY, kThumbD, kThumbD},
                            static_cast<float>(kThumbD) / 2.f, dim(thumb));
-        if (focused && options.enabled) {
+        if (focusVisible && options.enabled) {
             cv.strokeRoundedRect(
-                Rect{thumbX - kThumbD / 2 - 3, thumbY - 3, kThumbD + 6,
-                     kThumbD + 6},
-                static_cast<float>(kThumbD + 6) / 2.f, 2.f, focusColor);
+                Rect{thumbX - kThumbD / 2, thumbY, kThumbD, kThumbD}.outset(kRing),
+                static_cast<float>(kThumbD) / 2.f + kRing, 2.f, focusColor);
         }
     }
 
@@ -2255,6 +2322,7 @@ struct ScrollRowNode : Node {
           trackColor(trackColor_), thumbColor(thumbColor_) {}
 
     bool isScrollContainer() const override { return true; }
+    int scrolledLength() const override { return contentW_; }
 
     // A plain (vertical) wheel over a horizontal strip scrolls it
     // horizontally too — matches Compose, where the wheel scrolls the hovered
@@ -2269,6 +2337,13 @@ struct ScrollRowNode : Node {
         const int before = scrollX;
         scrollX = std::clamp(scrollX - dips, 0, maxScroll);
         return scrollX != before;
+    }
+
+    Rect scrollToShow(const Rect& r) override {
+        const Rect view = innerBounds();
+        const int before = scrollX;
+        onHScroll(-detail::scrollDistance(r.x, r.w, view.x, view.w));
+        return {r.x - (scrollX - before), r.y, r.w, r.h};
     }
 
     bool clipContent(Canvas& cv) override {

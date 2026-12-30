@@ -113,7 +113,6 @@ struct DividerNode : Node {
     }
 
     void onFocus(Composer&, int x, int y) override {
-        m_byKeyboard = !bounds.contains(x, y); // Tab gives a point outside of the window
         m_grabbedAt = axis == Axis::X ? x : y;
         m_grabbedSize = m_shown;
     }
@@ -141,7 +140,6 @@ struct DividerNode : Node {
         } else {
             return false;
         }
-        m_byKeyboard = true;
         return true;
     }
 
@@ -162,7 +160,7 @@ struct DividerNode : Node {
                 bounds.x + (bounds.w - across) / 2, bounds.y + (bounds.h - down) / 2, across, down};
         };
         const int length = axis == Axis::X ? bounds.h : bounds.w;
-        if (hovered || pressed || (focused && m_byKeyboard)) {
+        if (hovered || pressed || focusVisible) {
             cv.fillRoundedRect(centered(3, length), 1.5f, activeColor);
             return;
         }
@@ -171,7 +169,6 @@ struct DividerNode : Node {
     }
 
 private:
-    bool m_byKeyboard = false; // a click does not leave the divider lit
     int m_grabbedAt = 0;
     int m_grabbedSize = 0;
 
@@ -231,9 +228,6 @@ struct SplitNode : Node {
             child->place(left, top);
             (axis == Axis::X ? left : top) += along(child->measuredSize);
         }
-        if (m_moved) {
-            m_composer->markDamage(bounds);
-        }
     }
 
     void draw(Canvas&) override {}
@@ -241,8 +235,6 @@ struct SplitNode : Node {
 private:
     std::vector<Node*> m_children;
     std::vector<int> m_shown; // the sizes of the panes that have one
-    bool m_moved = false;     // the last layout changed them
-    Composer* m_composer = nullptr;
 
     int along(Size s) const { return axis == Axis::X ? s.w : s.h; }
     int across(Size s) const { return axis == Axis::X ? s.h : s.w; }
@@ -251,7 +243,6 @@ private:
     }
 
     Size measurePanes(const Constraints& c, Composer& comp) {
-        m_composer = &comp;
         m_children.clear();
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& child) { m_children.push_back(&child); });
@@ -333,7 +324,6 @@ private:
             m_children[child]->measuredSize =
                 m_children[child]->measure(Constraints{exact.w, exact.w, exact.h, exact.h}, comp);
         }
-        m_moved = m_shown != sizes;
         m_shown = std::move(sizes);
         return sized(std::accumulate(lengths.begin(), lengths.end(), 0), height);
     }

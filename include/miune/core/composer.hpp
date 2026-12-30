@@ -323,13 +323,7 @@ public:
     }
     // All that a node draws, with the outer half of a wide border. The host adds
     // that of a line up to 2 DIPs wide, such as a focus ring.
-    void markDamage(const Node& n) {
-        const float border = n.mod.border_ ? n.mod.border_->width : 0.f;
-        const int outside = std::max(0, static_cast<int>(std::ceil(border / 2.f)) - 1);
-        if (n.bounds.w > 0 && n.bounds.h > 0) {
-            markDamage(n.bounds.outset(outside));
-        }
-    }
+    void markDamage(const Node& n) { markDamage(drawnArea(n, n.bounds)); }
     void markDamageAll() {
         damageFull_ = true;
         damage_ = {};
@@ -581,6 +575,23 @@ private:
     friend class ComposeScope;
     friend class StateBase;   // maintains Group::deps
 
+    // What a node draws on with these bounds. The host adds 1 DIP around it, the
+    // outer half of a line of 2.
+    static Rect drawnArea(const Node& n, const Rect& bounds) {
+        if (bounds.w <= 0 || bounds.h <= 0) {
+            return {};
+        }
+        const float border = n.mod.border_ ? n.mod.border_->width : 0.f;
+        int outside = std::max(static_cast<int>(std::ceil(border / 2.f)), n.drawsOutside());
+        if (const auto ring = n.focusRing()) {
+            const Rect& r = ring->rect;
+            const Rect& b = n.bounds;
+            outside = std::max({outside, 1 + b.x - r.x, 1 + b.y - r.y, 1 + r.right() - b.right(),
+                                1 + r.bottom() - b.bottom()});
+        }
+        return bounds.outset(std::max(0, outside - 1));
+    }
+
     // Recomposes if needed, and lays out. True when the layout asks for another
     // pass before the frame is drawn: a LazyColumn learns its height there, and
     // with it how many items it shows.
@@ -591,6 +602,9 @@ private:
         }
         const bool settled = !needsRecompose();   // not after a root that threw
         layout();
+        if (root_) {
+            collectMoveDamage(*root_, Rect{0, 0, viewportW_, viewportH_});
+        }
         const bool again = settled && needsRecompose();
         if (recompose) {
             // After layout the bounds are final: mark the recomposed groups'
@@ -636,6 +650,15 @@ private:
     Node* hoverNode_ = nullptr;
     Node* pressedNode_ = nullptr;
     Node* focusAfterLayout_ = nullptr;
+    // The item to focus once the next layout has it in the tree. When nothing in
+    // it takes the focus, the one `step` further is next.
+    struct ItemTarget {
+        ListNode* list = nullptr;
+        int item = 0;
+        int step = 1;
+    };
+    ItemTarget itemAfterLayout_;
+    bool keyWasLast_ = false;   // the last input was a key, not a mouse button
     Node* focusedNode_ = nullptr;   // receives keyboard input (a TextField)
     Node* popupNode_ = nullptr;     // its popup is open
     // The element with a tooltip under the pointer, since when (-1: the next
@@ -741,6 +764,7 @@ private:
     void reconcileGroup(Group& g);
     void collectGroupDamage(Group& g);
     void collectRecomposeDamage();
+    void collectMoveDamage(Group& g, const Rect& clip);
     void layout();
     void collectHitRegions(Node& n, const Rect& clip, Cursor inherited);
     void collectHitRegionsGroup(Group& g, const Rect& clip, Cursor inherited);
@@ -774,6 +798,14 @@ private:
     void showTooltip();
     void drawTooltip(Canvas& cv);
     void damageNode(const Node& n);   // the popup included
+    // Moves the focus to n as Tab does, and scrolls to it.
+    void focusByKey(Node& n);
+    void scrollToShow(const Node& n);
+    void focusItem(ItemTarget target);
+    bool moveInList(const KeyEvent& e);
+    // The nodes from below g down to target, inclusive; false when it is not there.
+    static bool findPath(Group& g, const Node& target, std::vector<Node*>& path);
+    static void drawFocusRing(Canvas& cv, const Node& n);
     void collectFocusable(Node& n, std::vector<Node*>& out);
     void collectFocusableGroup(Group& g, std::vector<Node*>& out);
     // Nodes with onKey handlers, in pre-order; path gets the nodes from the
@@ -1454,6 +1486,7 @@ inline void Composer::clearInteraction(Node* n) {
         menuOwner_ = nullptr; // it may be half destroyed: closePopup must not call it
         closePopup();
     }
+    if (itemAfterLayout_.list == n) itemAfterLayout_ = {};
     if (popupNode_ == n) closePopup();
     for (OpenModal& modal : modals_) {
         if (modal.node == n) modal.node = nullptr;
@@ -1742,31 +1775,42 @@ inline void Composer::placePopup() {
 
 inline void Composer::focusNode(Node* n, int x, int y) {
     if (popupNode_ != n) closePopup();
+    itemAfterLayout_ = {};
+    n->focusVisible = keyWasLast_;
     if (focusedNode_ == n) {
         n->onFocus(*this, x, y);   // re-click: re-place the caret
         damageNode(*n);
         return;
     }
     if (focusedNode_) {
-        markDamage(*focusedNode_);
+        damageNode(*focusedNode_);
         focusedNode_->focused = false;
+        focusedNode_->focusVisible = false;
         focusedNode_->onBlur(*this);
     }
     focusedNode_ = n;
     n->focused = true;
+    std::vector<Node*> path;
+    if (root_) findPath(*root_, *n, path);
+    for (std::size_t i = 0; i + 1 < path.size(); ++i) {
+        ListNode* list = path[i]->asList();
+        if (!list) continue;
+        const int item = list->itemOf(*path[i + 1]);
+        if (item >= 0) list->focusedItem = item;
+    }
     n->onFocus(*this, x, y);
-    markDamage(*n);
-    repaintPending_ = true;
+    damageNode(*n);
 }
 
 inline void Composer::clearFocus() {
     closePopup();
+    itemAfterLayout_ = {};
     if (!focusedNode_) return;
     focusedNode_->focused = false;
+    focusedNode_->focusVisible = false;
     focusedNode_->onBlur(*this);
-    markDamage(*focusedNode_);
+    damageNode(*focusedNode_);
     focusedNode_ = nullptr;
-    repaintPending_ = true;
 }
 
 inline void Composer::handleText(std::string_view text) {
@@ -1779,6 +1823,7 @@ inline void Composer::handleText(std::string_view text) {
 
 inline bool Composer::handleKeyDown(const KeyEvent& e) {
     const Key key = e.key;
+    keyWasLast_ = true;
     if (tipNode_) {
         hideTooltip();
         tipBlocked_ = true;
@@ -1796,20 +1841,24 @@ inline bool Composer::handleKeyDown(const KeyEvent& e) {
     // newline in a TextArea). Tab and Escape are the Composer's own.
     if (focusedNode_ && key != Key::Tab && key != Key::Escape &&
         focusedNode_->handleKeyDown(e, *this)) {
+        focusedNode_->focusVisible = true;
         damageNode(*focusedNode_);
         return true;
     }
     // Enter / Space activate a focused clickable (button, switch) — the
     // keyboard-activation half of Tab traversal.
     if ((key == Key::Enter || key == Key::Space) && focusedNode_ &&
-        focusedNode_->mod.clickable_ && focusedNode_->mod.clickable_->onClick) {
+        focusedNode_->isEnabled() && focusedNode_->mod.clickable_ &&
+        focusedNode_->mod.clickable_->onClick) {
+        if (e.repeat) return true;   // held: one click, as with the mouse
+        focusedNode_->focusVisible = true;
         try {
             focusedNode_->mod.clickable_->onClick();
         } catch (...) {
             reportError("click handler threw: " +
                         describeException(std::current_exception()));
         }
-        markDamage(*focusedNode_);
+        if (focusedNode_) damageNode(*focusedNode_);
         repaintPending_ = true;
         return true;
     }
@@ -1825,6 +1874,7 @@ inline bool Composer::handleKeyDown(const KeyEvent& e) {
         openFocusedContextMenu()) {
         return true;
     }
+    if (moveInList(e)) return true;
     if (key == Key::Tab) {
         focusNext(e.shift());
         return true;
@@ -1903,8 +1953,101 @@ inline bool Composer::runKeyHandlers(const KeyEvent& e) {
 }
 
 inline void Composer::collectFocusable(Node& n, std::vector<Node*>& out) {
-    if (n.isFocusable() || n.mod.clickable_) out.push_back(&n);
-    if (n.contentGroup) collectFocusableGroup(*n.contentGroup, out);
+    if (n.isEnabled() && (n.isFocusable() || n.mod.clickable_)) out.push_back(&n);
+    if (ListNode* list = n.asList()) {   // one item: the arrow keys reach the others
+        const std::size_t before = out.size();
+        const int current = list->focusedItem;
+        const int from = list->itemNode(current) ? current : list->firstVisibleItem();
+        for (int item = from; out.size() == before; ++item) {
+            Node* node = list->itemNode(item);
+            if (!node) break;
+            collectFocusable(*node, out);
+        }
+    } else if (n.contentGroup) {
+        collectFocusableGroup(*n.contentGroup, out);
+    }
+}
+
+inline void Composer::focusByKey(Node& n) {
+    // A text widget gets the caret at the end (clamped by a far-away point).
+    focusNode(&n, 1 << 30, 1 << 30);
+    scrollToShow(n);
+}
+
+inline bool Composer::findPath(Group& g, const Node& target, std::vector<Node*>& path) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Node && e.node) {
+            path.push_back(e.node.get());
+            if (e.node.get() == &target) return true;
+            if (e.node->contentGroup && findPath(*e.node->contentGroup, target, path)) return true;
+            path.pop_back();
+        } else if (e.kind == SlotEntry::Kind::Group && e.group) {
+            if (findPath(*e.group, target, path)) return true;
+        }
+    }
+    return false;
+}
+
+inline void Composer::scrollToShow(const Node& n) {
+    std::vector<Node*> path;
+    if (!root_ || !findPath(*root_, n, path)) return;
+    path.pop_back();
+    Rect at = n.bounds;
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+        const Rect moved = (*it)->scrollToShow(at);
+        if (moved == at) continue;
+        at = moved;
+        damageNode(**it);
+        layoutDone_ = false;
+    }
+}
+
+inline void Composer::focusItem(ItemTarget target) {
+    ListNode& list = *target.list;
+    for (; target.item >= 0 && target.item < list.itemCount(); target.item += target.step) {
+        Node* node = list.itemNode(target.item);
+        if (!node) {
+            list.scrollToItem(target.item);
+            itemAfterLayout_ = target;
+            layoutDone_ = false;
+            damageNode(list);
+            return;
+        }
+        std::vector<Node*> order;
+        collectFocusable(*node, order);
+        if (order.empty()) continue;
+        focusNode(order.front(), 1 << 30, 1 << 30);
+        scrollToShow(*node);
+        return;
+    }
+}
+
+// The arrows, Home, End and the page keys, with the focus in a list.
+inline bool Composer::moveInList(const KeyEvent& e) {
+    std::vector<Node*> path;
+    if (!focusedNode_ || !root_ || !e.mods.empty()) return false;
+    if (!findPath(*root_, *focusedNode_, path)) return false;
+    ListNode* list = nullptr;
+    for (std::size_t i = path.size() - 1; i > 0 && !list; --i) list = path[i - 1]->asList();
+    if (!list) return false;
+    const int last = list->itemCount() - 1;
+    const int from = itemAfterLayout_.list == list ? itemAfterLayout_.item : list->focusedItem;
+    int to = from;
+    switch (e.key) {
+        case Key::Up:       to = from - 1; break;
+        case Key::Down:     to = from + 1; break;
+        case Key::PageUp:   to = from - list->itemsPerPage(); break;
+        case Key::PageDown: to = from + list->itemsPerPage(); break;
+        case Key::Home:     to = 0; break;
+        case Key::End:      to = last; break;
+        default:            return false;
+    }
+    to = std::clamp(to, 0, std::max(0, last));
+    const bool back = e.key == Key::Up || e.key == Key::PageUp || e.key == Key::End;
+    if (to != from) focusItem({list, to, back ? -1 : 1});
+    focusedNode_->focusVisible = true;
+    damageNode(*focusedNode_);
+    return true;
 }
 
 inline void Composer::collectFocusableGroup(Group& g, std::vector<Node*>& out) {
@@ -1949,9 +2092,8 @@ inline void Composer::focusNext(bool reverse) {
     const size_t next =
         reverse ? (idx < 0 ? n - 1 : (static_cast<size_t>(idx) + n - 1) % n)
                 : (idx < 0 ? 0 : (static_cast<size_t>(idx) + 1) % n);
-    Node* target = order[next];
-    // A text widget gets the caret at the end (clamped by a far-away point).
-    focusNode(target, 1 << 30, 1 << 30);
+    keyWasLast_ = true;
+    focusByKey(*order[next]);
 }
 
 inline void Composer::recomposeAll() {
@@ -2039,6 +2181,38 @@ inline void Composer::collectRecomposeDamage() {
     recomposedGroups_.clear();
 }
 
+// Marks where the elements that this layout moved or resized were, and where they
+// are now. The section of such an element often did not run: its neighbour grew.
+// `clip` is the part of the window that shows the group.
+inline void Composer::collectMoveDamage(Group& g, const Rect& clip) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Group && e.group) {
+            collectMoveDamage(*e.group, clip);
+        }
+        if (e.kind != SlotEntry::Kind::Node || !e.node) {
+            continue;
+        }
+        Node& n = *e.node;
+        const Rect shown = n.isModal() ? Rect{0, 0, viewportW_, viewportH_} : clip;
+        if (n.bounds != n.lastBounds) {
+            markDamage(drawnArea(n, n.lastBounds).intersected(shown));
+            markDamage(drawnArea(n, n.bounds).intersected(shown));
+            n.lastBounds = n.bounds;
+        }
+        if (n.scrolledLength() != n.lastScrolledLength) {   // the scrollbar
+            markDamage(n.bounds.intersected(shown));
+            n.lastScrolledLength = n.scrolledLength();
+        }
+        if (n.contentGroup) {
+            Rect inner = n.isScrollContainer() ? n.innerBounds().intersected(shown) : shown;
+            if (const auto own = n.childClip()) {
+                inner = own->intersected(shown);
+            }
+            collectMoveDamage(*n.contentGroup, inner);
+        }
+    }
+}
+
 inline void Composer::markGroupDirty(int groupId) {
     if (groupId < 0 || groupId >= static_cast<int>(groups_.size())) return;
     Group* g = groups_[static_cast<size_t>(groupId)].get();
@@ -2074,8 +2248,12 @@ inline void Composer::layout() {
     if (Node* within = std::exchange(focusAfterLayout_, nullptr)) {
         std::vector<Node*> order;
         collectFocusable(*within, order);
-        if (!order.empty()) focusNode(order.front(), 1 << 30, 1 << 30);
+        if (!order.empty()) focusByKey(*order.front());
     }
+    if (const ItemTarget target = std::exchange(itemAfterLayout_, {}); target.list) {
+        if (target.list->itemNode(target.item)) focusItem(target);
+    }
+    if (!layoutDone_) layout();   // what was scrolled to is placed there
 }
 
 // Lays out every top-level entry (nodes and nested groups) with full
@@ -2121,9 +2299,11 @@ inline int Composer::countNodesRoot(Group& g) {
 // clip: the part of the window the node can be seen in. Content scrolled out
 // of its viewport must not take the clicks of what is drawn there instead.
 inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inherited) {
-    const bool interactive = n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable();
+    const bool interactive = n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable() ||
+                             !n.isEnabled();
     Cursor own = n.mod.cursor_;
     if (own == Cursor::Default) own = n.ownCursor();
+    if (!n.isEnabled()) own = inherited = Cursor::Default;
     const Cursor cursor = own != Cursor::Default ? own : inherited;
     if (interactive || own != Cursor::Default) {
         const Rect visible = n.bounds.intersected(clip);
@@ -2227,6 +2407,21 @@ inline void Composer::drawNode(Canvas& cv, Node& n) {
         const float r = static_cast<float>(n.mod.cornerRadius_);
         cv.strokeRoundedRect(n.bounds, r, n.mod.border_->width, n.mod.border_->color);
     }
+    if (n.focusVisible) drawFocusRing(cv, n);
+}
+
+inline void Composer::drawFocusRing(Canvas& cv, const Node& n) {
+    constexpr int kWidth = 2;
+    const std::optional<FocusRing> ring = n.focusRing();
+    if (!ring || !n.mod.clickable_ || !n.isEnabled()) return;
+    const Rect& r = ring->rect;
+    cv.strokeRoundedRect(r, ring->radius, static_cast<float>(kWidth), n.mod.clickable_->focusRing);
+    const Rect inside{r.x + kWidth, r.y + kWidth, r.w - 2 * kWidth, r.h - 2 * kWidth};
+    if (inside.w <= 0 || inside.h <= 0) return;
+    cv.strokeRoundedRect(inside,
+                         std::max(0.f, ring->radius - static_cast<float>(kWidth)),
+                         1.f,
+                         n.mod.clickable_->focusRingGap);
 }
 
 inline void Composer::drawEntry(Canvas& cv, Group& g) {
@@ -2434,6 +2629,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
                                       long long timeMs) {
     const bool left = button == PointerButton::Left;
     const PointerEvent press{.type = PointerEventType::Press, .button = button};
+    keyWasLast_ = false;
     hideTooltip();
     tipBlocked_ = true;   // none until the pointer goes to another element
     if (!pointerNode_ && !mouseDown_) heldCursor_ = cursorAt(x, y, heldCursorNode_);
@@ -2483,6 +2679,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
     for (auto it = hitRegions_.rbegin(); it != end && !(n && !contextMenu); ++it) {
         if (!it->second.contains(x, y)) continue;
         Node* hit = it->first;
+        if (!hit->isEnabled()) break;   // it keeps the press from what lies under it
         if (sendPointer(*hit, press, x, y, mods)) {
             if (focusedNode_) clearFocus();
             pointerNode_ = hit;
@@ -2558,6 +2755,7 @@ inline void Composer::handleMouseUp(int x, int y, PointerButton button, Mods mod
         pressedNode_ = nullptr;
         n->pressed = false;
         damageNode(*n);
+        if (!n->isEnabled()) return;   // disabled while the button was held
         if (n->bounds.contains(x, y) || (popupNode_ == n && popupRect_.contains(x, y))) {
             n->onClick(*this, x, y);
             damageNode(*n);

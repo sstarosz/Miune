@@ -32,7 +32,9 @@ struct CheckboxOptions {
 // ---------------------------------------------------------------------------
 struct CheckboxNode : Node {
     static constexpr int kBox = 18;
+    static constexpr float kRadius = 4.f;
     static constexpr int kGap = 8;
+    static constexpr int kRing = 3; // from the box to the focus ring
 
     std::string label;
     bool checked = false;
@@ -61,15 +63,25 @@ struct CheckboxNode : Node {
         return r;
     }
 
+    bool isEnabled() const override { return enabled; }
+
     void place(int x, int y) override { bounds = {x, y, measuredSize.w, measuredSize.h}; }
+
+    Rect boxRect() const {
+        const Rect inner = innerBounds();
+        return {inner.x, inner.y + (inner.h - kBox) / 2, kBox, kBox};
+    }
+
+    std::optional<FocusRing> focusRing() const override {
+        return FocusRing{boxRect().outset(kRing), kRadius + 2.f};
+    }
 
     void draw(Canvas& cv) override {
         const auto dim = [this](Color c) {
             return enabled ? c : c.withAlpha(static_cast<uint8_t>(c.a * 45 / 100));
         };
         const Rect inner = innerBounds();
-        const Rect box{inner.x, inner.y + (inner.h - kBox) / 2, kBox, kBox};
-        constexpr float kRadius = 4.f;
+        const Rect box = boxRect();
         if (checked) {
             Color fill = theme.primary;
             if (enabled && pressed)
@@ -89,10 +101,6 @@ struct CheckboxNode : Node {
             const Color edge =
                 enabled && (hovered || pressed) ? theme.primary : theme.textSecondary;
             cv.strokeRoundedRect(box, kRadius, 1.5f, dim(edge));
-        }
-        if (focused) { // Tab traversal focus ring
-            const Rect ring{box.x - 3, box.y - 3, box.w + 6, box.h + 6};
-            cv.strokeRoundedRect(ring, kRadius + 2.f, 2.f, theme.primary);
         }
         if (label.empty()) return;
         const Size t = cv.measureText(label, theme.bodyFont);
@@ -130,7 +138,8 @@ inline Element Checkbox(State<bool> checked,
     return Checkbox(
         checked.value(),
         label,
-        [checked](bool on) { checked = on; },
+        // The value at the click, not the one shown: two clicks can come before the next frame.
+        [checked](bool) { checked = !checked.value(); },
         options,
         std::move(m));
 }

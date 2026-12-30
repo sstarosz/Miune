@@ -34,6 +34,12 @@ struct Scene {
     std::function<void(OffscreenView&)> act;
 };
 
+// A key press, and the frame that shows what it changed.
+void Press(OffscreenView& view, Key key) {
+    view.composer().handleKeyDown({.key = key});
+    view.frame();
+}
+
 // Every scene on the window background, with some room around it.
 Element Framed(const std::function<Element()>& content) {
     return Box(
@@ -784,6 +790,60 @@ std::vector<Scene> Scenes() {
                                          .above = {.color = t.danger, .label = "Model above"},
                                          .below = {.color = t.success, .label = "Model below"}}}},
                              Modifier{}.fillMaxWidth().fillMaxHeight());
+         }},
+        {"keyboard-focus",
+         480,
+         220,
+         [] {
+             // Cards in a list that scrolls: Tab goes to the one below the edge.
+             const auto card = [](std::string name, std::string info) {
+                 const Theme theme = currentTheme();
+                 return Column(Modifier{}
+                                   .fillMaxWidth()
+                                   .padding(14, 10)
+                                   .background(theme.surface)
+                                   .cornerRadius(8)
+                                   .border(theme.border)
+                                   .clickable([] {}),
+                               Text(std::move(name), {.font = theme.labelFont}),
+                               Text(std::move(info), {.font = theme.captionFont,
+                                                      .color = theme.textSecondary}));
+             };
+             return ScrollColumn(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                                 card("Kitchen", "21.5 degrees, two lamps on"),
+                                 Spacer(Modifier{}.height(10)),
+                                 card("Living room", "22.0 degrees, all off"),
+                                 Spacer(Modifier{}.height(10)),
+                                 card("Bedroom", "18.5 degrees, window open"),
+                                 Spacer(Modifier{}.height(10)),
+                                 card("Garage", "9.0 degrees, door closed"));
+         },
+         [](OffscreenView& view) {
+             for (int press = 0; press < 4; ++press) Press(view, Key::Tab);
+         }},
+        {"keyboard-list",
+         360,
+         240,
+         [] {
+             auto selected = watch(2);
+             return LazyColumn(
+                 1000, 32, Modifier{}.fillMaxWidth().fillMaxHeight(), [selected](int item) {
+                     const Theme theme = currentTheme();
+                     return Box(Modifier{}
+                                    .fillMaxWidth()
+                                    .height(32)
+                                    .padding(10, 7)
+                                    .cornerRadius(6)
+                                    .background(selected == item ? theme.primary.withAlpha(40)
+                                                                 : theme.surface)
+                                    .clickable([selected, item] { selected = item; }),
+                                Text("Message " + std::to_string(item + 1)));
+                 });
+         },
+         [](OffscreenView& view) {
+             Press(view, Key::Tab);
+             Press(view, Key::PageDown);
+             for (int press = 0; press < 4; ++press) Press(view, Key::Down);
          }},
     };
 }
