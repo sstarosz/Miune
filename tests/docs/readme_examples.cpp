@@ -330,6 +330,17 @@ void plotBand(Modifier m) {
 #include "readme/plot-band.inc"
 }
 
+namespace table_objects {
+enum class Quality { Draft, Good };
+std::string qualityName(Quality quality) { return quality == Quality::Good ? "good" : "draft"; }
+
+#include "readme/recording.inc"
+
+Element table(const std::vector<Recording>& recordings) {
+#include "readme/table-objects.inc"
+}
+} // namespace table_objects
+
 Element table() {
     return
 #include "readme/table.inc"

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,37 @@ Element Framed(const std::function<Element()>& content) {
     return Box(
         Modifier{}.fillMaxWidth().fillMaxHeight().padding(16).background(currentTheme().background),
         content());
+}
+
+enum class Quality { Draft, Good, Final };
+
+std::string qualityName(Quality quality) {
+    switch (quality) {
+    case Quality::Draft: return "Draft";
+    case Quality::Good: return "Good";
+    case Quality::Final: return "Final";
+    }
+    return {};
+}
+
+struct Recording {
+    int id = 0;
+    std::string name;
+    Quality quality = Quality::Draft;
+    int takes = 0;
+    double minutes = 0;
+};
+
+std::vector<Recording> Recordings() {
+    return {{1, "Rain on a tin roof", Quality::Final, 3, 12.4},
+            {2, "Harbor at night", Quality::Good, 8, 48.0},
+            {3, "Birds, early morning", Quality::Draft, 12, 95.5},
+            {4, "Train leaving", Quality::Good, 2, 3.5},
+            {5, "Steps in snow", Quality::Final, 5, 7.1},
+            {6, "Market", Quality::Draft, 1, 26.0},
+            {7, "Church bells", Quality::Good, 4, 9.8},
+            {8, "Wind in the reeds", Quality::Final, 6, 31.2},
+            {9, "Kitchen", Quality::Draft, 2, 15.3}};
 }
 
 // A sine run for comparing two runs: one series of a group.
@@ -226,6 +258,34 @@ std::vector<Scene> Scenes() {
                            {"Second overshoot", "8.1°", "17.8°", "+9.7°"},
                            {"Time to first overshoot", "34 s", "54 s", "+20 s"}},
                           Modifier{}.fillMaxWidth());
+         }},
+        {"table-objects",
+         560,
+         250,
+         [] {
+             const auto opened = watch(std::optional<int>{2});
+             return Table(opened,
+                          Recordings(),
+                          &Recording::id,
+                          Modifier{}
+                              .fillMaxWidth()
+                              .fillMaxHeight()
+                              .background(currentTheme().surface)
+                              .border(currentTheme().border),
+                          TableColumn("Name", &Recording::name),
+                          TableColumn("Quality", &Recording::quality, qualityName),
+                          TableColumn("Takes", &Recording::takes),
+                          TableColumn("Length (min)", &Recording::minutes, {.decimals = 1}));
+         },
+         // Sorted by length, the longest first, with the pointer over a row.
+         [](OffscreenView& v) {
+             for (int click = 0; click < 2; ++click) {
+                 v.composer().handleMouseMove(490, 28);
+                 v.composer().handleMouseDown(490, 28);
+                 v.composer().handleMouseUp(490, 28);
+                 v.advance(0);
+             }
+             v.composer().handleMouseMove(200, 150);
          }},
         {"plot-second-axis",
          560,

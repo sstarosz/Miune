@@ -50,6 +50,15 @@ opens a menu of its own.
 
 ![The menus example](../docs/images/examples/example-menus.png)
 
+## Table
+
+[`table/main.cpp`](table/main.cpp) · `miune_table_demo`
+
+A table of the app's own objects. A click on a header sorts, a click on a row or
+the arrow keys select one, and the rows scroll below the header.
+
+![The table example](../docs/images/examples/example-table.png)
+
 ## Pictures
 
 Each example draws its own picture, with no window:

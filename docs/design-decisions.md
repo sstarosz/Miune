@@ -458,6 +458,35 @@ Dialog(asking,
 - `if (co_await ask("Delete?"))`: short for a yes or no, but it does not fit a form.
 - A window of the desktop: it could leave the app's window, but needs code for each platform.
 
+## A table shows the app's own objects, a field in each column
+
+```cpp
+Table(opened, recordings, &Recording::id,
+      TableColumn("Name", &Recording::name),
+      TableColumn("Quality", &Recording::quality, qualityName),
+      TableColumn("Length (min)", &Recording::minutes, {.decimals = 1}))
+```
+
+**Why**
+
+- A column refers to the field itself. An index or a string id would repeat its name.
+- The table sorts by the value: 3.5 comes before 12.4, which it does not as text.
+- The selection is the id of the row, so it stays with its row when the order changes.
+- A field of another struct, a fraction without its decimals or an `enum` without its text does
+  not compile.
+
+**What it gives up**
+
+- Cells are text only: no icon, color or button in a row. It is also why 10,000 rows are fast.
+- The table keeps the order itself. The app can't read it, or start with one.
+- The text of every row is made each time the section redraws.
+
+**Not chosen**
+
+- Cells as elements: each would be a node, and sorting would need a second function for the value.
+- The order in a `State` of the app: one more line for every table, which few apps need.
+- Only text, as `Table({{"Name"}, ...}, rows)`: it stays for a few fixed rows, and can't sort.
+
 ## A menu is a list of items, with each shortcut in its item
 
 ```cpp
