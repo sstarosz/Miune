@@ -8,7 +8,7 @@
 //       auto dark = watch(false);
 //       return Column(
 //           Modifier{}.fillMaxWidth().fillMaxHeight(),
-//           Switch(dark, Modifier{}.clickable([dark] { dark = !dark; })),
+//           Switch(dark),
 //           WithTheme(dark ? Theme::Dark() : Theme::Light(),
 //                     CounterCard, ProgressCard)  // sections pick up the theme
 //       );

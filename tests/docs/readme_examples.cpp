@@ -105,6 +105,20 @@ Element checkbox(State<bool> showModel, State<bool> smoothing, bool hasData) {
     );
 }
 
+Element switches(State<bool> darkMode, State<bool> smoothing, bool hasData) {
+    struct RunEngine {
+        bool on;
+    };
+    struct Engine {
+        bool running() const { return true; }
+    };
+    const Engine engine;
+    static constexpr auto send = [](RunEngine) {};
+    return Column(
+#include "readme/switch.inc"
+    );
+}
+
 Element sliders(State<float> volume, State<double> speed, bool hasData) {
     struct SetPower {
         double percent;

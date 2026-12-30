@@ -453,6 +453,22 @@ std::vector<Scene> Scenes() {
                                Button("Save", [] {}),
                                Button("Cancel", [] {}, ButtonStyle::Secondary)));
          }},
+        {"switches", 320, 150,
+         [] {
+             auto grid = watch(true);
+             auto smoothing = watch(false);
+             const bool hasData = false;
+             const auto setting = [](const char* label, Element control) {
+                 return Row(Modifier{}.fillMaxWidth().padding(0, 6),
+                            Text(label, Modifier{}.padding(0, 3)),
+                            Spacer(Modifier{}.weight(1)),
+                            std::move(control));
+             };
+             return Column(Modifier{}.fillMaxWidth(),
+                           setting("Show grid", Switch(grid)),
+                           setting("Smoothing", Switch(smoothing)),
+                           setting("Follow the pointer", Switch(grid, {.enabled = hasData})));
+         }},
         {"box-overlay", 640, 300,
          [] {
              const Theme& t = currentTheme();

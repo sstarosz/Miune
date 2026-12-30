@@ -54,7 +54,7 @@ inline Element BonusCard() {
                      {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
             ),
             Spacer(Modifier{}.weight(1)),
-            Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
+            Switch(enabled)
         ),
         If(enabled, Spacer(Modifier{}.size(0, 8))),
         If(enabled,
@@ -263,7 +263,7 @@ inline Element MainScreen(State<bool> dark) {
                      {.color = currentTheme().textSecondary})
             ),
             Spacer(Modifier{}.weight(1)),
-            Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
+            Switch(dark)
         ),
         Spacer(Modifier{}.size(0, 16)),
         CounterCard,

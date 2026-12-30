@@ -161,7 +161,7 @@ Element SectionCard(CardDataPtr s, int idx) {
             Text("Card " + std::to_string(idx)),
             Spacer(Modifier{}.weight(1)),
             Text("c=" + std::to_string(s->counter)),
-            Switch(s->sw, Modifier{}.clickable([s]() mutable { s->sw = !s->sw; }))
+            Switch(s->sw)
         ),
         Row(
             Button("+1", Modifier{}.clickable(
@@ -218,7 +218,7 @@ Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
         Modifier{}.fillMaxWidth(),
         Text("Miune fuzz"),
         Spacer(Modifier{}.weight(1)),
-        Switch(dark, Modifier{}.clickable([dark]() mutable { dark = !dark; }))),
+        Switch(dark)),
     Spacer(Modifier{}.size(0, 8)),
     For(static_cast<int>(sections.size()), [sections](int i) {
         return Column(Modifier{}.fillMaxWidth(),

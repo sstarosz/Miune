@@ -597,3 +597,25 @@ Slider(engine.power(), [](double power) { send(SetPower{power}); }, {.max = 100}
 
 - The number of stops between the ends, as in Compose: `.steps = 6` reads as six stops, and makes eight.
 - A `State<int>`: the step would have to be a whole number, and nothing at compile time can check that.
+
+## A switch flips its own state
+
+```cpp
+Switch(dark)                                                    // a click or Space flips it
+Switch(engine.running(), [](bool on) { send(RunEngine{on}); })  // a value the app keeps
+Switch(engine.running())                                        // does not compile
+```
+
+**Why**
+
+- `Switch(dark)` is what everyone writes first, so it does what it says. The state is named once.
+- The same forms as `Checkbox`.
+
+**What it gives up**
+
+- A switch that only shows a value needs `{.enabled = false}` and a function that does nothing.
+
+**Not chosen**
+
+- `Switch(dark, Modifier{}.clickable(flip))`: without the `clickable` it compiles and does nothing.
+- A label in the switch: it stands at the other end of a row, away from its text. A `Checkbox` has one.
