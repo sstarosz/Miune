@@ -9,6 +9,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Old pictures in the window:** when an element appeared, went away or changed its size, the
+  elements it moved stayed on screen where they were, while clicks went to their new places. They
+  are drawn again now. So are the focus rings of a `Checkbox` and a `Slider` that went away, and
+  the scrollbar of a `ScrollColumn` or `ScrollRow` with new content.
 - **Room for the scrollbar:** in a `ScrollColumn`, a `LazyColumn` and a `ScrollRow` the content
   that overflows ends beside the scrollbar, not under it. It gets 12 less of the width, or of
   the height in a `ScrollRow`.

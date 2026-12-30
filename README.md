@@ -580,6 +580,8 @@ assert(scene.errors.empty());
 - **Layout:** `scene.nodes()` lists every node with its bounds, and
   `scene.nodes(NodeKind::Button)` or `scene.node(key)` find some of them.
 - **Input:** `scene.composer` takes keys, text, the wheel and mouse events.
+- **Old pictures:** a window draws again only what changed. When that leaves out something that
+  looks different, `scene.errors` says what and where, so `assert(scene.errors.empty())` finds it.
 - **Time:** `scene.advance(ms)` runs a frame later, for coroutines that `delay()`.
 - **Text size** is 7 DIPs per character and 14 high (`canvas.charWidth`,
   `canvas.lineHeight`), so a layout is the same on every machine, but not

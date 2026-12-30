@@ -231,9 +231,6 @@ struct SplitNode : Node {
             child->place(left, top);
             (axis == Axis::X ? left : top) += along(child->measuredSize);
         }
-        if (m_moved) {
-            m_composer->markDamage(bounds);
-        }
     }
 
     void draw(Canvas&) override {}
@@ -241,8 +238,6 @@ struct SplitNode : Node {
 private:
     std::vector<Node*> m_children;
     std::vector<int> m_shown; // the sizes of the panes that have one
-    bool m_moved = false;     // the last layout changed them
-    Composer* m_composer = nullptr;
 
     int along(Size s) const { return axis == Axis::X ? s.w : s.h; }
     int across(Size s) const { return axis == Axis::X ? s.h : s.w; }
@@ -251,7 +246,6 @@ private:
     }
 
     Size measurePanes(const Constraints& c, Composer& comp) {
-        m_composer = &comp;
         m_children.clear();
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& child) { m_children.push_back(&child); });
@@ -333,7 +327,6 @@ private:
             m_children[child]->measuredSize =
                 m_children[child]->measure(Constraints{exact.w, exact.w, exact.h, exact.h}, comp);
         }
-        m_moved = m_shown != sizes;
         m_shown = std::move(sizes);
         return sized(std::accumulate(lengths.begin(), lengths.end(), 0), height);
     }

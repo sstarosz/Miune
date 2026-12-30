@@ -323,13 +323,7 @@ public:
     }
     // All that a node draws, with the outer half of a wide border. The host adds
     // that of a line up to 2 DIPs wide, such as a focus ring.
-    void markDamage(const Node& n) {
-        const float border = n.mod.border_ ? n.mod.border_->width : 0.f;
-        const int outside = std::max(0, static_cast<int>(std::ceil(border / 2.f)) - 1);
-        if (n.bounds.w > 0 && n.bounds.h > 0) {
-            markDamage(n.bounds.outset(outside));
-        }
-    }
+    void markDamage(const Node& n) { markDamage(drawnArea(n, n.bounds)); }
     void markDamageAll() {
         damageFull_ = true;
         damage_ = {};
@@ -581,6 +575,17 @@ private:
     friend class ComposeScope;
     friend class StateBase;   // maintains Group::deps
 
+    // What a node draws on with these bounds. The host adds 1 DIP around it, the
+    // outer half of a line of 2.
+    static Rect drawnArea(const Node& n, const Rect& bounds) {
+        if (bounds.w <= 0 || bounds.h <= 0) {
+            return {};
+        }
+        const float border = n.mod.border_ ? n.mod.border_->width : 0.f;
+        const int outside = std::max(static_cast<int>(std::ceil(border / 2.f)), n.drawsOutside());
+        return bounds.outset(std::max(0, outside - 1));
+    }
+
     // Recomposes if needed, and lays out. True when the layout asks for another
     // pass before the frame is drawn: a LazyColumn learns its height there, and
     // with it how many items it shows.
@@ -591,6 +596,9 @@ private:
         }
         const bool settled = !needsRecompose();   // not after a root that threw
         layout();
+        if (root_) {
+            collectMoveDamage(*root_, Rect{0, 0, viewportW_, viewportH_});
+        }
         const bool again = settled && needsRecompose();
         if (recompose) {
             // After layout the bounds are final: mark the recomposed groups'
@@ -741,6 +749,7 @@ private:
     void reconcileGroup(Group& g);
     void collectGroupDamage(Group& g);
     void collectRecomposeDamage();
+    void collectMoveDamage(Group& g, const Rect& clip);
     void layout();
     void collectHitRegions(Node& n, const Rect& clip, Cursor inherited);
     void collectHitRegionsGroup(Group& g, const Rect& clip, Cursor inherited);
@@ -2037,6 +2046,38 @@ inline void Composer::collectRecomposeDamage() {
         if (g) collectGroupDamage(*g);
     }
     recomposedGroups_.clear();
+}
+
+// Marks where the elements that this layout moved or resized were, and where they
+// are now. The section of such an element often did not run: its neighbour grew.
+// `clip` is the part of the window that shows the group.
+inline void Composer::collectMoveDamage(Group& g, const Rect& clip) {
+    for (auto& e : g.children) {
+        if (e.kind == SlotEntry::Kind::Group && e.group) {
+            collectMoveDamage(*e.group, clip);
+        }
+        if (e.kind != SlotEntry::Kind::Node || !e.node) {
+            continue;
+        }
+        Node& n = *e.node;
+        const Rect shown = n.isModal() ? Rect{0, 0, viewportW_, viewportH_} : clip;
+        if (n.bounds != n.lastBounds) {
+            markDamage(drawnArea(n, n.lastBounds).intersected(shown));
+            markDamage(drawnArea(n, n.bounds).intersected(shown));
+            n.lastBounds = n.bounds;
+        }
+        if (n.scrolledLength() != n.lastScrolledLength) {   // the scrollbar
+            markDamage(n.bounds.intersected(shown));
+            n.lastScrolledLength = n.scrolledLength();
+        }
+        if (n.contentGroup) {
+            Rect inner = n.isScrollContainer() ? n.innerBounds().intersected(shown) : shown;
+            if (const auto own = n.childClip()) {
+                inner = own->intersected(shown);
+            }
+            collectMoveDamage(*n.contentGroup, inner);
+        }
+    }
 }
 
 inline void Composer::markGroupDirty(int groupId) {

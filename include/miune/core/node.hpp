@@ -64,6 +64,11 @@ public:
                      : std::min(measuredSize.w, content + mod.padLeft() + mod.padRight());
     }
 
+    // How far draw() goes beyond the bounds, in DIPs, such as with a focus ring
+    // around only a part of the widget. A line of 2 along the bounds needs no word
+    // here: a window draws 1 DIP more than what changed.
+    virtual int drawsOutside() const { return 0; }
+
     // Widget-specific content drawing (modifier backdrop/border handled by
     // Composer::drawNode).
     virtual void draw(Canvas& cv) = 0;
@@ -182,6 +187,8 @@ public:
     }
     // Whether this node is a scroll container (for mouse-wheel routing).
     virtual bool isScrollContainer() const { return false; }
+    // How long all that it scrolls is. Its scrollbar shows it.
+    virtual int scrolledLength() const { return 0; }
     // Scroll by the given number of DIPs (positive = up). Return
     // true if the scroll offset actually moved (the Composer re-lays-out).
     virtual bool onScroll(int dips) {
@@ -229,6 +236,8 @@ public:
     Group* contentGroup = nullptr;
 
     Rect bounds{};          // absolute position after layout (DIPs)
+    Rect lastBounds{};      // bounds and scrolledLength() after the layout before
+    int lastScrolledLength = 0;
     Size measuredSize{};    // size produced by measure() this pass
 
     // Interaction state (persists across recomposition via node reuse).

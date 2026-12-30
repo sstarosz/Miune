@@ -9,6 +9,7 @@
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
 #endif
 #include "miune/core/png.hpp"
+#include "paint_frame.hpp"
 
 namespace miune {
 inline namespace v1 {
@@ -23,7 +24,7 @@ struct OffscreenView::Target {
 
 OffscreenView::OffscreenView(Composer::RootFn root, int width, int height, float scale)
     : m_target(std::make_unique<Target>()), m_composer(std::move(root)), m_width(width),
-      m_height(height) {
+      m_height(height), m_scale(scale) {
     m_ok = m_target->canvas.initOffscreen(width, height, scale);
     m_composer.setErrorHandler([this](const std::string& e) { m_errors.push_back(e); });
     if (m_ok) m_composer.setMeasureCanvas(&m_target->canvas);
@@ -41,14 +42,9 @@ bool OffscreenView::frame() {
     m_composer.runPosted();
     m_composer.runCoroutines(m_timeMs);
     if (!m_composer.update() || !m_ok) return false;
-    Rect dirty;
-    (void)m_composer.takeDirtyRegion(dirty); // the whole picture is drawn anew
-    auto& canvas = m_target->canvas;
-    canvas.beginFrame();
-    canvas.fillRect(Rect{0, 0, m_width, m_height}, Colors::background);
-    m_composer.draw(canvas);
-    canvas.endFrame();
-    m_ok = canvas.ok();
+    detail::paintFrame(m_composer, m_target->canvas, {m_width, m_height}, m_scale, !m_drawn);
+    m_drawn = true;
+    m_ok = m_target->canvas.ok();
     return true;
 }
 
