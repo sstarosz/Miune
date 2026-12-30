@@ -14,6 +14,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdint>
@@ -314,6 +315,15 @@ public:
         if (damageFull_) return;
         if (r.w <= 0 || r.h <= 0) return;
         damage_ = damage_.merged(r);
+    }
+    // All that a node draws, with the outer half of a wide border. The host adds
+    // that of a line up to 2 DIPs wide, such as a focus ring.
+    void markDamage(const Node& n) {
+        const float border = n.mod.border_ ? n.mod.border_->width : 0.f;
+        const int outside = std::max(0, static_cast<int>(std::ceil(border / 2.f)) - 1);
+        if (n.bounds.w > 0 && n.bounds.h > 0) {
+            markDamage(n.bounds.outset(outside));
+        }
     }
     void markDamageAll() {
         damageFull_ = true;
@@ -1172,6 +1182,7 @@ inline void Composer::reconcileGroup(Group& g) {
                 // recycled slot that another node may own — reassigning it
                 // here would let this node point at a group that gets reset
                 // (or freed) under it, leaving the item with nothing to paint.
+                markDamage(*match->node); // as it was drawn, with the old border
                 match->node->applyConfig(*ne->node);
                 carried.insert(match->node.get());
                 merged.push_back(std::move(*match));
@@ -1436,7 +1447,7 @@ inline void Composer::clearInteraction(Node* n) {
 }
 
 inline void Composer::damageNode(const Node& n) {
-    markDamage(n.bounds);
+    markDamage(n);
     if (popupNode_ == &n) markDamage(popupRect_);
     repaintPending_ = true;
 }
@@ -1586,14 +1597,14 @@ inline void Composer::focusNode(Node* n, int x, int y) {
         return;
     }
     if (focusedNode_) {
-        markDamage(focusedNode_->bounds);
+        markDamage(*focusedNode_);
         focusedNode_->focused = false;
         focusedNode_->onBlur(*this);
     }
     focusedNode_ = n;
     n->focused = true;
     n->onFocus(*this, x, y);
-    markDamage(n->bounds);
+    markDamage(*n);
     repaintPending_ = true;
 }
 
@@ -1602,14 +1613,14 @@ inline void Composer::clearFocus() {
     if (!focusedNode_) return;
     focusedNode_->focused = false;
     focusedNode_->onBlur(*this);
-    markDamage(focusedNode_->bounds);
+    markDamage(*focusedNode_);
     focusedNode_ = nullptr;
     repaintPending_ = true;
 }
 
 inline void Composer::handleText(std::string_view text) {
     if (focusedNode_ && focusedNode_->handleTextInput(text)) {
-        markDamage(focusedNode_->bounds);
+        markDamage(*focusedNode_);
         repaintPending_ = true;
     }
 }
@@ -1641,7 +1652,7 @@ inline bool Composer::handleKeyDown(const KeyEvent& e) {
             reportError("click handler threw: " +
                         describeException(std::current_exception()));
         }
-        markDamage(focusedNode_->bounds);
+        markDamage(*focusedNode_);
         repaintPending_ = true;
         return true;
     }
@@ -1837,7 +1848,7 @@ inline void Composer::recomposeAll() {
 inline void Composer::collectGroupDamage(Group& g) {
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node) {
-            markDamage(e.node->bounds);
+            markDamage(*e.node);
             if (e.node->contentGroup) collectGroupDamage(*e.node->contentGroup);
         } else if (e.kind == SlotEntry::Kind::Group && e.group) {
             collectGroupDamage(*e.group);
@@ -2062,12 +2073,12 @@ inline void Composer::refreshHoverIfNeeded() {
     // is held down. Only clear the press once the button is released.
     if (!mouseDown_) {
         if (pressedNode_) {
-            markDamage(pressedNode_->bounds);
+            markDamage(*pressedNode_);
             pressedNode_->pressed = false;
         }
         pressedNode_ = nullptr;
         if (scrollbarNode_) {
-            markDamage(scrollbarNode_->bounds);
+            markDamage(*scrollbarNode_);
             scrollbarNode_->scrollbarDragEnd();
             scrollbarNode_ = nullptr;
         }
@@ -2086,9 +2097,9 @@ inline void Composer::refreshHoverIfNeeded() {
     if (prevHover != hoverNode_) {
         if (prevHover) {
             prevHover->hovered = false;
-            markDamage(prevHover->bounds);
+            markDamage(*prevHover);
         }
-        if (hoverNode_) markDamage(hoverNode_->bounds);
+        if (hoverNode_) markDamage(*hoverNode_);
     }
 }
 
@@ -2100,7 +2111,7 @@ inline void Composer::updatePointerOver(bool later) {
     std::vector<std::function<void()>> calls;
     const auto tell = [&](Node& n, bool over) {
         n.pointerOver = over;
-        markDamage(n.bounds);
+        markDamage(n);
         repaintPending_ = true;
         if (n.mod.onHover_) calls.push_back([f = n.mod.onHover_, over] { f(over); });
     };
@@ -2181,7 +2192,7 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
     // A scrollbar drag owns the pointer (capture is held from the press).
     if (mouseDown_ && scrollbarNode_) {
         if (scrollbarNode_->scrollbarDrag(x, y)) {
-            markDamage(scrollbarNode_->bounds);
+            markDamage(*scrollbarNode_);
             layoutDone_ = false;
             repaintPending_ = true;
         }
@@ -2191,13 +2202,13 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
     Node* n = hitTest(x, y);
     if (n != hoverNode_) {
         if (hoverNode_) {
-            markDamage(hoverNode_->bounds);
+            markDamage(*hoverNode_);
             hoverNode_->hovered = false;
         }
         hoverNode_ = n;
         if (hoverNode_) {
             hoverNode_->hovered = true;
-            markDamage(hoverNode_->bounds);
+            markDamage(*hoverNode_);
         }
         repaintPending_ = true;
     }
@@ -2225,7 +2236,7 @@ inline void Composer::handleMouseLeave() {
     tipNode_ = nullptr;
     if (hoverNode_) {
         hoverNode_->hovered = false;
-        markDamage(hoverNode_->bounds);
+        markDamage(*hoverNode_);
         hoverNode_ = nullptr;
         repaintPending_ = true;
     }
@@ -2264,7 +2275,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
         if (Node* bar = scrollbarAt(x, y)) {
             scrollbarNode_ = bar;
             if (focusedNode_) clearFocus();
-            markDamage(bar->bounds);
+            markDamage(*bar);
             repaintPending_ = true;
             return;
         }
@@ -2295,7 +2306,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
         focusNode(n, x, y);
         pressedNode_ = n;
         n->pressed = true;
-        markDamage(n->bounds);
+        markDamage(*n);
         return;
     }
     if (focusedNode_) clearFocus();   // clicking anywhere else drops focus
@@ -2334,7 +2345,7 @@ inline void Composer::handleMouseUp(int x, int y, PointerButton button, Mods mod
     if (!left) return;
     if (scrollbarNode_) {
         scrollbarNode_->scrollbarDragEnd();
-        markDamage(scrollbarNode_->bounds);
+        markDamage(*scrollbarNode_);
         scrollbarNode_ = nullptr;
         repaintPending_ = true;
     }
@@ -2372,13 +2383,13 @@ inline void Composer::handleMouseCancel() {
     }
     if (scrollbarNode_) {
         scrollbarNode_->scrollbarDragEnd();
-        markDamage(scrollbarNode_->bounds);
+        markDamage(*scrollbarNode_);
         scrollbarNode_ = nullptr;
         repaintPending_ = true;
     }
     if (pressedNode_) {
         pressedNode_->pressed = false;
-        markDamage(pressedNode_->bounds);
+        markDamage(*pressedNode_);
         pressedNode_ = nullptr;
         repaintPending_ = true;
     }

@@ -102,7 +102,9 @@ if(TARGET miune_app AND NOT WIN32)
 endif()
 if(TARGET miune_app)
   # Draws into a picture in memory: no window.
-  miune_add_test(offscreen_tests backend/offscreen_tests.cpp LIBS Miune::app)
+  miune_add_test(offscreen_tests backend/offscreen_tests.cpp
+    INCLUDES ${PROJECT_SOURCE_DIR}/src/backend
+    LIBS Miune::app)
 
   # How long realistic screens take. The test runs a few rounds, to see that it
   # works and that a screen at rest does no work; the times are not checked.

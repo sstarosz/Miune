@@ -1,13 +1,20 @@
 // Miune — tests for drawing into a picture with no window (OffscreenView,
 // renderToBitmap): real drawing and text, no window.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 
 #include "miune/backend/offscreen.hpp"
+#ifdef _WIN32
+#include "miune/backend/win32/d2d_canvas.hpp"
+#else
+#include "miune/backend/vulkan/vulkan_canvas.hpp"
+#endif
 #include "miune/miune.hpp"
+#include "paint_frame.hpp"
 
 using namespace miune;
 
@@ -142,6 +149,80 @@ void test_save() {
     std::printf("ok: a picture as a PNG\n");
 }
 
+// A window's picture: each frame draws only what changed, unless `full`.
+struct WindowPicture {
+#ifdef _WIN32
+    D2DCanvas canvas;
+#else
+    VulkanCanvas canvas;
+#endif
+    Composer composer;
+    Size size;
+    float scale;
+    bool full;
+
+    WindowPicture(Composer::RootFn root, Size s, float pixelsPerDip, bool everything)
+        : composer(std::move(root)), size(s), scale(pixelsPerDip), full(everything) {
+        CHECK(canvas.initOffscreen(size.w, size.h, scale));
+        composer.setMeasureCanvas(&canvas);
+        composer.setViewport(size.w, size.h);
+        frame();
+    }
+    void frame() {
+        if (composer.update()) {
+            detail::paintFrame(composer, canvas, size, scale, full);
+        }
+    }
+    void click(Point at) {
+        composer.handleMouseMove(at.x, at.y);
+        composer.handleMouseDown(at.x, at.y);
+        composer.handleMouseUp(at.x, at.y);
+        frame();
+    }
+};
+
+Element Borders() {
+    auto wide = watch(true);
+    auto choice = watch(0);
+    auto name = watch(std::string("Name"));
+    const auto none = [] {};
+    return Column({.spacing = 9}, Modifier{}.padding(9),
+                  Row({.spacing = 9}, Button("One", none, ButtonStyle::Text),
+                      Button("Two", none, ButtonStyle::Text)),
+                  Dropdown(choice, {"alpha", "beta"}, Modifier{}.width(101)),
+                  TextField(name, Modifier{}.width(101)),
+                  Section([wide] {
+                      return Box(Modifier{}.size(51, 21)
+                                     .border(red, wide ? 7.f : 1.f)
+                                     .clickable([wide] { wide = !wide; }));
+                  }));
+}
+
+// Lines lie half outside of what they go around: a frame that draws only what
+// changed leaves nothing of them behind.
+void test_no_leftover_borders() {
+    for (const float scale : {1.f, 1.25f, 1.5f, 2.f}) {
+        WindowPicture window(elementRoot(Borders), {240, 200}, scale, false);
+        WindowPicture whole(elementRoot(Borders), {240, 200}, scale, true);
+        const auto same = [&] {
+            // The software Vulkan driver draws half of the pixel next to a clip, so
+            // a smooth corner there gets a little darker. A leftover line differs more.
+            constexpr int tolerance = 40;
+            return std::ranges::equal(window.canvas.pixels().rgba(), whole.canvas.pixels().rgba(),
+                                      [](int a, int b) { return std::abs(a - b) <= tolerance; });
+        };
+        CHECK(same());
+        // One, Two, the dropdown (opens, then closes), the text field, the box.
+        for (const Point at : {Point{25, 20}, {80, 20}, {40, 60}, {40, 60}, {40, 95}, {30, 130},
+                               {30, 130}, {220, 180}}) {
+            window.click(at);
+            whole.click(at);
+            CHECK(same());
+        }
+    }
+    std::printf("ok: borders and focus rings leave nothing behind\n");
+}
+
 } // namespace
 
 int main() {
@@ -150,6 +231,7 @@ int main() {
     test_popup_and_frames();
     test_scale();
     test_save();
+    test_no_leftover_borders();
     std::printf("Offscreen tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }
