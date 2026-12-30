@@ -114,6 +114,13 @@ Element numberField(State<double> rate) {
     );
 }
 
+Element menus(std::function<void()> save, bool changed, State<bool> gridShown,
+              std::function<void()> askDelete, std::string name, std::function<void()> rename) {
+    return Column(
+#include "readme/menus.inc"
+    );
+}
+
 Element dialog(State<bool> asking, std::function<void()> deleteRoute) {
     return Column(
 #include "readme/dialog.inc"

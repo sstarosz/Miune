@@ -124,6 +124,18 @@ so an idle window costs **zero** GPU work.
          DialogButton("Cancel"),
          DialogButton("Delete", deleteRoute, ButtonStyle::Danger))
   ```
+- **Menus** — `MenuButton` opens a menu below it, and `Modifier::contextMenu` one on
+  a right click, the menu key or Shift+F10. A shortcut is written once: the menu
+  shows it and it works while the menu is closed (for a context menu, while its
+  element has the focus). An item with a `State<bool>` has a check mark:
+  ```cpp menus
+  MenuButton("Route",
+             {MenuItem("Save", save, {.shortcut = Mods::Ctrl + Key::S, .enabled = changed}),
+              MenuItem("Show grid", gridShown),
+              MenuDivider(),
+              MenuItem("Delete...", askDelete)}),
+  Text(name, Modifier{}.contextMenu({MenuItem("Rename...", rename)}))
+  ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
   the danger color, with what is wrong below it. Up and Down step it:

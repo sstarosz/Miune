@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace miune { inline namespace v1 {
 
@@ -63,6 +64,7 @@ enum class Key : int {
     X = 'X',
     Y = 'Y',
     Z = 'Z',
+    ContextMenu = 0x5D,   // the key with a menu on it, right of the space bar
     F1 = 0x70,
     F2 = 0x71,
     F3 = 0x72,
@@ -130,6 +132,66 @@ struct KeyEvent {
     bool ctrl() const { return mods.has(Mods::Ctrl); }
     bool alt() const { return mods.has(Mods::Alt); }
 };
+
+// A key with the modifiers held for it, written as it reads: Mods::Ctrl + Key::S,
+// (Mods::Ctrl | Mods::Shift) + Key::S, or a Key alone. Key::None: no shortcut.
+struct Shortcut {
+    Key key = Key::None;
+    Mods mods;
+
+    constexpr Shortcut() = default;
+    constexpr Shortcut(Key k) : key(k) {}
+    constexpr Shortcut(Mods m, Key k) : key(k), mods(m) {}
+    constexpr bool operator==(const Shortcut&) const = default;
+
+    constexpr bool matches(const KeyEvent& e) const {
+        return key != Key::None && e.key == key && e.mods == mods;
+    }
+    // As a menu shows it, "Ctrl+Shift+S"; empty for no shortcut.
+    std::string text() const;
+};
+constexpr Shortcut operator+(Mods mods, Key key) { return {mods, key}; }
+
+namespace detail {
+// What is printed on a key, in English; empty for one that is not named in Key.
+inline std::string keyName(Key key) {
+    const int code = static_cast<int>(key);
+    if ((key >= Key::A && key <= Key::Z) || (key >= Key::D0 && key <= Key::D9)) {
+        return std::string(1, static_cast<char>(code));
+    }
+    if (key >= Key::F1 && key <= Key::F12) {
+        return "F" + std::to_string(code - static_cast<int>(Key::F1) + 1);
+    }
+    switch (key) {
+        case Key::Backspace: return "Backspace";
+        case Key::Tab: return "Tab";
+        case Key::Enter: return "Enter";
+        case Key::Escape: return "Esc";
+        case Key::Space: return "Space";
+        case Key::PageUp: return "Page Up";
+        case Key::PageDown: return "Page Down";
+        case Key::End: return "End";
+        case Key::Home: return "Home";
+        case Key::Left: return "Left";
+        case Key::Up: return "Up";
+        case Key::Right: return "Right";
+        case Key::Down: return "Down";
+        case Key::Insert: return "Insert";
+        case Key::Delete: return "Delete";
+        case Key::ContextMenu: return "Menu";
+        default: return {};
+    }
+}
+} // namespace detail
+
+inline std::string Shortcut::text() const {
+    const std::string name = detail::keyName(key);
+    if (name.empty()) {
+        return {};
+    }
+    return std::string(mods.has(Mods::Ctrl) ? "Ctrl+" : "") + (mods.has(Mods::Alt) ? "Alt+" : "") +
+           (mods.has(Mods::Shift) ? "Shift+" : "") + name;
+}
 
 namespace detail {
 inline char32_t lowerAscii(char32_t c) {

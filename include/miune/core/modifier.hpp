@@ -14,6 +14,7 @@
 #include "miune/core/cursor.hpp"
 #include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
+#include "miune/core/menu_item.hpp"
 #include "miune/core/pointer.hpp"
 #include "miune/core/theme.hpp"
 
@@ -52,6 +53,7 @@ struct Modifier {
     struct ClickableSpec  { std::function<void()> onClick; };
     struct PointerSpec    { std::function<bool(const PointerEvent&)> onEvent; };
     struct TooltipSpec    { std::string text; Theme theme; };
+    struct ContextMenuSpec { std::vector<MenuItem> items; Theme theme; };
 
     enum class Align { Start, Center, End };
 
@@ -62,6 +64,7 @@ struct Modifier {
     std::optional<ClickableSpec>  clickable_;
     std::optional<PointerSpec>    pointerInput_;
     std::optional<TooltipSpec>    tooltip_;
+    std::optional<ContextMenuSpec> contextMenu_;
     std::optional<Color>          hoverBackground_;
     std::function<void(bool)>     onHover_;
     std::optional<Align>          align_;     // on the cross axis, both in a Box
@@ -174,6 +177,23 @@ struct Modifier {
     Modifier& tooltip(std::string text) {
         if (text.empty()) tooltip_.reset();
         else tooltip_ = TooltipSpec{std::move(text), currentTheme()};
+        return *this;
+    }
+    // A menu that a right click on this element opens, at the pointer. The menu
+    // key and Shift+F10 open it while the element, or one inside it, has the
+    // focus, and the shortcuts of its items work then too.
+    //
+    //   Text(route.name, Modifier{}.contextMenu({MenuItem("Rename...", rename),
+    //                                            MenuItem("Delete...", askDelete)}))
+    //
+    // It comes before this element's own pointerInput. A pointerInput of an
+    // element inside gets the right button first; return false to pass it on.
+    Modifier& contextMenu(std::vector<MenuItem> items) {
+        if (items.empty()) {
+            contextMenu_.reset();
+        } else {
+            contextMenu_ = ContextMenuSpec{std::move(items), currentTheme()};
+        }
         return *this;
     }
     // While the pointer is over the element, also over its children: a

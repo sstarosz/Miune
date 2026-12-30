@@ -184,6 +184,28 @@ struct ButtonOptions {
     bool enabled = true;     // false: dimmed, and clicks do nothing
 };
 
+namespace detail {
+// A ButtonNode, or a kind of it, with the colors of its style.
+template <std::derived_from<ButtonNode> NodeType>
+std::unique_ptr<NodeType> styledButton(std::string_view label, ButtonOptions options, Modifier m) {
+    const Theme t = currentTheme();
+    const ButtonStyle look = options.selected ? ButtonStyle::Primary : options.style;
+    const Color bg = look == ButtonStyle::Primary     ? t.primary
+                     : look == ButtonStyle::Danger    ? t.danger
+                     : look == ButtonStyle::Secondary ? t.surface
+                                                      : Color{0, 0, 0, 0};
+    const Color fg = look == ButtonStyle::Primary || look == ButtonStyle::Danger ? t.onPrimary
+                     : look == ButtonStyle::Secondary                            ? t.text
+                                                                                 : t.primary;
+    auto node = std::make_unique<NodeType>(std::move(m), std::string(label), bg, fg, t.labelFont);
+    if (look == ButtonStyle::Secondary) {
+        node->line = t.border;
+    }
+    node->enabled = options.enabled;
+    return node;
+}
+} // namespace detail
+
 // A button with its action:
 //
 //   Button("Play", [clock] { clock->resume(); })
@@ -193,21 +215,8 @@ struct ButtonOptions {
 //   Button("Save", save, {.enabled = changed})
 inline Element Button(std::string_view label, std::function<void()> onClick,
                       ButtonOptions options = {}, Modifier m = {}) {
-    const Theme& t = currentTheme();
-    const ButtonStyle look = options.selected ? ButtonStyle::Primary : options.style;
-    const Color bg = look == ButtonStyle::Primary     ? t.primary
-                     : look == ButtonStyle::Danger    ? t.danger
-                     : look == ButtonStyle::Secondary ? t.surface
-                                                      : Color{0, 0, 0, 0};
-    const Color fg = look == ButtonStyle::Primary || look == ButtonStyle::Danger
-                         ? t.onPrimary
-                     : look == ButtonStyle::Secondary ? t.text
-                                                      : t.primary;
     if (options.enabled && onClick) m.clickable(std::move(onClick));
-    auto node = std::make_unique<ButtonNode>(std::move(m), std::string(label), bg, fg, t.labelFont);
-    if (look == ButtonStyle::Secondary) node->line = t.border;
-    node->enabled = options.enabled;
-    return Element(std::move(node));
+    return Element(detail::styledButton<ButtonNode>(label, options, std::move(m)));
 }
 inline Element Button(std::string_view label, std::function<void()> onClick, ButtonStyle style,
                       Modifier m = {}) {

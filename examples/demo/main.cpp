@@ -16,11 +16,14 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
+#include "miune/core/dialog.hpp"
 #include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
+#include "miune/core/menu.hpp"
 
 using namespace miune;
 
@@ -74,6 +77,44 @@ static Element BonusCard() {
                Text("Bonus row is visible — conditional composition works.",
                     {.font = currentTheme().captionFont, .color = currentTheme().success})
            ))
+    );
+}
+
+// A menu and a dialog — the menu renames, hides or clears a list; "Clear..." asks first.
+// A right click on the list opens the same menu.
+static Element ListCard() {
+    auto title = watch(std::string("Shopping list"));
+    auto items = watch(3);
+    auto shown = watch(true);
+    auto renaming = watch(false);
+    auto clearing = watch(false);
+    const std::vector<MenuItem> menu = {
+        MenuItem("Add an item", [items] { ++items; }, {.shortcut = Mods::Ctrl + Key::N}),
+        MenuItem("Rename...", [renaming] { renaming = true; }),
+        MenuItem("Show the items", shown),
+        MenuDivider(),
+        MenuItem("Clear...", [clearing] { clearing = true; }, {.enabled = items > 0})};
+    return Column(
+        Modifier{}.fillMaxWidth().background(currentTheme().surface)
+                  .cornerRadius(12).border(currentTheme().border).padding(16)
+                  .contextMenu(menu),
+        Row(
+            Modifier{}.fillMaxWidth(),
+            Column(
+                Text(title.value(), {.font = currentTheme().labelFont}),
+                Text(shown ? std::to_string(items) + " items" : "Items hidden",
+                     {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
+            ),
+            Spacer(Modifier{}.weight(1)),
+            MenuButton("List", menu)
+        ),
+        Dialog(renaming, {.title = "Rename the list", .width = 360},
+               TextField(title, Modifier{}.fillMaxWidth()),
+               DialogButton("Done", [] {}, {.enabled = !title.value().empty()})),
+        Dialog(clearing, {.title = "Clear the list?"},
+               Text("Its " + std::to_string(items) + " items can't be brought back."),
+               DialogButton("Cancel"),
+               DialogButton("Clear", [items] { items = 0; }, ButtonStyle::Danger))
     );
 }
 
@@ -279,6 +320,7 @@ static Element MainScreen(State<bool> dark) {
         ),
         CounterCard,
         BonusCard,
+        ListCard,
         NameCard,
         NotesCard,
         VolumeCard,

@@ -525,6 +525,7 @@ struct ButtonNode : Node {
     Color line{0, 0, 0, 0}; // an outline; none when transparent
     bool enabled = true;   // a disabled button is dimmed, and takes no clicks
     int radius = 6;
+    int trailing = 0;   // room after the label, for a mark a kind of button adds
 
     ButtonNode(Modifier m, std::string label_, Color bg_ = Colors::primary,
                Color fg_ = Colors::white, Font font_ = {},
@@ -551,7 +552,7 @@ struct ButtonNode : Node {
     Size measure(const Constraints& c, Composer& comp) override {
         const Size t = comp.measureText(label, font);
         Size r = measureWithModifier(mod, c, [&](const Constraints&) {
-            return Size{t.w + 24, t.h + 12};
+            return Size{t.w + 24 + trailing, t.h + 12};
         });
         measuredSize = r;
         return r;
@@ -581,7 +582,7 @@ struct ButtonNode : Node {
         }
         const Size t = cv.measureText(label, font);
         cv.drawText(label, font, dim(fg),
-                    bounds.x + (bounds.w - t.w) / 2,
+                    bounds.x + (bounds.w - trailing - t.w) / 2,
                     bounds.y + (bounds.h - t.h) / 2);
     }
 };

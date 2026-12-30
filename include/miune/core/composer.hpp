@@ -38,6 +38,8 @@
 #include "miune/core/color.hpp"
 #include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
+#include "miune/core/menu_item.hpp"
+#include "miune/core/menu_node.hpp"
 #include "miune/core/modifier.hpp"
 #include "miune/core/node.hpp"
 #include "miune/core/pointer.hpp"
@@ -271,6 +273,9 @@ struct Group {
     }
 };
 
+// What opened a menu: the keyboard highlights its first item.
+enum class MenuOpenedBy { Pointer, Keyboard };
+
 // ---------------------------------------------------------------------------
 // Composer
 // ---------------------------------------------------------------------------
@@ -355,6 +360,7 @@ public:
         if (closed_) {
             return false;
         }
+        closedMenu_.reset();
         const bool changed = needsRecompose() || !layoutDone_;
         if (changed && runPass()) {
             runPass();
@@ -448,6 +454,11 @@ public:
     void closePopup();
     // The node whose popup is open, or nullptr.
     Node* popupNode() const { return popupNode_; }
+    // Shows a menu as the popup, at a point of the window or, without one, below
+    // the owner. It closes when an item is picked, and with its owner. While it is
+    // open it gets every key.
+    void openMenu(Node& owner, std::vector<MenuItem> items, Theme theme,
+                  std::optional<Point> at, MenuOpenedBy by);
 
     // Tab / Shift+Tab focus traversal: move focus to the next (or previous,
     // when reverse) focusable node in draw order — text widgets get the
@@ -631,6 +642,17 @@ private:
     std::vector<std::pair<Node*, Rect>> overRegions_;
     std::vector<Node*> overNodes_;
     Rect popupRect_{};              // ... and is here
+    std::unique_ptr<MenuNode> menu_;         // the popup, when it is a menu
+    std::unique_ptr<MenuNode> closedMenu_;   // until update(): a call into it may have closed it
+    Node* menuOwner_ = nullptr;
+    // Elements with contextMenu. The hit regions from `inside` on are those of
+    // the elements inside it or above it.
+    struct ContextMenuRegion {
+        Node* node;
+        Rect rect;
+        std::size_t inside;
+    };
+    std::vector<ContextMenuRegion> contextMenuRegions_;
     // The open nodes with isModal(), in the order they opened, and what had the
     // focus before each. A node that is destroyed is set to null here.
     struct OpenModal {
@@ -728,6 +750,10 @@ private:
     void clearInteraction(Node* n);
     void focusNode(Node* n, int x, int y);
     void placePopup();
+    const ContextMenuRegion* contextMenuAt(int x, int y) const;
+    void openContextMenu(const ContextMenuRegion& region, int x, int y);
+    // The menu of the focused element or the nearest one around it.
+    bool openFocusedContextMenu();
     void updateModals();
     // The part of the tree that takes input: all of it, or the top modal node.
     Group& inputRoot() const {
@@ -1413,7 +1439,7 @@ inline void Composer::clearInteraction(Node* n) {
     std::erase(overNodes_, n);
     if (focusedNode_ == n) focusedNode_ = nullptr;
     if (focusAfterLayout_ == n) focusAfterLayout_ = nullptr;
-    if (popupNode_ == n) closePopup();
+    if (popupNode_ == n || menuOwner_ == n) closePopup();
     for (OpenModal& modal : modals_) {
         if (modal.node == n) modal.node = nullptr;
         if (modal.focusBefore == n) modal.focusBefore = nullptr;
@@ -1455,6 +1481,121 @@ inline void Composer::closePopup() {
     markDamage(popupRect_);
     popupRect_ = {};
     repaintPending_ = true;
+    menuOwner_ = nullptr;
+    if (menu_) {
+        closedMenu_ = std::move(menu_);
+        clearInteraction(closedMenu_.get());
+    }
+}
+
+// ---- menus -------------------------------------------------------------------
+
+inline void Composer::openMenu(Node& owner, std::vector<MenuItem> items, Theme theme,
+                               std::optional<Point> at, MenuOpenedBy by) {
+    closePopup();
+    hideTooltip();
+    if (items.empty()) {
+        return;
+    }
+    menu_ = std::make_unique<MenuNode>(std::move(items), std::move(theme), owner, at);
+    menu_->measureItems(*this);
+    if (by == MenuOpenedBy::Keyboard) {
+        menu_->highlightFirst();
+    }
+    menuOwner_ = &owner;
+    popupNode_ = menu_.get();
+    placePopup();
+    repaintPending_ = true;
+}
+
+inline const Composer::ContextMenuRegion* Composer::contextMenuAt(int x, int y) const {
+    for (auto it = contextMenuRegions_.rbegin(); it != contextMenuRegions_.rend(); ++it) {
+        if (it->rect.contains(x, y)) {
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
+inline void Composer::openContextMenu(const ContextMenuRegion& region, int x, int y) {
+    const Modifier::ContextMenuSpec& menu = *region.node->mod.contextMenu_;
+    openMenu(*region.node, menu.items, menu.theme,
+             Point{static_cast<float>(x), static_cast<float>(y)}, MenuOpenedBy::Pointer);
+}
+
+inline bool Composer::openFocusedContextMenu() {
+    if (!root_ || !focusedNode_) {
+        return false;
+    }
+    std::vector<Node*> all, stack, path;
+    collectKeyNodes(inputRoot(), focusedNode_, all, stack, path);
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+        if ((*it)->mod.contextMenu_) {
+            const Modifier::ContextMenuSpec& menu = *(*it)->mod.contextMenu_;
+            openMenu(*focusedNode_, menu.items, menu.theme, std::nullopt, MenuOpenedBy::Keyboard);
+            return true;
+        }
+    }
+    return false;
+}
+
+// menu_node.hpp deferred definitions
+inline void MenuNode::measureItems(Composer& comp) {
+    m_textHeight = comp.measureText("Ag", m_theme.bodyFont).h;
+    int labels = 0;
+    int shortcuts = 0;
+    for (const MenuItem& item : m_items) {
+        labels = std::max(labels, comp.measureText(item.label, m_theme.bodyFont).w);
+        const std::string keys = item.options.shortcut.text();
+        if (!keys.empty()) {
+            shortcuts = std::max(shortcuts, comp.measureText(keys, m_theme.bodyFont).w + kShortcutGap);
+        }
+        if (item.checked) {
+            m_labelX = kTextX + kCheckWidth;
+        }
+    }
+    m_width = std::max(120, 2 * kPad + m_labelX + labels + shortcuts + kTextX);
+}
+
+inline void MenuNode::pick(int index, Composer& comp) {
+    if (index < 0) {
+        return;
+    }
+    const std::function<void()> action = itemOf(index).action;
+    comp.closePopup();
+    if (!action) {
+        return;
+    }
+    try {
+        action();
+    } catch (...) {
+        comp.reportError("menu action threw: " + describeException(std::current_exception()));
+    }
+}
+
+inline void MenuNode::onClick(Composer& comp, int x, int y) {
+    const int index = itemAt(x, y);
+    if (index == m_pressed) {
+        pick(index, comp);
+    }
+}
+
+inline bool MenuNode::handleKeyDown(const KeyEvent& e, Composer& comp) {
+    switch (e.key) {
+        case Key::Enter:
+        case Key::Space:
+            if (!e.repeat) {
+                pick(m_current, comp);
+            }
+            return true;
+        case Key::Down: m_current = nextItem(m_current, 1); break;
+        case Key::Up: m_current = nextItem(m_current, -1); break;
+        case Key::Home: m_current = nextItem(-1, 1); break;
+        case Key::End: m_current = nextItem(-1, -1); break;
+        default: return !e.alt();   // Alt+F4 stays the window's
+    }
+    reveal(m_current);
+    return true;
 }
 
 // ---- modal nodes -------------------------------------------------------------
@@ -1608,6 +1749,7 @@ inline void Composer::clearFocus() {
 }
 
 inline void Composer::handleText(std::string_view text) {
+    if (menu_) return;
     if (focusedNode_ && focusedNode_->handleTextInput(text)) {
         markDamage(focusedNode_->bounds);
         repaintPending_ = true;
@@ -1623,6 +1765,11 @@ inline bool Composer::handleKeyDown(const KeyEvent& e) {
     if (key == Key::Escape && popupNode_) {
         closePopup();
         return true;
+    }
+    if (menu_) {
+        markDamage(popupRect_);
+        repaintPending_ = true;
+        return menu_->handleKeyDown(e, *this);
     }
     // Editing keys go to the focused widget first (e.g. Enter inserts a
     // newline in a TextArea). Tab and Escape are the Composer's own.
@@ -1653,6 +1800,10 @@ inline bool Composer::handleKeyDown(const KeyEvent& e) {
         return false;
     }
     if (runKeyHandlers(e)) return true;
+    if ((key == Key::ContextMenu || (key == Key::F10 && e.mods == Mods::Shift)) &&
+        openFocusedContextMenu()) {
+        return true;
+    }
     if (key == Key::Tab) {
         focusNext(e.shift());
         return true;
@@ -1689,12 +1840,14 @@ inline bool Composer::runKeyHandlers(const KeyEvent& e) {
     // every other element, last in the tree first (later, nearer the top).
     std::vector<Node*> order;
     for (auto it = path.rbegin(); it != path.rend(); ++it) {
-        if (!(*it)->mod.onKey_.empty()) order.push_back(*it);
+        if (!(*it)->mod.onKey_.empty() || (*it)->mod.contextMenu_) order.push_back(*it);
     }
+    const std::size_t aroundFocus = order.size();
     for (auto it = all.rbegin(); it != all.rend(); ++it) {
         if (std::find(path.begin(), path.end(), *it) == path.end()) order.push_back(*it);
     }
-    for (Node* n : order) {
+    for (std::size_t index = 0; index < order.size(); ++index) {
+        Node* n = order[index];
         // State writes in a handler wait for update(), so the tree and
         // these handlers stay as they are while the loop runs.
         for (const auto& h : n->mod.onKey_) {
@@ -1704,6 +1857,19 @@ inline bool Composer::runKeyHandlers(const KeyEvent& e) {
             } catch (...) {
                 reportError("key handler threw: " +
                             describeException(std::current_exception()));
+                used = true;
+            }
+            if (used) {
+                repaintPending_ = true;
+                return true;
+            }
+        }
+        if (index < aroundFocus && n->mod.contextMenu_) {
+            bool used = false;
+            try {
+                used = detail::runMenuShortcut(n->mod.contextMenu_->items, e);
+            } catch (...) {
+                reportError("menu action threw: " + describeException(std::current_exception()));
                 used = true;
             }
             if (used) {
@@ -1874,6 +2040,7 @@ inline void Composer::layout() {
         cursorRegions_.clear();
         tooltipRegions_.clear();
         overRegions_.clear();
+        contextMenuRegions_.clear();
         collectHitRegionsGroup(inputRoot(), Rect{0, 0, viewportW_, viewportH_}, Cursor::Default);
         // The pressed element may show another pointer now (Grab to Grabbing).
         for (const CursorRegion& r : cursorRegions_)
@@ -1947,6 +2114,12 @@ inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inheri
     if (n.mod.tooltip_) {
         const Rect visible = n.bounds.intersected(clip);
         if (visible.w > 0 && visible.h > 0) tooltipRegions_.emplace_back(&n, visible);
+    }
+    if (n.mod.contextMenu_) {
+        const Rect visible = n.bounds.intersected(clip);
+        if (visible.w > 0 && visible.h > 0) {
+            contextMenuRegions_.push_back({&n, visible, hitRegions_.size()});
+        }
     }
     if (n.mod.hoverBackground_ || n.mod.onHover_) {
         const Rect visible = n.bounds.intersected(clip);
@@ -2251,10 +2424,13 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
     if (popupNode_) {
         if (!popupRect_.contains(x, y)) {
             closePopup();
+            if (const auto* region = button == PointerButton::Right ? contextMenuAt(x, y) : nullptr)
+                openContextMenu(*region, x, y);
         } else if (left) {
             pressedNode_ = popupNode_;
             pressedNode_->pressed = true;
-            focusNode(pressedNode_, x, y);
+            if (menu_) menu_->onFocus(*this, x, y);   // the focus stays where it is
+            else focusNode(pressedNode_, x, y);
         }
         return;
     }
@@ -2269,9 +2445,13 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
             return;
         }
     }
+    const ContextMenuRegion* contextMenu =
+        button == PointerButton::Right ? contextMenuAt(x, y) : nullptr;
     // The topmost widget, unless a pointerInput above it takes the press.
     Node* n = nullptr;
-    for (auto it = hitRegions_.rbegin(); it != hitRegions_.rend() && !n; ++it) {
+    const auto end = hitRegions_.rend() -
+                     static_cast<std::ptrdiff_t>(contextMenu ? contextMenu->inside : 0);
+    for (auto it = hitRegions_.rbegin(); it != end && !(n && !contextMenu); ++it) {
         if (!it->second.contains(x, y)) continue;
         Node* hit = it->first;
         if (sendPointer(*hit, press, x, y, mods)) {
@@ -2287,6 +2467,10 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
             return;
         }
         if (hit->isFocusable() || hit->mod.clickable_) n = hit;
+    }
+    if (contextMenu) {
+        openContextMenu(*contextMenu, x, y);
+        return;
     }
     if (!left) return;   // widgets only use the left button
     if (n) {
