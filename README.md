@@ -1093,7 +1093,7 @@ struct Recording {
 ```cpp table-objects
 auto opened = watch(std::optional<int>{});
 
-return Table(opened, recordings, &Recording::id,
+return Table(opened, recordings, keyedBy(&Recording::id),
              Modifier{}.fillMaxWidth().height(300),
              TableColumn("Name", &Recording::name),
              TableColumn("Length (min)", &Recording::minutes, {.decimals = 1}),
@@ -1110,10 +1110,42 @@ return Table(opened, recordings, &Recording::id,
 - **Columns:** in place of a field, any function of a row. Numbers line up at their end. A
   number with a fraction names its decimals. A value that is neither text nor a number
   takes a function for its text (`qualityName`), and still sorts as the value.
+- **Narrow windows:** every column stays in sight. The widest give up their width first, and
+  text that does not fit ends in "…". Numbers are cut last.
 - **Many rows:** with a height, the rows scroll below the header, and only those in sight
   are drawn. The text of every row is made each time the section is built.
 - **Mistakes do not compile:** a field of another struct, a number without its decimals, an
   `enum` without its text.
+
+A cell stands out by a function that gives its `CellStyle`, from the value or from the whole
+row. `evenRows` colors every second row:
+
+```cpp table-cell-style
+CellStyle qualityStyle(Quality quality) {
+    if (quality != Quality::Draft) {
+        return {};   // as usual
+    }
+    return {.color = Colors::danger, .border = Colors::danger};
+}
+
+CellStyle lengthStyle(double minutes) {
+    if (minutes < 60) {
+        return {};
+    }
+    return {.background = Colors::primary.withAlpha(48), .area = CellArea::WholeCell};
+}
+```
+
+```cpp table-styles
+return Table(recordings,
+             {.evenRows = currentTheme().text.withAlpha(10)},
+             TableColumn("Name", &Recording::name),
+             TableColumn("Length (min)", &Recording::minutes, {.decimals = 1},
+                         styledBy(lengthStyle)),
+             TableColumn("Quality", &Recording::quality, qualityName, styledBy(qualityStyle)));
+```
+
+By default the background and the border go around the text, with rounded corners.
 
 Demo: `miune_table_demo` (`examples/table`).
 

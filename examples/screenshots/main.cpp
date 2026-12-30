@@ -51,6 +51,23 @@ std::string qualityName(Quality quality) {
     return {};
 }
 
+CellStyle qualityStyle(Quality quality) {
+    if (quality != Quality::Draft) {
+        return {};
+    }
+    const Theme& theme = currentTheme();
+    return {.color = theme.danger,
+            .background = theme.danger.withAlpha(30),
+            .border = theme.danger.withAlpha(140)};
+}
+
+CellStyle takesStyle(int takes) {
+    if (takes < 10) {
+        return {};
+    }
+    return {.background = Color{255, 193, 7, 80}, .area = CellArea::WholeCell};
+}
+
 struct Recording {
     int id = 0;
     std::string name;
@@ -266,15 +283,16 @@ std::vector<Scene> Scenes() {
              const auto opened = watch(std::optional<int>{2});
              return Table(opened,
                           Recordings(),
-                          &Recording::id,
+                          keyedBy(&Recording::id),
+                          {.evenRows = currentTheme().text.withAlpha(10)},
                           Modifier{}
                               .fillMaxWidth()
                               .fillMaxHeight()
                               .background(currentTheme().surface)
                               .border(currentTheme().border),
                           TableColumn("Name", &Recording::name),
-                          TableColumn("Quality", &Recording::quality, qualityName),
-                          TableColumn("Takes", &Recording::takes),
+                          TableColumn("Quality", &Recording::quality, qualityName, styledBy(qualityStyle)),
+                          TableColumn("Takes", &Recording::takes, styledBy(takesStyle)),
                           TableColumn("Length (min)", &Recording::minutes, {.decimals = 1}));
          },
          // Sorted by length, the longest first, with the pointer over a row.

@@ -461,7 +461,7 @@ Dialog(asking,
 ## A table shows the app's own objects, a field in each column
 
 ```cpp
-Table(opened, recordings, &Recording::id,
+Table(opened, recordings, keyedBy(&Recording::id),
       TableColumn("Name", &Recording::name),
       TableColumn("Quality", &Recording::quality, qualityName),
       TableColumn("Length (min)", &Recording::minutes, {.decimals = 1}))
@@ -472,12 +472,18 @@ Table(opened, recordings, &Recording::id,
 - A column refers to the field itself. An index or a string id would repeat its name.
 - The table sorts by the value: 3.5 comes before 12.4, which it does not as text.
 - The selection is the id of the row, so it stays with its row when the order changes.
+- `keyedBy` says what the id is for, as in `ForEach`.
+- `styledBy(stateStyle)` takes the value or the whole row. `{.style = stateStyle}` would not
+  compile: C++ does not find the type of a function in braces.
+- Every second row is an option of the table. A function of the row can't do it: the place of a
+  row changes with the order.
+- A narrow table cuts titles and text before numbers: a number that is cut reads as another one.
 - A field of another struct, a fraction without its decimals or an `enum` without its text does
   not compile.
 
 **What it gives up**
 
-- Cells are text only: no icon, color or button in a row. It is also why 10,000 rows are fast.
+- Cells are text only: no icon or button in a row. It is also why 10,000 rows are fast.
 - The table keeps the order itself. The app can't read it, or start with one.
 - The text of every row is made each time the section redraws.
 

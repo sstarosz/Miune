@@ -1,5 +1,6 @@
 // Miune — tests for Table.
 
+#include <array>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -224,7 +225,7 @@ void test_select() {
     Scene s(elementRoot([opened]() -> Element {
                 return Table(opened,
                              kRecordings,
-                             &Recording::id,
+                             keyedBy(&Recording::id),
                              TableColumn("Name", &Recording::name),
                              TableColumn("Takes", &Recording::takes));
             }),
@@ -269,7 +270,7 @@ void test_app_keeps_selection() {
                 return Table(4,
                              [&asked](int id) { asked = id; },
                              kRecordings,
-                             &Recording::id,
+                             keyedBy(&Recording::id),
                              Modifier{}.width(300),
                              TableColumn("Name", &Recording::name));
             }),
@@ -300,7 +301,7 @@ void test_scroll() {
     Scene s(elementRoot([chosen]() -> Element {
                 return Table(chosen,
                              readings(1000),
-                             &Reading::number,
+                             keyedBy(&Reading::number),
                              Modifier{}.fillMaxWidth().height(26 * 6),
                              TableColumn("Number", &Reading::number));
             }),
@@ -343,6 +344,119 @@ void test_scroll() {
     std::printf("ok: rows scroll below the header\n");
 }
 
+CellStyle qualityStyle(Quality quality) {
+    if (quality == Quality::Good) return {};
+    return {.color = Color{1, 2, 3}, .background = Color{4, 5, 6}, .border = Color{7, 8, 9}};
+}
+
+void test_cells_stand_out() {
+    using Kind = test::DrawCall::Kind;
+    using Box = std::array<int, 4>; // x, y, width, height
+    const Color stripe{10, 20, 30};
+    Scene s(elementRoot([stripe]() -> Element {
+                return Table(kRecordings,
+                             {.evenRows = stripe},
+                             TableColumn("Name", &Recording::name),
+                             TableColumn("Takes", &Recording::takes, styledBy([](const Recording& r) {
+                                 return r.id == 9 ? CellStyle{.color = Color{9, 9, 9},
+                                                       .background = Color{8, 8, 8},
+                                                       .area = CellArea::WholeCell}
+                                           : CellStyle{};
+                             })),
+                             TableColumn("Quality",
+                                         &Recording::quality,
+                                         qualityName,
+                                         styledBy(qualityStyle)));
+            }),
+            400,
+            300);
+    const auto colored = [&s](Kind kind, Color color) {
+        std::vector<Box> found;
+        for (const test::DrawCall& call : s.canvas.of(kind)) {
+            if (call.color == color) {
+                found.push_back({static_cast<int>(call.rect.x),
+                                 static_cast<int>(call.rect.y),
+                                 static_cast<int>(call.rect.w),
+                                 static_cast<int>(call.rect.h)});
+            }
+        }
+        return found;
+    };
+    // The frame is around the text of the one draft, inside of its row.
+    const auto* draft = find(s, "draft");
+    CHECK(draft && draft->color == (Color{1, 2, 3}));
+    const std::vector<Box> frames = colored(Kind::FillRoundedRect, Color{4, 5, 6});
+    CHECK(frames.size() == 1 && colored(Kind::StrokeRoundedRect, Color{7, 8, 9}) == frames);
+    CHECK(frames.at(0)[0] < draft->rect.x && frames.at(0)[0] + frames.at(0)[2] > draft->rect.right());
+    CHECK(frames.at(0)[1] > 2 * 26 && frames.at(0)[1] + frames.at(0)[3] < 3 * 26);
+    CHECK(find(s, "good")->color == Theme::Light().text);
+    // By the whole row: only one of the two threes.
+    CHECK(find(s, "12")->color == Theme::Light().text);
+    CHECK(colored(Kind::Text, Color{9, 9, 9}).size() == 1);
+    // From where the column before it ends to where the next one starts, in the third row.
+    const std::vector<Box> whole = colored(Kind::FillRoundedRect, Color{8, 8, 8});
+    CHECK(whole.size() == 1 && whole.at(0)[1] == 3 * 26 + 1 && whole.at(0)[3] == 25);
+    CHECK(whole.at(0)[0] + whole.at(0)[2] == find(s, "Quality")->rect.x - 10);
+    // Every second row, by its place on the screen: the same one when the order changes.
+    CHECK((colored(Kind::FillRect, stripe) == std::vector<Box>{{0, 2 * 26, 400, 26}}));
+    s.clickText("Name");
+    s.frame();
+    CHECK((colored(Kind::FillRect, stripe) == std::vector<Box>{{0, 2 * 26, 400, 26}}));
+    std::printf("ok: a cell stands out, and so does every second row\n");
+}
+
+void test_narrow_table() {
+    // "Length in km" wants 12 * 7 + 14 + 20 = 118; its number needs 4 * 7 + 20 = 48.
+    struct River {
+        std::string name;
+        std::string continent;
+        int length = 0;
+    };
+    const std::vector<River> rivers = {{"Yellow River", "Asia", 1234}};
+    const auto at = [&](int width) {
+        return Scene(elementRoot([rivers]() -> Element {
+                         return Table(rivers,
+                                      TableColumn("Name", &River::name),
+                                      TableColumn("Continent", &River::continent),
+                                      TableColumn("Length in km", &River::length));
+                     }),
+                     width,
+                     200);
+    };
+    // The title of the numbers and the texts give way; the number is whole.
+    const Scene narrow = at(230);
+    CHECK(narrow.canvas.findText("1234") && find(narrow, "1234")->rect.right() == 230 - 10);
+    CHECK(narrow.canvas.findText("Asia"));
+    CHECK(!narrow.canvas.findText("Length in km"));
+    // Every column keeps a part, in order, inside of the table.
+    for (const int width : {100, 150, 190, 230, 280}) {
+        const Scene s = at(width);
+        const std::vector<test::DrawCall> texts = s.canvas.of(test::DrawCall::Kind::Text);
+        CHECK(texts.size() == 6);
+        for (std::size_t i = 0; i + 1 < texts.size(); ++i) {
+            CHECK(i == 2 || texts[i].rect.x < texts[i + 1].rect.x);
+        }
+        CHECK(texts.back().rect.x < width && s.canvas.clipsBalanced());
+    }
+    std::printf("ok: a narrow table shows a part of every column\n");
+}
+
+void test_room_for_the_scrollbar() {
+    const auto edge = [](int height) {
+        Scene s(elementRoot([height]() -> Element {
+                    return Table(readings(10),
+                                 Modifier{}.fillMaxWidth().height(height),
+                                 TableColumn("Number", &Reading::number));
+                }),
+                400,
+                400);
+        return std::pair{find(s, "1")->rect.right(), find(s, "Number")->rect.right()};
+    };
+    CHECK((edge(26 * 11) == std::pair{390.f, 390.f})); // all rows in sight: no scrollbar
+    CHECK((edge(26 * 5) == std::pair{382.f, 382.f}));
+    std::printf("ok: numbers keep clear of the scrollbar\n");
+}
+
 void test_short_table_leaves_the_wheel() {
     Scene s(elementRoot([]() -> Element {
                 return ScrollColumn(Modifier{}.fillMaxWidth().height(100),
@@ -361,7 +475,7 @@ void test_no_rows() {
     Scene s(elementRoot([]() -> Element {
                 return Table(State<int>(0),
                              std::vector<Recording>{},
-                             &Recording::id,
+                             keyedBy(&Recording::id),
                              TableColumn("Name", &Recording::name));
             }),
             400,
@@ -403,6 +517,9 @@ int main() {
     test_scroll();
     test_short_table_leaves_the_wheel();
     test_no_rows();
+    test_cells_stand_out();
+    test_narrow_table();
+    test_room_for_the_scrollbar();
     std::printf("Table tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

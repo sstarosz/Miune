@@ -339,6 +339,12 @@ std::string qualityName(Quality quality) { return quality == Quality::Good ? "go
 Element table(const std::vector<Recording>& recordings) {
 #include "readme/table-objects.inc"
 }
+
+#include "readme/table-cell-style.inc"
+
+Element styledTable(const std::vector<Recording>& recordings) {
+#include "readme/table-styles.inc"
+}
 } // namespace table_objects
 
 Element table() {

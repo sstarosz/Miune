@@ -54,6 +54,23 @@ static const std::vector<River> kRivers = {
     {13, "Vistula", Continent::Europe, 1047, 1.1},
 };
 
+static CellStyle continentStyle(Continent continent) {
+    if (continent != Continent::Europe) {
+        return {};
+    }
+    const Theme& theme = currentTheme();
+    return {.color = theme.primary,
+            .background = theme.primary.withAlpha(24),
+            .border = theme.primary.withAlpha(120)};
+}
+
+static CellStyle flowStyle(double flow) {
+    if (flow < 40) {
+        return {};
+    }
+    return {.background = Color{255, 193, 7, 80}, .area = CellArea::WholeCell};
+}
+
 static Element MainScreen() {
     const auto chosen = watch(std::optional<int>{});
     const auto river = std::ranges::find(kRivers, chosen.value(), &River::id);
@@ -64,12 +81,13 @@ static Element MainScreen() {
         Spacer(Modifier{}.height(12)),
         Table(chosen,
               kRivers,
-              &River::id,
+              keyedBy(&River::id),
+              {.evenRows = theme.text.withAlpha(10)},
               Modifier{}.fillMaxWidth().weight(1).background(theme.surface).border(theme.border),
               TableColumn("Name", &River::name),
-              TableColumn("Continent", &River::continent, continentName),
+              TableColumn("Continent", &River::continent, continentName, styledBy(continentStyle)),
               TableColumn("Length (km)", &River::kilometers),
-              TableColumn("Flow (1000 m³/s)", &River::flow, {.decimals = 1})),
+              TableColumn("Flow (1000 m³/s)", &River::flow, {.decimals = 1}, styledBy(flowStyle))),
         Spacer(Modifier{}.height(12)),
         Text(river == kRivers.end() ? "No river selected"
                                     : std::format("{}, {} km", river->name, river->kilometers),
