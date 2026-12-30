@@ -666,3 +666,22 @@ scene.errors;              // "the window would show an old picture at (24, 344)
 
 - Draw everything every frame: right by itself, and slow for a map or a long table.
 - Compare pixels: slower, needs a graphics driver, and says neither what is old nor why.
+
+## Every example is clicked through in a test
+
+```cpp
+int main() {   // tests/examples/demo_tests.cpp
+    return clickThrough(elementRoot(MiuneApp), {860, 1140}) == 0 ? 0 : 1;   // the real main.cpp
+}
+```
+
+**Why**
+
+- The demo was cut off by the window at every size, and nothing said so: its test ran a copy of an
+  older demo, at one size, and looked only for crashes.
+- A new example needs one such file, and gets the clicks, the keys and the window sizes.
+
+**What it gives up**
+
+- It finds what is broken anywhere: old pictures, errors, elements out of reach. It can't know what
+  a button should do; that needs a test of its own.
