@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdio>
 #include <functional>
@@ -21,6 +22,7 @@
 #include "miune/core/element.hpp"
 #include "miune/core/geometry.hpp"
 #include "miune/core/modifier.hpp"
+#include "miune/core/state.hpp"
 #include "miune/core/stroke.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/widgets.hpp"
@@ -60,6 +62,37 @@ struct PlotMarker {
 // in a strip Above it, clear of the lines.
 enum class PlotMarkerLabels { Inside, Above };
 
+// Whether a series is drawn. With a State, or with what to do on a change, the
+// series' legend entry switches it on and off:
+//
+//   .visible = false
+//   .visible = showRudder                                    // a State<bool>
+//   .visible = {run.shown, [id = run.id](bool on) { send(ShowRun{id, on}); }}
+class PlotVisibility {
+public:
+    PlotVisibility(std::same_as<bool> auto shown) : m_shown(shown) {}
+    PlotVisibility(State<bool> shown) : m_state(std::move(shown)) {}
+    PlotVisibility(bool shown, std::function<void(bool)> onChange)
+        : m_shown(shown), m_onChange(std::move(onChange)) {}
+
+    bool shown() const { return m_state ? m_state->value() : m_shown; }
+    bool canSwitch() const { return m_state.has_value() || m_onChange != nullptr; }
+    void flip() const {
+        if (m_state) {
+            m_state->set(!m_state->value());
+        } else if (m_onChange) {
+            m_onChange(!m_shown);
+        }
+    }
+
+    bool operator==(const PlotVisibility& other) const { return shown() == other.shown(); }
+
+private:
+    bool m_shown = true;
+    std::optional<State<bool>> m_state;
+    std::function<void(bool)> m_onChange;
+};
+
 // One line of a LinePlot.
 struct PlotSeries {
     std::string label;               // in the legend; none when empty
@@ -75,7 +108,7 @@ struct PlotSeries {
     PlotAxis axis = PlotAxis::Left;
     // A hidden series keeps its legend entry, dimmed, but its line is not drawn
     // and its values do not count for the y axis.
-    bool visible = true;
+    PlotVisibility visible = true;
     // Series of one run, such as "Trial" or "Model": the legend shows the
     // group's name once, before its consecutive series.
     std::string group;
@@ -135,9 +168,6 @@ struct PlotOptions {
     // whole steps of the axis.
     std::optional<double> minY;
     std::optional<double> maxY;
-    // When set, a click on a legend entry calls it with the index of the series
-    // and the visibility it asks for; the app keeps it in PlotSeries::visible.
-    std::function<void(std::size_t index, bool visible)> onToggle;
     // What the axes show, with the unit, such as "Time (s)" and "Angle (°)".
     // The x title is centered under the x labels; the y title stands above the
     // y labels, so no text is turned. Empty: none.
@@ -358,7 +388,7 @@ inline Color bandSideColor(const std::vector<PlotSeries>& series,
 inline std::vector<std::pair<std::string, Color>> bandLegend(const std::vector<PlotSeries>& series,
                                                              const PlotBand& b,
                                                              const Theme& t) {
-    if (!b.from.visible || !b.to.visible) return {};
+    if (!b.from.visible.shown() || !b.to.visible.shown()) return {};
     std::vector<std::pair<std::string, Color>> entries;
     if (!b.split()) {
         if (!b.label.empty()) entries.push_back({b.label, bandColor(series, b, t)});
@@ -519,7 +549,7 @@ inline int drawPlotLegend(DrawScope& d,
         if (legend) legend->push_back({i, entry});
         if (static_cast<int>(i) == hovered)
             d.fillRoundedRect(entry, 4.f, t.text.withAlpha(20));
-        const bool shown = series[i].visible;
+        const bool shown = series[i].visible.shown();
         const Color mark = shown ? plotColor(series[i], i, t) : t.border;
         const float midY = static_cast<float>(y) + static_cast<float>(lineHeight) / 2.f;
         if (series[i].dash.empty()) d.fillRect({x, midY - 1.5f, kMark, 3}, mark);
@@ -581,7 +611,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     const PlotRange rx = plotRangeX(series, options.window);
     std::vector<std::vector<std::vector<PlotPoint>>> lines;
     for (const PlotSeries& s : series)
-        lines.push_back(s.visible ? plotPieces(s.points, rx.lo)
+        lines.push_back(s.visible.shown() ? plotPieces(s.points, rx.lo)
                                   : std::vector<std::vector<PlotPoint>>{});
 
     // ---- y axes: the visible values, out to whole steps where not fixed
@@ -689,7 +719,7 @@ inline void drawLinePlot(DrawScope& d, const std::vector<PlotSeries>& series,
     const auto bandSide = [&](const PlotSeries& s) {
         const PlotRange& range = s.axis == PlotAxis::Right && rightAxis ? rightAxis->range : ry;
         if (const auto i = seriesIndex(series, s)) return std::pair{lines[*i], range};
-        return std::pair{s.visible ? plotPieces(s.points, rx.lo)
+        return std::pair{s.visible.shown() ? plotPieces(s.points, rx.lo)
                                    : std::vector<std::vector<PlotPoint>>{},
                          range};
     };
@@ -811,21 +841,24 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
     return Section([data, m, options]() -> Element {
         State<int> hovered = watch(-1);
         auto legend = std::make_shared<PlotLegend>();
-        const auto at = [legend](const PointerEvent& e) -> int {
-            for (const PlotLegendEntry& entry : *legend)
-                if (entry.rect.contains(static_cast<int>(std::floor(e.x)),
-                                        static_cast<int>(std::floor(e.y))))
+        const auto at = [data, legend](const PointerEvent& e) -> int {
+            for (const PlotLegendEntry& entry : *legend) {
+                if ((*data)[entry.series].visible.canSwitch() &&
+                    entry.rect.contains(static_cast<int>(std::floor(e.x)),
+                                        static_cast<int>(std::floor(e.y)))) {
                     return static_cast<int>(entry.series);
+                }
+            }
             return -1;
         };
         Modifier mod = m;
-        mod.pointerInput([data, options, hovered, at](const PointerEvent& e) -> bool {
+        mod.pointerInput([data, hovered, at](const PointerEvent& e) -> bool {
             const int i = e.type == PointerEventType::Leave ? -1 : at(e);
             if (hovered.value() != i) hovered = i;
             if (e.type == PointerEventType::Press) return i >= 0;   // else declined
-            if (e.type == PointerEventType::Click && i >= 0 && options.onToggle)
-                options.onToggle(static_cast<std::size_t>(i),
-                                 !(*data)[static_cast<std::size_t>(i)].visible);
+            if (e.type == PointerEventType::Click && i >= 0) {
+                (*data)[static_cast<std::size_t>(i)].visible.flip();
+            }
             return true;
         });
         return DrawArea(std::move(mod), [data, options, legend, hovered](DrawScope& d) {
@@ -855,17 +888,16 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 // Like a DrawArea it has no size of its own. Series of another unit can go
 // on a second y axis on the right: PlotSeries::axis = PlotAxis::Right.
 //
-// To let the user switch series on and off, keep their visibility and pass
-// onToggle; a click on a legend entry calls it:
+// A series whose visibility is a State is switched on and off by a click on its
+// legend entry:
 //
-//   auto shown = watch(std::vector<bool>{true, true});
-//   series[1].visible = shown.value()[1];
-//   LinePlot(series, {.onToggle = [shown](std::size_t i, bool on) {
-//       shown.update([&](std::vector<bool>& all) { all[i] = on; });
-//   }}, m);
+//   const auto showRudder = watch(true);
+//   LinePlot({{.label = "Rudder", .points = rudder, .visible = showRudder},
+//             {.label = "Heading", .points = heading}})
 inline Element LinePlot(std::vector<PlotSeries> series, PlotOptions options = {},
                         Modifier m = {}) {
-    if (options.onToggle)
+    const auto canSwitch = [](const PlotSeries& one) { return one.visible.canSwitch(); };
+    if (std::ranges::any_of(series, canSwitch))
         return detail::togglePlot(std::move(series), std::move(m), std::move(options));
     return DrawArea(std::move(m), detail::linePlotDrawing(std::move(series), options));
 }

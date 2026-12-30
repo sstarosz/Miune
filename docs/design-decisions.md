@@ -619,3 +619,25 @@ Switch(engine.running())                                        // does not comp
 
 - `Switch(dark, Modifier{}.clickable(flip))`: without the `clickable` it compiles and does nothing.
 - A label in the switch: it stands at the other end of a row, away from its text. A `Checkbox` has one.
+
+## A series takes the state that shows it
+
+```cpp
+LinePlot({{.label = "Rudder", .points = rudder, .visible = showRudder},     // a click on "Rudder" flips it
+          {.label = "Heading", .points = heading}})                         // always shown
+```
+
+**Why**
+
+- The state stands in its series. A list of flags beside the series had to keep the same order.
+- The same `showRudder` can drive a `Checkbox` or a `MenuItem`.
+- `.visible` still takes a `bool`, for a series that the app alone hides.
+
+**What it gives up**
+
+- Two series with the same state are switched together. The compiler can't tell if that is meant.
+
+**Not chosen**
+
+- `.onToggle` with the index of the series: move a series, and the wrong line hides.
+- Every entry can be clicked, with the state kept in the plot: the app could not read it or save it.
