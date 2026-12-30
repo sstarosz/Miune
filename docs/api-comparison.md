@@ -2,7 +2,7 @@
 
 This document maps every major Jetpack Compose API to its Miune
 equivalent, with real code from both sides. It assumes Jetpack Compose
-(Kotlin) on the left and Miune (C++23, Win32 backend) on the right.
+(Kotlin) on the left and Miune (C++23) on the right.
 
 ---
 
@@ -139,6 +139,7 @@ references in handlers or sections, they run after the function has returned.
 | `it.isCtrlPressed` | `e.ctrl()` / `e.mods.has(Mods::Ctrl)` |
 | `Modifier.weight(1f)` (Row/Column scope) | `Modifier{}.weight(1.f)` (any child) |
 | `Modifier.align(Alignment.CenterHorizontally)` (scope) | `Modifier{}.align(Modifier::Align::Center)` |
+| `TooltipBox(tooltip = { PlainTooltip { Text("...") } }) { ... }` | `Modifier{}.tooltip("...")` |
 | `Modifier.key("id")` | `Modifier{}.key("id")` |
 | `Modifier.then(other)` / element composition | — (one instance per option) |
 
@@ -171,7 +172,7 @@ references in handlers or sections, they run after the function has returned.
 | `Stroke(width, join, cap, pathEffect = dashPathEffect(floatArrayOf(8f, 4f), phase))` | `StrokeStyle{.width = w, .dash = {8, 4}, .join = .., .cap = .., .dashOffset = phase}` |
 | — (third-party chart libraries) | `LinePlot({series}, m, {.window = 60})` — axes, legend, autoscale, rolling window |
 | `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
-| `Image(painterResource(..), contentScale = ContentScale.Crop)` | `Image(loadPng("a.png"), m, ContentScale::Crop)` |
+| `Image(painterResource(..), contentScale = ContentScale.Crop)` | `Image(loadPng("a.png").value_or(Bitmap{}), m, ContentScale::Crop)` |
 | `Card {}` / `Icon()` | — (roadmap) |
 
 ---
@@ -209,7 +210,7 @@ Both implement the same two-pass model:
 ## 8. What is NOT there yet (roadmap)
 
 - Multi-line IME composition
-- Drag-and-drop, tooltips, keyboard navigation polish
+- Drag-and-drop, keyboard navigation polish
 - `derivedStateOf`, `snapshotFlow`, `Animatable` / `animate*AsState`-style animation APIs
 - `CompositionLocal`, `rememberSaveable`, ViewModel-style state
 - Intrinsic measurement, `BoxWithConstraints`, `ConstraintLayout`

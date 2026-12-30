@@ -170,7 +170,7 @@ struct Modifier {
     // leaves or a button or key is pressed. Long text wraps. Drawn above
     // everything else, in the colors of the theme in effect here, inverted.
     //
-    //   Text("K'", Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"))
+    //   Box(Modifier{}.tooltip("How fast the turn rate grows per degree of rudder"), Text("K'"))
     Modifier& tooltip(std::string text) {
         if (text.empty()) tooltip_.reset();
         else tooltip_ = TooltipSpec{std::move(text), currentTheme()};
