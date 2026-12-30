@@ -685,3 +685,22 @@ Row(TextField(name, Modifier{}.weight(1)), Button("Add", add));   // line up wit
 **Not chosen**
 
 - Stretch a `Row` to its tallest child: it would stretch a text or a switch too.
+
+## Every example is clicked through in a test
+
+```cpp
+int main() {   // tests/examples/demo_tests.cpp
+    return clickThrough(elementRoot(MiuneApp), {860, 1140}) == 0 ? 0 : 1;   // the real main.cpp
+}
+```
+
+**Why**
+
+- The demo was cut off by the window at every size, and nothing said so: its test ran a copy of an
+  older demo, at one size, and looked only for crashes.
+- A new example needs one such file, and gets the clicks, the keys and the window sizes.
+
+**What it gives up**
+
+- It finds what is broken anywhere: old pictures, errors, elements out of reach. It can't know what
+  a button should do; that needs a test of its own.

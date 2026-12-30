@@ -380,6 +380,18 @@ public:
         return nullptr;
     }
 
+    // The elements that no one can get to: they lie outside of the window, or of
+    // what is around them, all or in part, and nothing there scrolls to them.
+    // Ask at each size of the window that the app should work in.
+    std::vector<const Node*> outOfReach() const {
+        std::vector<const Node*> found;
+        if (const Group* root = composer.rootGroup()) {
+            const Size window = composer.viewport();
+            collectOutOfReach(*root, Rect{0, 0, window.w, window.h}, found);
+        }
+        return found;
+    }
+
 private:
     long long timeMs_ = 0;
     std::vector<detail::DrawnCall> drawn_;   // by the last frame
@@ -405,6 +417,33 @@ private:
         drawn_ = std::move(drawn);
     }
 
+    static void collectOutOfReach(const Group& g, const Rect& reach,
+                                  std::vector<const Node*>& out) {
+        constexpr int kFar = 1 << 20;
+        for (const SlotEntry& e : g.children) {
+            const Node* n = entryNode(e);
+            if (!n) {
+                if (e.group) {
+                    collectOutOfReach(*e.group, reach, out);
+                }
+                continue;
+            }
+            const Rect& b = n->bounds;
+            if (b.w > 0 && b.h > 0 && b.intersected(reach) != b) {
+                out.push_back(n);
+                continue;   // not each element in it too
+            }
+            if (n->contentGroup) {
+                Rect inner = reach;
+                if (n->kind == NodeKind::ScrollColumn || n->kind == NodeKind::LazyColumn) {
+                    inner = {b.x, -kFar, b.w, 2 * kFar};
+                } else if (n->kind == NodeKind::ScrollRow) {
+                    inner = {-kFar, b.y, 2 * kFar, b.h};
+                }
+                collectOutOfReach(*n->contentGroup, inner, out);
+            }
+        }
+    }
     static void collect(const Group& g, std::vector<const Node*>& out) {
         for (const SlotEntry& e : g.children) {
             if (const Node* n = entryNode(e)) {

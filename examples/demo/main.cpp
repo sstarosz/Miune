@@ -12,7 +12,9 @@
 // just reads currentTheme(). The dark-mode toggle flips the theme for the
 // whole screen.
 
+#include <algorithm>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <memory>
 #include <string>
@@ -20,6 +22,7 @@
 
 #include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
+#include "miune/core/checkbox.hpp"
 #include "miune/core/dialog.hpp"
 #include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
@@ -81,21 +84,39 @@ static Element BonusCard() {
     );
 }
 
-// A menu and a dialog — the menu renames, hides or clears a list; "Clear..." asks first.
-// A right click on the list opens the same menu.
-static Element ListCard() {
+struct Item {
+    int id = 0;
+    std::string name;
+    bool bought = false;
+    bool operator==(const Item&) const = default;
+};
+
+// A list with a menu and dialogs: type an item and press Add, tick what is bought.
+// A right click on the card opens the same menu; "Clear..." asks first.
+static Element ShoppingCard() {
     auto title = watch(std::string("Shopping list"));
-    auto items = watch(3);
+    auto items = watch(std::vector<Item>{{1, "Milk"}, {2, "Bread", true}, {3, "Apples"}});
+    auto lastId = watch(3);
+    auto wanted = watch(std::string());
     auto shown = watch(true);
     auto renaming = watch(false);
     auto clearing = watch(false);
+    const auto bought = std::ranges::count_if(items.value(), &Item::bought);
     const std::vector<MenuItem> menu = {
-        MenuItem("Add an item", [items] { ++items; }, {.shortcut = Mods::Ctrl + Key::N}),
         MenuItem("Rename...", [renaming] { renaming = true; }),
         MenuItem("Show the items", shown),
         MenuDivider(),
-        MenuItem("Clear...", [clearing] { clearing = true; }, {.enabled = items > 0})};
+        MenuItem("Remove what is bought",
+                 [items] {
+                     items.update([](auto& all) {
+                         std::erase_if(all, [](const Item& item) { return item.bought; });
+                     });
+                 },
+                 {.enabled = bought > 0}),
+        MenuItem("Clear...", [clearing] { clearing = true; },
+                 {.enabled = !items.value().empty()})};
     return Column(
+        {.spacing = 8},
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16)
                   .contextMenu(menu),
@@ -103,19 +124,44 @@ static Element ListCard() {
             Modifier{}.fillMaxWidth(),
             Column(
                 Text(title.value(), {.font = currentTheme().labelFont}),
-                Text(shown ? std::to_string(items) + " items" : "Items hidden",
+                Text(std::format("{} of {} bought", bought, items.value().size()),
                      {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
             ),
             Spacer(Modifier{}.weight(1)),
             MenuButton("List", menu)
         ),
+        If(shown,
+           Column(
+               {.spacing = 2},
+               ForEach(items.value(), keyedBy(&Item::id), [items](const Item& item) {
+                   return Checkbox(item.bought, item.name, [items, id = item.id](bool on) {
+                       items.update([&](auto& all) {
+                           std::ranges::find(all, id, &Item::id)->bought = on;
+                       });
+                   });
+               })
+           )),
+        Row(
+            {.spacing = 8},
+            Modifier{}.fillMaxWidth(),
+            TextField(wanted, Modifier{}.weight(1)),
+            Button("Add", [=] {
+                if (wanted.value().empty()) {
+                    return;
+                }
+                ++lastId;
+                items.update([&](auto& all) { all.push_back({lastId, wanted.value()}); });
+                wanted = "";
+                shown = true;
+            })
+        ),
         Dialog(renaming, {.title = "Rename the list", .width = 360},
                TextField(title, Modifier{}.fillMaxWidth()),
                DialogButton("Done", [] {}, {.enabled = !title.value().empty()})),
         Dialog(clearing, {.title = "Clear the list?"},
-               Text("Its " + std::to_string(items) + " items can't be brought back."),
+               Text(std::format("Its {} items can't be brought back.", items.value().size())),
                DialogButton("Cancel"),
-               DialogButton("Clear", [items] { items = 0; }, ButtonStyle::Danger))
+               DialogButton("Clear", [items] { items = {}; }, ButtonStyle::Danger))
     );
 }
 
@@ -317,33 +363,35 @@ static Element FramePulse() {
 // header flips it and the whole screen re-themes.
 // ---------------------------------------------------------------------------
 static Element MainScreen(State<bool> dark) {
-    return Column(
-        {.spacing = 12},
-        Modifier{}.fillMaxWidth().fillMaxHeight()
-                  .background(currentTheme().background).padding(24),
-        Row(
-            Modifier{}.fillMaxWidth().padding(0, 0, 0, 4),
-            // The text wraps in a narrow window, and the switch stays in view.
-            Column(
-                Modifier{}.weight(1).padding(0, 0, 16, 0),
-                Title("Miune"),
-                Spacer(Modifier{}.size(0, 4)),
-                Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
-                     {.color = currentTheme().textSecondary})
+    return ScrollColumn(
+        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().background),
+        Column(
+            {.spacing = 12},
+            Modifier{}.fillMaxWidth().padding(24),
+            Row(
+                Modifier{}.fillMaxWidth().padding(0, 0, 0, 4),
+                // The text wraps in a narrow window, and the switch stays in view.
+                Column(
+                    Modifier{}.weight(1).padding(0, 0, 16, 0),
+                    Title("Miune"),
+                    Spacer(Modifier{}.size(0, 4)),
+                    Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
+                         {.color = currentTheme().textSecondary})
+                ),
+                Switch(dark)
             ),
-            Switch(dark)
-        ),
-        CounterCard,
-        BonusCard,
-        ListCard,
-        NameCard,
-        NotesCard,
-        VolumeCard,
-        ProgressCard,
-        ItemList,
-        Text("Esc to close · Tab to navigate · try the buttons, switch, "
-             "the name field, notes, and the animated bar",
-             {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
+            CounterCard,
+            BonusCard,
+            ShoppingCard,
+            NameCard,
+            NotesCard,
+            VolumeCard,
+            ProgressCard,
+            ItemList,
+            Text("Esc to close · Tab to navigate · try the buttons, switch, "
+                 "the name field, notes, and the animated bar",
+                 {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
+        )
     );
 }
 

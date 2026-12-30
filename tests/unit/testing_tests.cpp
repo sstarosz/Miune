@@ -179,6 +179,24 @@ void test_old_picture() {
     std::printf("ok: a change that nothing draws again is an error\n");
 }
 
+void test_out_of_reach() {
+    const auto box = [](const char* key) { return Box(Modifier{}.key(key).size(250, 250)); };
+    const auto tall = [box] { return Column(box("first"), box("second")); };
+    const auto wide = [box] { return Row(box("first"), box("second")); };
+    Scene fits(elementRoot(tall), 250, 500);
+    CHECK(fits.outOfReach().empty());
+    Scene cut(elementRoot(tall), 250, 499);
+    CHECK(cut.outOfReach().size() == 1 && cut.outOfReach()[0]->key == "second");
+    const auto scrolls = [](auto content) {
+        return elementRoot([content] {
+            return ScrollColumn(Modifier{}.fillMaxWidth().fillMaxHeight(), content());
+        });
+    };
+    CHECK(Scene(scrolls(tall), 270, 100).outOfReach().empty());
+    CHECK(!Scene(scrolls(wide), 270, 100).outOfReach().empty());   // not in this direction
+    std::printf("ok: what the window cuts off is found\n");
+}
+
 } // namespace
 
 int main() {
@@ -190,6 +208,7 @@ int main() {
     test_time();
     test_errors();
     test_old_picture();
+    test_out_of_reach();
     std::printf("Testing helper tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

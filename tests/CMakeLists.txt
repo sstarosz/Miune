@@ -119,5 +119,13 @@ if(TARGET miune_app)
   add_test(NAME benchmark_quick COMMAND miune_benchmark --quick)
 endif()
 
+# ---- examples: each one clicked through at several sizes, with no window -----------
+if(TARGET miune_app)
+  foreach(example demo drawing live menus split table)
+    miune_add_test(example_${example}_tests examples/${example}_tests.cpp
+      INCLUDES examples LIBS Miune::app)
+  endforeach()
+endif()
+
 # tests/consumer is NOT part of this build: it is a separate project that
 # builds against an installed package (see its CMakeLists.txt and CI).

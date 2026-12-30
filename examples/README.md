@@ -13,8 +13,8 @@ Windows and on Linux with Wayland.
 
 [`demo/main.cpp`](demo/main.cpp) · `miune_demo`
 
-A counter, a toggle with conditional content, text fields, a slider, an animated
-progress bar and a long selectable list. Every card is its own section, so a
+A counter, a toggle with conditional content, a shopping list, text fields, a slider, an
+animated progress bar and a long selectable list, in a window that scrolls. Every card is its own section, so a
 click recomposes only that card. Animation and periodic work run as
 section coroutines inside the composition.
 
