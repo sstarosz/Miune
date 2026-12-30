@@ -33,6 +33,8 @@ While the version is 0.x, a minor release may break the API.
 - **A text replaced while it is selected:** when the app writes a shorter text to a `TextField` or
   `TextArea`, the caret and the selection shrink to it. The next letter ended the program.
   Text that is not UTF-8 no longer ends or stops it either.
+- **Wrapped lines of a TextArea start with a word:** where a word ended right at the edge, the
+  space after it began the next line.
 - **Moving over wrapped lines in a TextArea:** Down stopped at the start of a wrapped line and a
   click there put the caret on the line above. A click right after the app wrote a shorter
   text read past its end.
