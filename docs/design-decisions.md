@@ -430,3 +430,30 @@ Column({.spacing = 12}, Modifier{}.padding(16), Text("Name"), TextField(name))
 **Not chosen**
 
 - `Modifier{}.spacing(8)`: it would also compile on a `Button`, and do nothing.
+
+## A dialog is a part of the screen, shown while a state is true
+
+```cpp
+Button("Delete route...", [asking] { asking = true; }),
+Dialog(asking,
+       {.title = "Delete the route?"},
+       Text("It has 14 waypoints. This can't be undone."),
+       DialogButton("Cancel"),
+       DialogButton("Delete", deleteRoute, ButtonStyle::Danger))
+```
+
+**Why**
+
+- The code shows what can be on the screen, as for everything else.
+- Every `DialogButton` closes the dialog, so none can forget to. A dialog without one does not compile.
+- Enter presses the primary button and never a `Danger` one, so nothing is deleted by accident.
+- It takes no room where it stands: no `spacing` around it and no cell of a `Grid`.
+
+**What it gives up**
+
+- The question and what happens after the answer are apart from the click that asks.
+
+**Not chosen**
+
+- `if (co_await ask("Delete?"))`: short for a yes or no, but it does not fit a form.
+- A window of the desktop: it could leave the app's window, but needs code for each platform.

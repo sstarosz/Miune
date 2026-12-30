@@ -15,6 +15,7 @@
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/cursor.hpp"
+#include "miune/core/dialog.hpp"
 #include "miune/core/draw_scope.hpp"
 #include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"

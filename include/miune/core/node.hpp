@@ -22,7 +22,7 @@ class Node;
 enum class NodeKind : uint8_t {
     Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
     ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
-    SegmentedButtons, RadioGroup, Image, TabRow, Table, Grid, Checkbox, SidePanel
+    SegmentedButtons, RadioGroup, Image, TabRow, Table, Grid, Checkbox, SidePanel, Dialog
 };
 
 // Base class for every widget instance.
@@ -76,6 +76,13 @@ public:
     // While true, Tab moves only through the elements inside this node, such
     // as a panel open over the rest of the window.
     virtual bool keepsFocus() const { return false; }
+    // While true, the node is drawn above the rest of the window, and only it and
+    // the elements inside it take input. The focus moves into it when it opens
+    // and back when it closes. The one that opened last is on top.
+    virtual bool isModal() const { return false; }
+    // False for a node that lies over the window, wherever it is in the tree:
+    // its container measures and places it, and leaves no gap or cell for it.
+    virtual bool takesRoom() const { return true; }
     // True for widgets that type text (TextField, TextArea). While one is
     // focused, keys that type a character are not offered to onKey handlers.
     virtual bool takesText() const { return false; }

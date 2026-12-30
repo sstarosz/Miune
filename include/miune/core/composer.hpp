@@ -367,6 +367,11 @@ public:
     // Draws the current tree. Call only after update() returned true.
     void draw(Canvas& cv) {
         if (root_) drawEntry(cv, *root_);
+        for (const OpenModal& modal : modals_) {
+            if (modal.node) {
+                drawNode(cv, *modal.node);
+            }
+        }
         if (popupNode_) popupNode_->drawPopup(cv);
         drawTooltip(cv);
     }
@@ -626,6 +631,13 @@ private:
     std::vector<std::pair<Node*, Rect>> overRegions_;
     std::vector<Node*> overNodes_;
     Rect popupRect_{};              // ... and is here
+    // The open nodes with isModal(), in the order they opened, and what had the
+    // focus before each. A node that is destroyed is set to null here.
+    struct OpenModal {
+        Node* node;
+        Node* focusBefore;
+    };
+    std::vector<OpenModal> modals_;
     Node* scrollbarNode_ = nullptr; // a scroll container being bar-dragged
     Node* pointerNode_ = nullptr;   // has the pointer since a Press on it
     int pointerButtons_ = 0;        // buttons it saw pressed (PointerButton bits)
@@ -716,6 +728,11 @@ private:
     void clearInteraction(Node* n);
     void focusNode(Node* n, int x, int y);
     void placePopup();
+    void updateModals();
+    // The part of the tree that takes input: all of it, or the top modal node.
+    Group& inputRoot() const {
+        return modals_.empty() || !modals_.back().node ? *root_ : *modals_.back().node->contentGroup;
+    }
     void updateTooltip(int x, int y);   // the pointer moved to (x, y)
     void hideTooltip();                 // and wait for the next element
     void showTooltip();
@@ -1397,6 +1414,10 @@ inline void Composer::clearInteraction(Node* n) {
     if (focusedNode_ == n) focusedNode_ = nullptr;
     if (focusAfterLayout_ == n) focusAfterLayout_ = nullptr;
     if (popupNode_ == n) closePopup();
+    for (OpenModal& modal : modals_) {
+        if (modal.node == n) modal.node = nullptr;
+        if (modal.focusBefore == n) modal.focusBefore = nullptr;
+    }
     if (tipNode_ == n) {
         hideTooltip();
         tipNode_ = nullptr;
@@ -1434,6 +1455,53 @@ inline void Composer::closePopup() {
     markDamage(popupRect_);
     popupRect_ = {};
     repaintPending_ = true;
+}
+
+// ---- modal nodes -------------------------------------------------------------
+
+inline void Composer::updateModals() {
+    std::vector<Node*> open;
+    const auto collect = [&open](const auto& self, Group& group) -> void {
+        for (SlotEntry& entry : group.children) {
+            if (Node* node = entryNode(entry)) {
+                if (node->isModal() && node->contentGroup) {
+                    open.push_back(node);
+                }
+                if (node->contentGroup) {
+                    self(self, *node->contentGroup);
+                }
+            } else if (entry.group) {
+                self(self, *entry.group);
+            }
+        }
+    };
+    collect(collect, *root_);
+    // Closed ones, the last opened first: the focus goes back to where it was
+    // before the first of them.
+    Node* focusBack = nullptr;
+    for (std::size_t index = modals_.size(); index-- > 0;) {
+        const OpenModal modal = modals_[index];
+        if (std::ranges::find(open, modal.node) != open.end()) {
+            continue;
+        }
+        if (modal.focusBefore) {
+            focusBack = modal.focusBefore;
+        }
+        modals_.erase(modals_.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+    if (focusBack && !focusedNode_ && !focusAfterLayout_) {
+        focusAfterLayout_ = focusBack;
+    }
+    for (Node* node : open) {
+        if (std::ranges::find(modals_, node, &OpenModal::node) != modals_.end()) {
+            continue;
+        }
+        modals_.push_back({node, focusedNode_ ? focusedNode_ : focusBack});
+        hideTooltip();
+        tipNode_ = nullptr;
+        clearFocus();   // closes a popup too
+        focusAfterLayout_ = node;
+    }
 }
 
 // ---- tooltips ----------------------------------------------------------------
@@ -1616,7 +1684,7 @@ inline void Composer::collectKeyNodes(Group& g, Node* target, std::vector<Node*>
 inline bool Composer::runKeyHandlers(const KeyEvent& e) {
     if (!root_) return false;
     std::vector<Node*> all, stack, path;
-    collectKeyNodes(*root_, focusedNode_, all, stack, path);
+    collectKeyNodes(inputRoot(), focusedNode_, all, stack, path);
     // The focused element and its ancestors first (innermost first), then
     // every other element, last in the tree first (later, nearer the top).
     std::vector<Node*> order;
@@ -1664,7 +1732,7 @@ inline void Composer::collectFocusableGroup(Group& g, std::vector<Node*>& out) {
 
 inline void Composer::focusNext(bool reverse) {
     std::vector<Node*> order;
-    if (root_) collectFocusableGroup(*root_, order);
+    if (root_) collectFocusableGroup(inputRoot(), order);
     // While a node keeps the focus (the last such in the tree), Tab stays inside it.
     Node* keeper = nullptr;
     const auto findKeeper = [&keeper](const auto& self, Group& g) -> void {
@@ -1677,7 +1745,7 @@ inline void Composer::focusNext(bool reverse) {
             }
         }
     };
-    if (root_) findKeeper(findKeeper, *root_);
+    if (root_) findKeeper(findKeeper, inputRoot());
     if (keeper) {
         order.clear();
         collectFocusable(*keeper, order);
@@ -1800,12 +1868,13 @@ inline void Composer::layout() {
         Constraints c{0, viewportW_, 0, viewportH_};
         layoutTopLevelGroup(*root_, c);
         findFirstNode(*root_, rootNode_);
+        updateModals();
         hitRegions_.clear();
         scrollbarRegions_.clear();
         cursorRegions_.clear();
         tooltipRegions_.clear();
         overRegions_.clear();
-        collectHitRegionsGroup(*root_, Rect{0, 0, viewportW_, viewportH_}, Cursor::Default);
+        collectHitRegionsGroup(inputRoot(), Rect{0, 0, viewportW_, viewportH_}, Cursor::Default);
         // The pressed element may show another pointer now (Grab to Grabbing).
         for (const CursorRegion& r : cursorRegions_)
             if (r.node == heldCursorNode_) heldCursor_ = r.cursor;
@@ -1969,7 +2038,7 @@ inline void Composer::drawNode(Canvas& cv, Node& n) {
 inline void Composer::drawEntry(Canvas& cv, Group& g) {
     for (auto& e : g.children) {
         if (e.kind == SlotEntry::Kind::Node && e.node) {
-            drawNode(cv, *e.node);
+            if (!e.node->isModal()) drawNode(cv, *e.node);   // draw() puts those on top
         } else if (e.kind == SlotEntry::Kind::Group && e.group) {
             drawEntry(cv, *e.group);
         }
@@ -2364,7 +2433,7 @@ inline void Composer::handleMouseWheel(int x, int y, float notches,
     }
     std::vector<Node*> targets;
     Node* target = nullptr;
-    if (!popupNode_) collectWheelTargets(*root_, x, y, targets);
+    if (!popupNode_) collectWheelTargets(inputRoot(), x, y, targets);
     else if (!horizontal && popupRect_.contains(x, y)) target = popupNode_;
     for (auto it = targets.rbegin(); it != targets.rend() && !target; ++it) {
         if (sendPointer(**it, wheel, x, y, mods)) return;

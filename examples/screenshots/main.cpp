@@ -99,6 +99,32 @@ Element Card(std::string title, std::string line, Color color) {
                   Text(line, {.font = t.captionFont, .color = t.textSecondary}));
 }
 
+// A list of documents and a question about one.
+Element DocumentList(bool askDelete) {
+    auto asking = watch(askDelete);
+    const Theme t = currentTheme();
+    const auto document = [&t](const char* name, const char* size) {
+        return Row(Modifier{}
+                       .fillMaxWidth()
+                       .padding(12, 10)
+                       .hoverBackground(t.text.withAlpha(14)),
+                   Text(name),
+                   Spacer(Modifier{}.weight(1)),
+                   Text(size, {.color = t.textSecondary}));
+    };
+    return Column(Modifier{}.fillMaxWidth().background(t.surface).border(t.border).cornerRadius(8),
+                  Text("Documents", {.font = t.labelFont}, Modifier{}.padding(12, 10)),
+                  document("Travel plan", "3 pages"),
+                  document("Budget", "11 pages"),
+                  document("Meeting notes", "2 pages"),
+                  document("Annual report", "64 pages"),
+                  Dialog(asking,
+                         {.title = "Delete the document?"},
+                         Text("\"Budget\" has 11 pages. This can't be undone."),
+                         DialogButton("Cancel"),
+                         DialogButton("Delete", [] {}, ButtonStyle::Danger)));
+}
+
 enum class Page { map, dynamics, log };
 
 std::vector<Scene> Scenes() {
@@ -363,6 +389,23 @@ std::vector<Scene> Scenes() {
                  {.bands = {
                       {.from = modelHeading, .to = trialHeading, .label = "Difference"}}},
                  Modifier{}.fillMaxWidth().fillMaxHeight());
+         }},
+        {"dialog", 640, 320, [] { return DocumentList(true); }},
+        {"dialog-form", 640, 320,
+         [] {
+             auto open = watch(true);
+             auto name = watch(std::string("Travel plan (copy)"));
+             auto comments = watch(true);
+             return Box(Modifier{}.fillMaxWidth().fillMaxHeight(),
+                        DocumentList(false),
+                        Dialog(open,
+                               {.title = "Copy the document", .width = 360},
+                               Column({.spacing = 8}, Modifier{}.fillMaxWidth(),
+                                      Text("Name", {.font = currentTheme().labelFont}),
+                                      TextField(name, Modifier{}.fillMaxWidth()),
+                                      Checkbox(comments, "With the comments")),
+                               DialogButton("Cancel"),
+                               DialogButton("Copy", [] {}, {.enabled = !name.value().empty()})));
          }},
         {"checkbox", 360, 190,
          [] {

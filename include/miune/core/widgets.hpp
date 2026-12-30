@@ -50,6 +50,20 @@ inline void forEachNodeInGroup(Group& g, F&& f) {
     }
 }
 
+// The nodes that a container lays out. Those that take no room are measured and
+// placed here.
+template <typename F>
+inline void forEachNodeToLayOut(Group& g, Composer& comp, F&& f) {
+    forEachNodeInGroup(g, [&](Node& node) {
+        if (node.takesRoom()) {
+            f(node);
+        } else {
+            node.measuredSize = node.measure(Constraints{0, 0, 0, 0}, comp);
+            node.place(0, 0);
+        }
+    });
+}
+
 // ---------------------------------------------------------------------------
 // Cross-axis alignment helper
 // ---------------------------------------------------------------------------
@@ -102,7 +116,7 @@ struct ColumnNode : Node {
             flatChildren_.clear();
             childSizes_.clear();
             if (contentGroup) {
-                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                forEachNodeToLayOut(*contentGroup, comp, [&](Node& ch) {
                     flatChildren_.push_back(&ch);
                 });
             }
@@ -203,7 +217,7 @@ struct RowNode : Node {
             flatChildren_.clear();
             childSizes_.clear();
             if (contentGroup) {
-                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                forEachNodeToLayOut(*contentGroup, comp, [&](Node& ch) {
                     flatChildren_.push_back(&ch);
                 });
             }
@@ -331,7 +345,7 @@ struct BoxNode : Node {
         Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
             flatChildren_.clear();
             if (contentGroup) {
-                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                forEachNodeToLayOut(*contentGroup, comp, [&](Node& ch) {
                     flatChildren_.push_back(&ch);
                 });
             }
@@ -1681,7 +1695,7 @@ struct ScrollColumnNode : Node {
             flatChildren_.clear();
             childSizes_.clear();
             if (contentGroup) {
-                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                forEachNodeToLayOut(*contentGroup, comp, [&](Node& ch) {
                     flatChildren_.push_back(&ch);
                 });
             }
@@ -2244,7 +2258,7 @@ struct ScrollRowNode : Node {
             flatChildren_.clear();
             childSizes_.clear();
             if (contentGroup) {
-                forEachNodeInGroup(*contentGroup, [&](Node& ch) {
+                forEachNodeToLayOut(*contentGroup, comp, [&](Node& ch) {
                     flatChildren_.push_back(&ch);
                 });
             }

@@ -112,6 +112,18 @@ so an idle window costs **zero** GPU work.
   Checkbox(run.shown, run.name, [id](bool on) { sim.send(ShowRun{id, on}); }),
   Checkbox(smoothing, "Smoothing", {.enabled = hasData})
   ```
+- **Dialog** — a question or a form over the window, to answer first. It can stand
+  next to the button that opens it, and takes no room there, not even `spacing`. Nothing behind it
+  takes the mouse or a key; every button closes it, and so does Escape. The focus
+  moves into it and back. A content that is too tall scrolls:
+  ```cpp dialog
+  Button("Delete route...", [asking] { asking = true; }),
+  Dialog(asking,
+         {.title = "Delete the route?"},
+         Text("It has 14 waypoints. This can't be undone."),
+         DialogButton("Cancel"),
+         DialogButton("Delete", deleteRoute, ButtonStyle::Danger))
+  ```
 - **NumberField** — a number with its unit and range. Typing writes the value
   once the text is a number in the range; until then the field is outlined in
   the danger color, with what is wrong below it. Up and Down step it:

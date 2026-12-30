@@ -46,7 +46,8 @@ struct GridNode : Node {
         Size r = measureWithModifier(mod, c, [&](const Constraints& ic) {
             m_children.clear();
             if (contentGroup)
-                forEachNodeInGroup(*contentGroup, [&](Node& ch) { m_children.push_back(&ch); });
+                forEachNodeToLayOut(*contentGroup, comp,
+                                    [&](Node& ch) { m_children.push_back(&ch); });
             const int n = static_cast<int>(m_children.size());
             const int gap = std::max(0, options.spacing);
             const int minW = std::max(1, options.minCellWidth);
