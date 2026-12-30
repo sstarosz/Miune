@@ -187,7 +187,7 @@ static Element Screen(State<bool> dark) {
             Modifier{}.fillMaxWidth(),
             Title("Custom drawing"),
             Spacer(Modifier{}.weight(1)),
-            Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))),
+            Switch(dark)),
         Spacer(Modifier{}.size(0, 16)),
         Section(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
