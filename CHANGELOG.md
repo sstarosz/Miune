@@ -19,6 +19,9 @@ While the version is 0.x, a minor release may break the API.
 - **Hidden parts:** when an `If` hides its part, the parts after it keep their own values. They
   took over what the hidden part kept, or lost theirs. Two sections that take turns, as in
   `If(open, Details, Summary)`, no longer share what they keep either.
+- **Children stay inside their parent:** a child that fills a parent with
+  `fillMaxWidth(0.5f)`, or with a size larger than the room it is in, ended up larger than
+  that parent. The items of a `LazyColumn` with a width of its own did too.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
   end and the items after it moved up.
