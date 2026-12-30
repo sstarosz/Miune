@@ -254,6 +254,11 @@ Element whatASectionKeeps() {
 namespace theme {
 Element MainScreen(State<bool>) { return Text("main"); }
 #include "readme/theme.inc"
+Element part(Theme theme) {
+    return
+#include "readme/theme-part.inc"
+        ;
+}
 }
 
 // ---- testing ----

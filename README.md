@@ -530,8 +530,14 @@ static Element MiuneApp() {
 }
 ```
 
-`WithTheme` can also theme just a subtree — theme-dependent content goes in
-deferred sections, e.g. `WithTheme(t, CounterCard, ProgressCard)`.
+Around the whole app, as here, the window behind the content takes the theme's `background` too.
+
+`WithTheme` can also theme a part of the screen: `WithTheme(theme, CounterCard, ProgressCard)`. It
+takes sections. A finished element has its colors already, so this does not compile:
+
+```cpp theme-part
+WithTheme(theme, [] { return Text("Hello"); })   // not WithTheme(theme, Text("Hello"))
+```
 
 `Theme::Light()` is the classic palette and the default; `Theme::Dark()` is a
 dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the

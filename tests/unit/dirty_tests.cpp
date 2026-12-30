@@ -235,10 +235,12 @@ static void test_theme_flip_damages_everything() {
             dark ? Theme::Dark() : Theme::Light(),
             // A full-bleed themed background covers the viewport (like the
             // demo's MainScreen), so a theme flip must damage all of it.
-            Column(Modifier{}.fillMaxWidth().fillMaxHeight()
-                              .background(currentTheme().background)
-                              .padding(16),
-                   Text("hello"), Button("go")));
+            [] {
+                return Column(Modifier{}.fillMaxWidth().fillMaxHeight()
+                                  .background(currentTheme().background)
+                                  .padding(16),
+                              Text("hello"), Button("go"));
+            });
     }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 300);

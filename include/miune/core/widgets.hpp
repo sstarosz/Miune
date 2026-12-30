@@ -414,6 +414,10 @@ struct ThemeNode : BoxNode {
         kind = NodeKind::Theme;
     }
 
+    std::optional<Color> windowBackground() const override {
+        return themeState.value().background;
+    }
+
     void applyConfig(const Node& src) override {
         BoxNode::applyConfig(src);
         themeState = static_cast<const ThemeNode&>(src).themeState;

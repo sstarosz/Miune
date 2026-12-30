@@ -836,3 +836,31 @@ const std::string pasted = clipboardText();
 
 - `app.clipboard()`: every section with a copy button would need the `App`.
 - `clipboard().set(text)`: it reads as a value of the app, not as something that all programs share.
+
+## A theme around the app also colors its window
+
+```cpp
+static Element MyApp() {
+    return WithTheme(Theme::Dark(), MainScreen);    // the window is dark too
+}
+
+WithTheme(theme, [] { return Text("Hello"); });     // a part of the screen
+WithTheme(theme, Text("Hello"));                    // does not compile
+```
+
+**Why**
+
+- The window was always light. A dark app that did not paint a background of its own had light text
+  on a light window.
+- A finished `Text` has taken its colors before `WithTheme` sees it: it was drawn in the wrong ones,
+  and nothing said so. Miune's own tests had that mistake.
+
+**What it gives up**
+
+- Only a `WithTheme` around the whole app sets the window. One inside of a `Column` does not.
+- `If` and `ForEach` in a `WithTheme` go into a function too.
+
+**Not chosen**
+
+- A background in `AppOptions`: the theme changes while the app runs, and it would say the color twice.
+- `Text` that looks up its colors when it is drawn: every widget would have to, also those of apps.

@@ -151,6 +151,10 @@ public:
         (void)y;
     }
 
+    // What the window shows behind the content when this is the root node.
+    // None: the light theme's background.
+    virtual std::optional<Color> windowBackground() const { return std::nullopt; }
+
     // ---- popup ------------------------------------------------------------
     // What the node shows on top of everything else between
     // Composer::openPopup(*this) and closePopup(): the list of a dropdown.

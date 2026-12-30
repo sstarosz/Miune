@@ -309,6 +309,9 @@ public:
     }
     // The size of the window, in DIPs.
     Size viewport() const { return {viewportW_, viewportH_}; }
+    // What the host fills the window with before draw(): the background of the
+    // theme around the whole app, and the light one when there is none.
+    Color background() const { return background_; }
     void setMeasureCanvas(Canvas* cv) { measureCanvas_ = cv; }
 
     // ---- dirty-region invalidation ---------------------------------------
@@ -645,6 +648,7 @@ private:
 
     Canvas* measureCanvas_ = nullptr;
     Node* rootNode_ = nullptr;
+    Color background_ = Colors::background;
     bool closed_ = false;
 
     // interaction state
@@ -2230,6 +2234,9 @@ inline void Composer::layout() {
         Constraints c{0, viewportW_, 0, viewportH_};
         layoutTopLevelGroup(*root_, c);
         findFirstNode(*root_, rootNode_);
+        const auto own = rootNode_ ? rootNode_->windowBackground() : std::nullopt;
+        const Color behind = own.value_or(Colors::background).withAlpha(255);
+        if (behind != std::exchange(background_, behind)) markDamageAll();
         updateModals();
         hitRegions_.clear();
         scrollbarRegions_.clear();

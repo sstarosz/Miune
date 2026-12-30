@@ -142,6 +142,10 @@ While the version is 0.x, a minor release may break the API.
 - **The focus ring is for the keyboard:** a click still focuses a button, but shows no ring. A
   widget of your own draws its focus when `Node::focusVisible` is set, or returns where the ring
   goes from `Node::focusRing()`. `ButtonNode` and `SwitchNode` have no `focusColor`.
+- **`WithTheme` takes sections:** `WithTheme(theme, Text("Hello"))` drew the text in the colors of
+  the theme around it. It no longer compiles; write `WithTheme(theme, [] { return Text("Hello"); })`.
+- **The window takes the theme's background:** with a `WithTheme` around the whole app, what shows
+  behind the content was always light.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
