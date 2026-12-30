@@ -107,7 +107,11 @@ static Element ShoppingCard() {
         MenuItem("Show the items", shown),
         MenuDivider(),
         MenuItem("Remove what is bought",
-                 [items] { items.update([](auto& all) { std::erase_if(all, &Item::bought); }); },
+                 [items] {
+                     items.update([](auto& all) {
+                         std::erase_if(all, [](const Item& item) { return item.bought; });
+                     });
+                 },
                  {.enabled = bought > 0}),
         MenuItem("Clear...", [clearing] { clearing = true; },
                  {.enabled = !items.value().empty()})};
