@@ -666,7 +666,6 @@ scene.errors;              // "the window would show an old picture at (24, 344)
 
 - Draw everything every frame: right by itself, and slow for a map or a long table.
 - Compare pixels: slower, needs a graphics driver, and says neither what is old nor why.
-<<<<<<< HEAD
 
 ## Every example is clicked through in a test
 
@@ -686,5 +685,3 @@ int main() {   // tests/examples/demo_tests.cpp
 
 - It finds what is broken anywhere: old pictures, errors, elements out of reach. It can't know what
   a button should do; that needs a test of its own.
-=======
->>>>>>> 1e2398362cf5ac6f1190c1f8247b792efb69eed9

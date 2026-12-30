@@ -13,11 +13,8 @@ While the version is 0.x, a minor release may break the API.
   elements it moved stayed on screen where they were, while clicks went to their new places. They
   are drawn again now. So are the focus rings of a `Checkbox` and a `Slider` that went away, and
   the scrollbar of a `ScrollColumn` or `ScrollRow` with new content.
-<<<<<<< HEAD
 - **Demo:** its window scrolls, so all of it can be reached, and its shopping list has items to add,
   tick and remove. The plot of the drawing example takes the height that the window has.
-=======
->>>>>>> 1e2398362cf5ac6f1190c1f8247b792efb69eed9
 - **Room for the scrollbar:** in a `ScrollColumn`, a `LazyColumn` and a `ScrollRow` the content
   that overflows ends beside the scrollbar, not under it. It gets 12 less of the width, or of
   the height in a `ScrollRow`.

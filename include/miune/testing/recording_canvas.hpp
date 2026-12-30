@@ -395,30 +395,6 @@ public:
 private:
     long long timeMs_ = 0;
     std::vector<detail::DrawnCall> drawn_;   // by the last frame
-<<<<<<< HEAD
-=======
-
-    void checkRedrawn() {
-        std::vector<detail::DrawnCall> drawn =
-            detail::drawnCalls(canvas.calls, composer.viewport());
-        Rect redrawn;
-        const bool first = drawn_.empty();   // all of it is drawn
-        if (composer.takeDirtyRegion(redrawn) && !first) {
-            redrawn = redrawn.outset(1);   // as a window does
-            if (const detail::DrawnCall* left = detail::leftOver(drawn_, drawn, redrawn)) {
-                const RectF& at = left->area;
-                errors.push_back(std::format(
-                    "the window would show an old picture at ({}, {}), {} x {}{}: only ({}, {}), "
-                    "{} x {} is drawn again",
-                    at.x, at.y, at.w, at.h,
-                    left->call.text.empty() ? "" : " \"" + left->call.text + "\"", redrawn.x,
-                    redrawn.y, redrawn.w, redrawn.h));
-                std::fprintf(stderr, "Miune scene: %s\n", errors.back().c_str());
-            }
-        }
-        drawn_ = std::move(drawn);
-    }
->>>>>>> 1e2398362cf5ac6f1190c1f8247b792efb69eed9
 
     void checkRedrawn() {
         std::vector<detail::DrawnCall> drawn =
