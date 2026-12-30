@@ -120,7 +120,7 @@ static void test_lazy_composes_only_window() {
     Composer comp(elementRoot([]() -> Element {
         return Column(
             Modifier{}.padding(16),
-            LazyColumn(Modifier{}.fillMaxWidth().height(60), 100, 24,
+            LazyColumn(100, 24, Modifier{}.fillMaxWidth().height(60),
                        [](int) -> Element {
                            return Box(Modifier{}.fillMaxWidth().height(24),
                                       Text("item"));
@@ -147,7 +147,7 @@ static void test_lazy_bounded_for_huge_lists() {
     Composer comp(elementRoot([]() -> Element {
         return Column(
             Modifier{}.padding(16),
-            LazyColumn(Modifier{}.fillMaxWidth().height(60), 1000, 24,
+            LazyColumn(1000, 24, Modifier{}.fillMaxWidth().height(60),
                        [](int) -> Element {
                            return Box(Modifier{}.fillMaxWidth().height(24),
                                       Text("item"));
@@ -170,7 +170,7 @@ static void test_lazy_items_keep_children() {
     Composer comp(elementRoot([]() -> Element {
         return Column(
             Modifier{}.padding(16),
-            LazyColumn(Modifier{}.fillMaxWidth().height(60), 100, 24,
+            LazyColumn(100, 24, Modifier{}.fillMaxWidth().height(60),
                        [](int i) -> Element {
                            return Box(Modifier{}.fillMaxWidth().height(24),
                                       Text("Item " + std::to_string(i + 1)));
@@ -210,7 +210,7 @@ static void test_lazy_recycles_nodes_on_scroll() {
     Composer comp(elementRoot([]() -> Element {
         return Column(
             Modifier{}.padding(16),
-            LazyColumn(Modifier{}.fillMaxWidth().height(60), 100, 24,
+            LazyColumn(100, 24, Modifier{}.fillMaxWidth().height(60),
                        [](int) -> Element {
                            return Box(Modifier{}.fillMaxWidth().height(24),
                                       Text("item"));
@@ -246,7 +246,7 @@ static void test_lazy_clamps_at_end() {
     Composer comp(elementRoot([]() -> Element {
         return Column(
             Modifier{}.padding(16),
-            LazyColumn(Modifier{}.fillMaxWidth().height(60), 20, 24,
+            LazyColumn(20, 24, Modifier{}.fillMaxWidth().height(60),
                        [](int) -> Element {
                            return Box(Modifier{}.fillMaxWidth().height(24),
                                       Text("item"));
@@ -275,7 +275,7 @@ static void test_lazy_scrollbar_drag() {
     Composer comp(elementRoot([]() -> Element {
         return Column(
             Modifier{}.padding(16),
-            LazyColumn(Modifier{}.fillMaxWidth().height(60), 100, 24,
+            LazyColumn(100, 24, Modifier{}.fillMaxWidth().height(60),
                        [](int) -> Element {
                            return Box(Modifier{}.fillMaxWidth().height(24),
                                       Text("item"));
@@ -314,7 +314,7 @@ static void test_lazy_scrollbar_drag() {
 static Element DarkListSection() {
     return Column(
         Modifier{}.padding(16),
-        LazyColumn(Modifier{}.fillMaxWidth().height(60), 100, 24,
+        LazyColumn(100, 24, Modifier{}.fillMaxWidth().height(60),
                    [](int) -> Element {
                        return Box(Modifier{}.fillMaxWidth().height(24),
                                   Text("x"));
@@ -348,7 +348,7 @@ static void test_lazy_scrollbar_colors_follow_theme() {
 static void test_lazy_scroll_drag_short_track() {
     HeadlessCanvas cv;
     Composer comp(elementRoot([]() -> Element {
-        return LazyColumn(Modifier{}.fillMaxWidth().height(10), 100, 24,
+        return LazyColumn(100, 24, Modifier{}.fillMaxWidth().height(10),
                           [](int) -> Element {
                               return Box(Modifier{}.fillMaxWidth().height(24),
                                          Text("x"));
@@ -379,7 +379,7 @@ static void test_lazy_no_half_empty_frame() {
                           return Column(Modifier{}.fillMaxHeight(),
                                         Text("Value " + std::to_string(value.value())),
                                         Box(Modifier{}.weight(1),
-                                            LazyColumn(Modifier{}, 1000, kItemHeight, [](int i) {
+                                            LazyColumn(1000, kItemHeight, Modifier{}, [](int i) {
                                                 return Text("Item " + std::to_string(i));
                                             })));
                       }),
@@ -406,7 +406,7 @@ static void test_lazy_no_half_empty_frame() {
 // list, and the list comes to rest.
 void test_lazy_items_of_any_kind() {
     test::Scene scene(elementRoot([]() -> Element {
-        return LazyColumn(Modifier{}.fillMaxWidth().height(100), 50, 20, [](int i) -> Element {
+        return LazyColumn(50, 20, Modifier{}.fillMaxWidth().height(100), [](int i) -> Element {
             switch (i % 3) {
                 case 0: return Element::none();
                 case 1: return Text("text " + std::to_string(i));

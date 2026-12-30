@@ -67,9 +67,9 @@ static Element Plot(CrossThreadState<Signal> signal, State<int> lines, State<int
     if (lines == 1) s.average = {};
     if (lines == 2) s.samples = {};
     return LinePlot({s.samples, s.average},
+                    {.window = kWindows[window]},
                     Modifier{}.fillMaxWidth().weight(1.f).background(currentTheme().surface)
-                        .border(currentTheme().border).cornerRadius(8).padding(12),
-                    {.window = kWindows[window]});
+                        .border(currentTheme().border).cornerRadius(8).padding(12));
 }
 
 static Element Count(CrossThreadState<Signal> signal) {

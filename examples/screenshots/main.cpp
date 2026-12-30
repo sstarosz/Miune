@@ -177,8 +177,8 @@ std::vector<Scene> Scenes() {
              PlotSeries heading = Wave("Heading change", 20, 30);
              heading.visible = false;
              return LinePlot({Wave("Rudder", 35, 20), heading, Wave("Turn rate", 8, 25)},
-                             Modifier{}.fillMaxWidth().fillMaxHeight(),
-                             {.onToggle = [](std::size_t, bool) {}});
+                             {.onToggle = [](std::size_t, bool) {}},
+                             Modifier{}.fillMaxWidth().fillMaxHeight());
          },
          // The pointer over the hidden entry.
          [](OffscreenView& v) { v.composer().handleMouseMove(16 + 150, 16 + 8); }},
@@ -203,19 +203,19 @@ std::vector<Scene> Scenes() {
              rate.axis = PlotAxis::Right;
              return LinePlot(
                  {Wave("Rudder", 35, 20), rate},
-                 Modifier{}.fillMaxWidth().fillMaxHeight(),
-                 {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"});
+                 {.xTitle = "Time (s)", .yTitle = "Angle (°)", .y2Title = "Turn rate (°/s)"},
+                 Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
         {"plot-markers", 560, 280,
          [] {
              return LinePlot(
                  {Wave("Rudder", 35, 20), Wave("Heading change", 20, 30)},
-                 Modifier{}.fillMaxWidth().fillMaxHeight(),
                  {.markers = {{.x = 8, .label = "1", .color = currentTheme().textSecondary},
                               {.x = 31, .label = "2", .color = currentTheme().textSecondary},
                               {.x = 17.5, .label = "17.5 s", .color = currentTheme().primary},
                               {.x = 45, .y = 35, .label = "Peak 35°"},
-                              {.y = -30, .label = "Limit -30°", .color = Colors::danger}}});
+                              {.y = -30, .label = "Limit -30°", .color = Colors::danger}}},
+                 Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
         {"plot-dashed", 560, 280,
          [] {
@@ -223,8 +223,8 @@ std::vector<Scene> Scenes() {
              ordered.dash = {8, 5};
              PlotSeries actual = Wave("Actual rudder", 30, 20);
              return LinePlot({ordered, actual},
-                             Modifier{}.fillMaxWidth().fillMaxHeight(),
-                             {.xTitle = "Time (s)", .yTitle = "Angle (°)"});
+                             {.xTitle = "Time (s)", .yTitle = "Angle (°)"},
+                             Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
         {"plot-marker-labels", 560, 460,
          [] {
@@ -237,10 +237,10 @@ std::vector<Scene> Scenes() {
              marks.push_back({.x = 50, .label = "now", .color = currentTheme().primary});
              const auto plot = [&](PlotMarkerLabels where) {
                  return LinePlot({Wave("Rudder", 20, 10), Wave("Heading change", 10, 20)},
-                                 Modifier{}.fillMaxWidth().weight(1),
                                  {.yTitle = where == PlotMarkerLabels::Inside ? "Inside" : "Above",
                                   .markers = marks,
-                                  .markerLabels = where});
+                                  .markerLabels = where},
+                                 Modifier{}.fillMaxWidth().weight(1));
              };
              return Column(Modifier{}.fillMaxWidth().fillMaxHeight(),
                            plot(PlotMarkerLabels::Inside), Spacer(Modifier{}.height(16)),
@@ -251,8 +251,8 @@ std::vector<Scene> Scenes() {
              PlotSeries rudder = Wave("Rudder", 35, 20);
              rudder.axis = PlotAxis::Right;
              return LinePlot({Wave("Heading change", 60, 40), rudder},
-                             Modifier{}.fillMaxWidth().fillMaxHeight(),
-                             {.minY2 = -40, .maxY2 = 40});
+                             {.minY2 = -40, .maxY2 = 40},
+                             Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
         {"buttons", 520, 150,
          [] {
@@ -343,9 +343,9 @@ std::vector<Scene> Scenes() {
              modelRudder.dash = modelHeading.dash = {6, 4};
              return LinePlot(
                  {trialRudder, trialHeading, modelRudder, modelHeading},
-                 Modifier{}.fillMaxWidth().fillMaxHeight(),
                  {.bands = {
-                      {.from = modelHeading, .to = trialHeading, .label = "Difference"}}});
+                      {.from = modelHeading, .to = trialHeading, .label = "Difference"}}},
+                 Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
         {"checkbox", 360, 190,
          [] {
@@ -377,7 +377,7 @@ std::vector<Scene> Scenes() {
                           {.x = 45, .y = 0, .label = "Measured", .color = model,
                            .shape = MarkerShape::Triangle}};
              return LinePlot({Wave("Heading change", 20, 30)},
-                             Modifier{}.fillMaxWidth().fillMaxHeight(), o);
+                             o, Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
         {"sidepanel-closed", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, false); }},
         {"sidepanel-docked", 760, 320, [] { return PlotWithSettings(SidePanelMode::Docked, true); }},
@@ -402,11 +402,11 @@ std::vector<Scene> Scenes() {
              trialHeading.color = modelHeading.color = t.text;
              modelHeading.dash = {6, 4};
              return LinePlot({trialHeading, modelHeading},
-                             Modifier{}.fillMaxWidth().fillMaxHeight(),
                              {.bands = {{.from = modelHeading,
                                          .to = trialHeading,
                                          .above = {.color = t.danger, .label = "Model above"},
-                                         .below = {.color = t.success, .label = "Model below"}}}});
+                                         .below = {.color = t.success, .label = "Model below"}}}},
+                             Modifier{}.fillMaxWidth().fillMaxHeight());
          }},
     };
 }

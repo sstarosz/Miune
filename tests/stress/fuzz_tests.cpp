@@ -230,7 +230,7 @@ Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
     Box(
         Modifier{}.fillMaxWidth().height(140).background(Colors::surface)
                   .cornerRadius(8).border(Colors::border),
-        LazyColumn(Modifier{}.fillMaxWidth().height(120), 60, 24,
+        LazyColumn(60, 24, Modifier{}.fillMaxWidth().height(120),
                    [](int i) -> Element {
                        return Box(Modifier{}.fillMaxWidth().height(24)
                                              .padding(4, 2),

@@ -35,8 +35,7 @@ inline Element CounterCard() {
             Spacer(Modifier{}.size(8, 0)),
             Button("+1", Modifier{}.weight(1).clickable([count] { count = count + 1; })),
             Spacer(Modifier{}.size(8, 0)),
-            Button("Reset", Modifier{}.weight(1).clickable([count] { count = 0; }),
-                   currentTheme().danger)
+            Button("Reset", [count] { count = 0; }, ButtonStyle::Danger, Modifier{}.weight(1))
         )
     );
 }
@@ -124,10 +123,10 @@ inline Element ItemList() {
         // A LAZY list: 1000 items, only the visible window is composed and
         // item nodes are recycled as you scroll.
         LazyColumn(
-            Modifier{}.fillMaxWidth().height(190)
+            1000,
+            32, Modifier{}.fillMaxWidth().height(190)
                       .background(currentTheme().surface).cornerRadius(8)
                       .border(currentTheme().border),
-            1000, 32,
             [selected](int i) -> Element {
                 const bool sel = selected == i;
                 return Box(

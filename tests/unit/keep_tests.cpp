@@ -462,8 +462,8 @@ void test_lists_keep_their_own_place() {
     const auto row = [](int i) { return Text("row " + std::to_string(i)); };
     test::Scene scene(elementRoot([both, row] {
         const auto size = Modifier{}.height(40);
-        return Column(both.value() ? LazyColumn(size, 100, 20, row) : Element::none(),
-                      LazyColumn(size, 100, 20, row));
+        return Column(both.value() ? LazyColumn(100, 20, size, row) : Element::none(),
+                      LazyColumn(100, 20, size, row));
     }));
     scene.composer.handleMouseWheel(5, 5, -5);
     scene.frame();

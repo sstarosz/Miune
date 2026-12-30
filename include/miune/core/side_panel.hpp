@@ -293,8 +293,8 @@ inline Element sidePanel(bool open,
 // a click there or Escape folds it back.
 inline Element SidePanel(State<bool> open,
                          SidePanelOptions options,
-                         std::function<Element()> content,
-                         Modifier m = {}) {
+                         Modifier m,
+                         std::function<Element()> content) {
     return detail::sidePanel(
         open.value(),
         [open](bool v) { open = v; },
@@ -303,18 +303,29 @@ inline Element SidePanel(State<bool> open,
         std::move(m));
 }
 
+inline Element SidePanel(State<bool> open, SidePanelOptions options,
+                         std::function<Element()> content) {
+    return SidePanel(std::move(open), std::move(options), Modifier{}, std::move(content));
+}
+
 // The same, for an app that keeps whether it is open: onChange is called with
 // the new value, and the panel shows what it is given.
 inline Element SidePanel(bool open,
                          std::function<void(bool)> onChange,
                          SidePanelOptions options,
-                         std::function<Element()> content,
-                         Modifier m = {}) {
+                         Modifier m,
+                         std::function<Element()> content) {
     return detail::sidePanel(open,
                              std::move(onChange),
                              std::move(options),
                              std::move(content),
                              std::move(m));
+}
+
+inline Element SidePanel(bool open, std::function<void(bool)> onChange, SidePanelOptions options,
+                         std::function<Element()> content) {
+    return SidePanel(open, std::move(onChange), std::move(options), Modifier{},
+                     std::move(content));
 }
 
 } // namespace v1

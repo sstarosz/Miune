@@ -61,8 +61,8 @@ static void test_nothing_set() {
 static void test_checkbox() {
     const State<bool> on(false);
     Scene s(elementRoot([on]() -> Element {
-        return Column(Checkbox(on, "Show", {}, Modifier{}.size(100, 30)),
-                      Checkbox(on, "Show", {}, Modifier{}.size(100, 30).cursor(Cursor::Hand)));
+        return Column(Checkbox(on, "Show", Modifier{}.size(100, 30)),
+                      Checkbox(on, "Show", Modifier{}.size(100, 30).cursor(Cursor::Hand)));
     }));
     CHECK(s.at(9, 15) == Cursor::Default);   // the box
     CHECK(s.at(40, 15) == Cursor::Default);  // the label

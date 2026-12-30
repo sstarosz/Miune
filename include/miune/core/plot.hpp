@@ -1,6 +1,7 @@
 // Miune — LinePlot: values over time (or over any other x) as lines, with axes.
 #pragma once
 
+#include <concepts>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -858,14 +859,18 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 //
 //   auto shown = watch(std::vector<bool>{true, true});
 //   series[1].visible = shown.value()[1];
-//   LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+//   LinePlot(series, {.onToggle = [shown](std::size_t i, bool on) {
 //       shown.update([&](std::vector<bool>& all) { all[i] = on; });
 //   }});
-inline Element LinePlot(std::vector<PlotSeries> series, Modifier m = {},
-                        PlotOptions options = {}) {
+inline Element LinePlot(std::vector<PlotSeries> series, PlotOptions options = {},
+                        Modifier m = {}) {
     if (options.onToggle)
         return detail::togglePlot(std::move(series), std::move(m), std::move(options));
     return DrawArea(std::move(m), detail::linePlotDrawing(std::move(series), options));
+}
+template <std::same_as<Modifier> M>
+inline Element LinePlot(std::vector<PlotSeries> series, M m) {
+    return LinePlot(std::move(series), PlotOptions{}, std::move(m));
 }
 
 // Classic API.

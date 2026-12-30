@@ -216,7 +216,7 @@ static Element ClickCounter() {   // a section: redraws on its own
             Button("-1", [count] { count = count - 1; }, ButtonStyle::Secondary,
                    Modifier{}.weight(1)),
             Spacer(Modifier{}.size(8, 0)),
-            Button("+1", [count] { count = count + 1; }, {}, Modifier{}.weight(1))),
+            Button("+1", [count] { count = count + 1; }, Modifier{}.weight(1))),
         If(count > 3, Text("More than three!")));   // conditional content
 }
 
@@ -763,7 +763,7 @@ It is one `Tab` stop; `Left`, `Right`, `Home` and `End` switch tabs.
 
 ## Images
 
-`Image(bitmap, Modifier, scale)` shows a picture. `loadPng(path)` reads a PNG
+`Image(bitmap, scale, Modifier)` shows a picture. `loadPng(path)` reads a PNG
 file, and gives a `Bitmap` unless the file is missing or broken:
 
 ```cpp image
@@ -928,15 +928,15 @@ static Element Map(State<Affine2D> view) {
 
 ## Line plots
 
-`LinePlot(series, Modifier, options)` draws values over time, or over any other
+`LinePlot(series, options, Modifier)` draws values over time, or over any other
 x, with labeled axes, a grid and a legend:
 
 ```cpp line-plot
 static Element Rudder(CrossThreadState<PlotSeries> angle, CrossThreadState<PlotSeries> order) {
     return LinePlot({angle.copy(), order.copy()},
-                    Modifier{}.fillMaxWidth().height(160),
                     {.window = 60, .minY = -35, .maxY = 35,
-                     .xTitle = "Time (s)", .yTitle = "Angle (°)"});
+                     .xTitle = "Time (s)", .yTitle = "Angle (°)"},
+                    Modifier{}.fillMaxWidth().height(160));
 }
 ```
 
@@ -966,9 +966,9 @@ angle.update([&](PlotSeries& s) {
   ```cpp plot-toggle
   auto shown = watch(std::vector<bool>{true, true});
   series[1].visible = shown.value()[1];
-  LinePlot(series, m, {.onToggle = [shown](std::size_t i, bool on) {
+  LinePlot(series, {.onToggle = [shown](std::size_t i, bool on) {
       shown.update([&](std::vector<bool>& all) { all[i] = on; });
-  }});
+  }}, m);
   ```
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
@@ -993,7 +993,7 @@ angle.update([&](PlotSeries& s) {
   ```cpp plot-band
   PlotSeries model{.label = "Heading", .group = "Model"};
   PlotSeries trial{.label = "Heading", .group = "Trial"};
-  LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial, .label = "Difference"}}});
+  LinePlot({trial, model}, {.bands = {{.from = model, .to = trial, .label = "Difference"}}}, m);
   ```
   `above` and `below` give each side its own tint and legend entry, switching
   where the lines cross: `.above = {.color = theme.danger, .label = "Model above"}`.
@@ -1343,7 +1343,7 @@ enclosing frame has returned.
 | `LaunchedEffect`           | `startSectionCoroutine(fn, args...)`            |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
-| — (chart libraries)        | `LinePlot(series, modifier, options)`           |
+| — (chart libraries)        | `LinePlot(series, options, modifier)`           |
 | `drawPath` (filled)        | `d.fillPolygon(points, c)` / `d.drawMesh(mesh, c)` |
 | `Stroke(..)`               | `StrokeStyle{.width = .., .dash = {..}, ..}`    |
 | `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |

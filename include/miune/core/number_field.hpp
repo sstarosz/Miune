@@ -1,6 +1,7 @@
 // Miune — NumberField: a number with its unit, a range and arrow-key steps.
 #pragma once
 
+#include <concepts>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -255,6 +256,15 @@ inline Element NumberField(double value,
                                std::move(onChange),
                                std::move(options),
                                std::move(m));
+}
+
+template <std::same_as<Modifier> M>
+inline Element NumberField(State<double> value, M m) {
+    return NumberField(std::move(value), NumberFieldOptions{}, std::move(m));
+}
+template <std::same_as<Modifier> M>
+inline Element NumberField(double value, std::function<void(double)> onChange, M m) {
+    return NumberField(value, std::move(onChange), NumberFieldOptions{}, std::move(m));
 }
 
 } // namespace v1
