@@ -134,8 +134,8 @@ static Element ItemList() {
         // A LAZY list: 1000 items, only the visible window is composed and
         // item nodes are recycled as you scroll.
         LazyColumn(
-            1000,
-            32, Modifier{}.fillMaxWidth().height(96)
+            1000, 32,
+            Modifier{}.fillMaxWidth().height(96)
                       .background(currentTheme().surface).cornerRadius(8)
                       .border(currentTheme().border),
             [selected](int i) -> Element {

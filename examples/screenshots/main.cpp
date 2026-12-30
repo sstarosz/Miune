@@ -266,6 +266,8 @@ std::vector<Scene> Scenes() {
                      Spacer(Modifier{}.width(8)),
                      Button("Reset", none, ButtonStyle::Text),
                      Spacer(Modifier{}.width(8)),
+                     Button("Delete", none, ButtonStyle::Danger),
+                     Spacer(Modifier{}.width(8)),
                      Button("Save", none, {.enabled = false}),
                      Spacer(Modifier{}.width(8)),
                      Button("Undo", none, {.style = ButtonStyle::Secondary, .enabled = false})),

@@ -64,9 +64,9 @@ so an idle window costs **zero** GPU work.
   ```
   In a `Row` only the vertical part of an `Alignment` counts, and in a `Column`
   only the horizontal one.
-- **Buttons** — a label and an action, `Button("Play", play)`, in one of three
-  looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined) or
-  `Text` (the label only). `{.selected = on}` keeps a button lit, such as the
+- **Buttons** — a label and an action, `Button("Play", play)`, in one of four
+  looks: `ButtonStyle::Primary` (filled, the default), `Secondary` (outlined),
+  `Text` (the label only) or `Danger` (red). `{.selected = on}` keeps a button lit, such as the
   current mode; `{.enabled = false}` dims it and ignores clicks:
   ```cpp buttons
   Row(Button("Play", play),
@@ -74,7 +74,7 @@ so an idle window costs **zero** GPU work.
       Button("Follow ship", follow, {.style = ButtonStyle::Secondary, .selected = following}),
       Button("Save", save, {.enabled = changed}))
   ```
-  `Button(label, Modifier, bg, fg)` with `clickable` still works.
+  `Button(label, Modifier)` with `clickable` works too.
 - **Grid** — items in rows that wrap, for a gallery of cards: as many columns
   as fit, each at least `minCellWidth` wide, sharing the width. Each row is as
   tall as its tallest item. In a `ScrollColumn` it scrolls:
@@ -325,6 +325,18 @@ Rules of the road:
   — so `main()` needs no lambda wrapper for the root.
 
 Demo: `miune_demo` · tests: `ctest --preset default -R dsl_tests`
+
+## The order of arguments
+
+Every element takes them in the same order: what it shows, its options, a
+`Modifier`, then its children. Options and `Modifier` can be left out:
+
+```cpp argument-order
+Column(Modifier{}.padding(16),                                  // children: Modifier before them
+       Text("Name", {.maxLines = 1}, Modifier{}.fillMaxWidth()),   // no children: Modifier last
+       Slider(speed, {.min = 0, .max = 4}, Modifier{}.width(200)),
+       Button("Reset", reset, ButtonStyle::Danger))
+```
 
 ## Text and headings
 
@@ -652,8 +664,8 @@ placed at on-screen positions, so clicks and focus follow what is visible.
 
 ```cpp lazy-column
 LazyColumn(
-    Modifier{}.fillMaxWidth().height(220),   // the viewport
     1000, 32,                                 // itemCount, itemHeight
+    Modifier{}.fillMaxWidth().height(220),   // the viewport
     [selected](int i) -> Element {            // the item factory
         return Box(
             Modifier{}.fillMaxWidth().height(32)
@@ -674,8 +686,7 @@ width, clipped to the viewport, and scrolled with the **horizontal wheel**
 (`WM_MOUSEHWHEEL`) or **Shift+wheel**. The demo's Volume card has a
 horizontally scrollable strip of color swatches.
 
-`Slider(State<float> value, Modifier{}.fillMaxWidth(), min = 0, max = 1,
-steps = 0)` is a horizontal value slider controlled by the State — clicking
+`Slider(value, {.min = 0, .max = 4, .steps = 3}, Modifier{}.fillMaxWidth())` is a horizontal value slider controlled by the State — clicking
 or dragging the track writes it, `Left`/`Right` arrows nudge by one step,
 `Home`/`End` jump to the ends, and with `steps > 0` the value snaps to
 `steps + 2` evenly spaced positions. It is focusable (Tab traversal draws a

@@ -119,6 +119,13 @@ Element longText(std::string note) {
     );
 }
 
+Element argumentOrder(State<float> speed) {
+    const auto reset = [speed] { speed = 0; };
+    return
+#include "readme/argument-order.inc"
+        ;
+}
+
 // ---- quick tour ----
 
 namespace quick_tour {

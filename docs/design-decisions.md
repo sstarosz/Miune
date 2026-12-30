@@ -383,3 +383,31 @@ Row(Icon(), Text(longText), Button("Open"))                // the text wraps, th
 - `TextOverflow::Ellipsis`: a preview of two lines needs a count as well.
 - The line breaking of DirectWrite, and a Unicode library on Linux: two sets of rules, and one more
   library.
+
+## One order for the arguments of an element
+
+```cpp
+// what it shows, options, Modifier, children
+Text(name, {.maxLines = 1}, Modifier{}.weight(1))
+Column(Modifier{}.padding(16), Text("Name"), TextField(name))
+SidePanel(open, {.title = "Settings"}, Modifier{}, SettingsForm)
+DrawArea(Modifier{}.height(120), drawChart)      // what fills it goes last, as children do
+```
+
+**Why**
+
+- A text or a button reads best with its label first; its place on the screen is a detail.
+- A `Column` or a `Row` is its layout. After twenty lines of children nobody finds it.
+- Options and `Modifier` can each be left out.
+
+**What it gives up**
+
+- The `Modifier` is last on some elements and first on others. An element with children is easy to
+  tell from one without.
+
+**Not chosen**
+
+- Any position: a `Modifier` between two children reads like one of them, and `{.spacing = 12}`
+  needs a fixed place to compile.
+- The `Modifier` always first: `Text(Modifier{}.weight(1), "Name")` hides the text.
+- Colors as arguments, `Button("Reset", m, red)`: `ButtonStyle::Danger` says what the color is for.

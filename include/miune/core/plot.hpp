@@ -101,8 +101,8 @@ struct PlotSeries {
 // `to`'s color. For the difference between two runs. The band takes the series
 // themselves, as they are given to the plot; a hidden one draws no band.
 //
-//   LinePlot({trialHeading, modelHeading}, m,
-//            {.bands = {{.from = modelHeading, .to = trialHeading, .label = "Difference"}}})
+//   LinePlot({trialHeading, modelHeading},
+//            {.bands = {{.from = modelHeading, .to = trialHeading, .label = "Difference"}}}, m)
 //
 // Where `from` is above `to` and where it is below can have tints of their
 // own, such as a model over a trial against under it:
@@ -841,9 +841,10 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 // section, and the plot follows it:
 //
 //   static Element Speed(CrossThreadState<PlotSeries> speed) {
-//       return LinePlot({speed.copy()}, Modifier{}.fillMaxWidth().height(160),
+//       return LinePlot({speed.copy()},
 //                       {.window = 60,   // the last minute
-//                        .xTitle = "Time (s)", .yTitle = "Speed (kn)"});
+//                        .xTitle = "Time (s)", .yTitle = "Speed (kn)"},
+//                       Modifier{}.fillMaxWidth().height(160));
 //   }
 //   // on any thread:
 //   speed.update([&](PlotSeries& s) {
@@ -861,7 +862,7 @@ inline Element togglePlot(std::vector<PlotSeries> series, Modifier m, PlotOption
 //   series[1].visible = shown.value()[1];
 //   LinePlot(series, {.onToggle = [shown](std::size_t i, bool on) {
 //       shown.update([&](std::vector<bool>& all) { all[i] = on; });
-//   }});
+//   }}, m);
 inline Element LinePlot(std::vector<PlotSeries> series, PlotOptions options = {},
                         Modifier m = {}) {
     if (options.onToggle)
