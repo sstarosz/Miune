@@ -117,6 +117,8 @@ so an idle window costs **zero** GPU work.
                                    Pane(logHeight, Log))));
   ```
   In a window too small for them the panes shrink, and come back as they were.
+  `Pane(logHeight, {.shown = logShown}, Log)` comes and goes with a `State<bool>` or
+  any other `bool`, and keeps its size.
   Tab goes to a divider; the arrow keys, Home and End move it.
 - **Checkbox** — a box with a check mark and its label; a click on either, or
   Space, toggles it. For options to include, such as which runs to show:

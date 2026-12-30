@@ -38,7 +38,7 @@ constexpr int kStrip = detail::kDividerSize;
 // ---- at compile time -------------------------------------------------------
 
 constexpr std::array<int, 2> fitted(std::array<int, 2> sizes, int room, int restMin) {
-    const std::array<PaneLimits, 2> limits{{{.min = 50, .max = 200}, {.min = 30}}};
+    const std::array<PaneOptions, 2> limits{{{.min = 50, .max = 200}, {.min = 30}}};
     detail::fitPanes(sizes, limits, room, restMin);
     return sizes;
 }
@@ -57,8 +57,8 @@ static_assert(detail::restPaneCount<SizedPane, SizedPane> == 0);
 static_assert(!detail::PaneContent<int>);
 template <class Limits>
 concept RestTakes = requires(Limits limits, Section content) { Pane(limits, content); };
-static_assert(RestTakes<RestLimits>);
-static_assert(!RestTakes<PaneLimits>); // a pane without a size has no maximum
+static_assert(RestTakes<RestOptions>);
+static_assert(!RestTakes<PaneOptions>); // a pane without a size has no maximum
 static_assert(!RestTakes<int>);        // a size is a State, or a drag would be lost
 
 // ---- scenes ----------------------------------------------------------------
@@ -310,6 +310,61 @@ void test_without_a_limit() {
     std::printf("ok: in a ScrollColumn the rest is as tall as its content\n");
 }
 
+void test_hidden_panes() {
+    const auto listShown = State<bool>(true);
+    const auto logShown = State<bool>(true);
+    const auto listWidth = State<int>(100);
+    const auto logWidth = State<int>(80);
+    int clicks = 0;
+    Scene scene(elementRoot([=, &clicks] {
+                    return SplitRow(
+                        Pane(listWidth, {.shown = listShown}, [] { return Filled("list"); }),
+                        Pane([&clicks] {
+                            const auto typed = watch(0);
+                            return Button("editor " + std::to_string(typed.value()),
+                                          [typed, &clicks] {
+                                              typed = typed + 1;
+                                              ++clicks;
+                                          },
+                                          Modifier{}.key("editor").fillMaxWidth());
+                        }),
+                        Pane(logWidth, {.shown = logShown}, [] { return Filled("log"); }));
+                }),
+                400,
+                300);
+    scene.clickText("editor 0");
+    scene.frame();
+    CHECK(scene.node("editor")->bounds.w == 400 - 100 - 80 - 2 * kStrip);
+
+    // Its room and its divider go to the rest, which keeps what it holds.
+    logShown.set(false);
+    scene.frame();
+    CHECK(!scene.node("log"));
+    CHECK(scene.node("editor")->bounds.right() == 400);
+    CHECK(scene.canvas.findText("editor 1"));
+    listShown.set(false);
+    scene.frame();
+    CHECK(scene.node("editor")->bounds.x == 0 && scene.node("editor")->bounds.w == 400);
+    CHECK(scene.canvas.findText("editor 1"));
+    CHECK(scene.canvas.of(test::DrawCall::Kind::FillRect).empty()); // no lines
+    // Tab does not stop at the dividers.
+    scene.composer.handleKeyDown(Key::Tab);
+    scene.composer.handleKeyDown(Key::Tab);
+    scene.composer.handleKeyDown(Key::Enter);
+    CHECK(clicks == 2);
+
+    // Back with the sizes from before, and the dividers work.
+    listShown.set(true);
+    logShown.set(true);
+    scene.frame();
+    CHECK(scene.node("list")->bounds.w == 100 && scene.node("log")->bounds.w == 80);
+    CHECK(listWidth.value() == 100 && logWidth.value() == 80);
+    drag(scene, {104, 100}, {{124, 100}});
+    CHECK(scene.node("list")->bounds.w == 120);
+    CHECK(scene.errors.empty() && scene.canvas.clipsBalanced());
+    std::printf("ok: a hidden pane gives its room to the rest\n");
+}
+
 } // namespace
 
 int main() {
@@ -323,6 +378,7 @@ int main() {
     test_a_drag_keeps_the_panes();
     test_content_is_cut_off();
     test_without_a_limit();
+    test_hidden_panes();
     std::printf("Split tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

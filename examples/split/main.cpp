@@ -76,12 +76,21 @@ static Element MainScreen() {
     const auto opened = watch(1);
     const auto listWidth = watch(190);
     const auto numbersHeight = watch(100);
+    const auto listShown = watch(true);
+    const auto numbersShown = watch(true);
     const Note note = *std::ranges::find(kNotes, opened.value(), &Note::id);
-    return Box(Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().background),
-               SplitRow(Pane(listWidth, {.min = 100, .max = 320}, NoteList(opened)),
-                        Pane({.min = 160},
-                             SplitColumn(Pane(NoteText(note)),
-                                         Pane(numbersHeight, NoteNumbers(note))))));
+    return Column(
+        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().background),
+        MenuBar(Menu("View",
+                     {MenuItem("List", listShown, {.shortcut = Mods::Ctrl + Key::L}),
+                      MenuItem("Numbers", numbersShown, {.shortcut = Mods::Ctrl + Key::N})})),
+        Box(Modifier{}.fillMaxWidth().weight(1),
+            SplitRow(
+                Pane(listWidth, {.min = 100, .max = 320, .shown = listShown}, NoteList(opened)),
+                Pane({.min = 160},
+                     SplitColumn(
+                         Pane(NoteText(note)),
+                         Pane(numbersHeight, {.shown = numbersShown}, NoteNumbers(note)))))));
 }
 
 // --direct2d draws with Direct2D instead of Vulkan; --screenshot FILE draws

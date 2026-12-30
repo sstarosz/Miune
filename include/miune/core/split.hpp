@@ -30,14 +30,17 @@ inline namespace v1 {
 
 // How small and how large dragging makes a pane, in DIPs: its width in a
 // SplitRow, its height in a SplitColumn.
-struct PaneLimits {
+struct PaneOptions {
     int min = 40;
     int max = Constraints::kUnbounded;
+    // A pane that is not shown takes no room, and has no divider. It comes back
+    // with its size. Its content is gone meanwhile, as with If.
+    bool shown = true;
 };
 
 // The same for the pane that takes the rest. What the others leave is its
 // largest size.
-struct RestLimits {
+struct RestOptions {
     int min = 40;
 };
 
@@ -47,17 +50,17 @@ inline constexpr int kDividerSize = 9; // between two panes; all of it can be dr
 inline constexpr int kDividerKeyStep = 10;
 
 // The nearest size to `size` within the limits. The minimum wins over a smaller maximum.
-constexpr int limited(int size, const PaneLimits& limits) {
-    return std::max(limits.min, std::min(size, limits.max));
+constexpr int limited(int size, const PaneOptions& options) {
+    return std::max(options.min, std::min(size, options.max));
 }
 
 // Makes the sizes fit into `room` beside a rest of at least `restMin`. Where
 // there is too little room, the last pane shrinks first, each down to its
 // minimum; where that is not enough, the rest and then the panes go below it.
 constexpr void
-fitPanes(std::span<int> sizes, std::span<const PaneLimits> limits, int room, int restMin) {
+fitPanes(std::span<int> sizes, std::span<const PaneOptions> options, int room, int restMin) {
     for (std::size_t pane = 0; pane < sizes.size(); ++pane) {
-        sizes[pane] = std::max(0, limited(sizes[pane], limits[pane]));
+        sizes[pane] = std::max(0, limited(sizes[pane], options[pane]));
     }
     const auto shrinkTo = [&](int target, auto smallest) {
         int excess = std::accumulate(sizes.begin(), sizes.end(), 0) - target;
@@ -67,7 +70,7 @@ fitPanes(std::span<int> sizes, std::span<const PaneLimits> limits, int room, int
             excess -= given;
         }
     };
-    shrinkTo(room - restMin, [&](std::size_t pane) { return std::max(0, limits[pane].min); });
+    shrinkTo(room - restMin, [&](std::size_t pane) { return std::max(0, options[pane].min); });
     shrinkTo(room, [](std::size_t) { return 0; });
 }
 
@@ -79,17 +82,18 @@ struct DividerNode : Node {
     State<int> size;
     Axis axis = Axis::X; // the one it moves along
     bool paneBefore = true;
+    bool shown = true; // as the pane that it sizes
     Color lineColor = currentTheme().border;
     Color gripColor = currentTheme().trackOff;
     Color activeColor = currentTheme().primary;
 
     // From the last layout: the pane's size on the screen, and how far it can go.
     int m_shown = 0;
-    PaneLimits m_reach;
+    PaneOptions m_reach;
 
-    DividerNode(State<int> paneSize, Axis along, bool before)
+    DividerNode(State<int> paneSize, Axis along, bool before, bool isShown)
         : Node(NodeKind::Divider, Modifier{}), size(std::move(paneSize)), axis(along),
-          paneBefore(before) {}
+          paneBefore(before), shown(isShown) {}
 
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
@@ -97,12 +101,13 @@ struct DividerNode : Node {
         size = other.size;
         axis = other.axis;
         paneBefore = other.paneBefore;
+        shown = other.shown;
         lineColor = other.lineColor;
         gripColor = other.gripColor;
         activeColor = other.activeColor;
     }
 
-    bool isFocusable() const override { return true; }
+    bool isFocusable() const override { return shown; }
     Cursor ownCursor() const override {
         return axis == Axis::X ? Cursor::ResizeHorizontal : Cursor::ResizeVertical;
     }
@@ -123,7 +128,7 @@ struct DividerNode : Node {
     bool handleKeyDown(const KeyEvent& e, Composer&) override {
         const Key back = axis == Axis::X ? Key::Left : Key::Up;
         const Key forward = axis == Axis::X ? Key::Right : Key::Down;
-        if (e.mods != Mods::None) {
+        if (e.mods != Mods::None || !shown) {
             return false;
         }
         if (e.key == back || e.key == forward) {
@@ -147,6 +152,9 @@ struct DividerNode : Node {
     void place(int x, int y) override { bounds = {x, y, measuredSize.w, measuredSize.h}; }
 
     void draw(Canvas& cv) override {
+        if (!shown) {
+            return;
+        }
         const auto centered = [this](int thickness, int length) {
             const int across = axis == Axis::X ? thickness : length;
             const int down = axis == Axis::X ? length : thickness;
@@ -194,7 +202,7 @@ struct SplitNode : Node {
     // A pane without a size takes the rest.
     struct Pane {
         std::optional<State<int>> size;
-        PaneLimits limits;
+        PaneOptions options;
     };
     Axis axis = Axis::X;
     std::vector<Pane> panes;
@@ -253,19 +261,24 @@ private:
         }
         const int thickness = across({c.maxW, c.maxH});
         const int length = along({c.maxW, c.maxH});
-        const int dividers = static_cast<int>(panes.size() - 1) * kDividerSize;
+        const int shownPanes = static_cast<int>(
+            std::ranges::count_if(panes, [](const Pane& pane) { return pane.options.shown; }));
+        const int dividers = (shownPanes - 1) * kDividerSize;
 
         std::vector<int> sizes;
-        std::vector<PaneLimits> limits;
+        std::vector<PaneOptions> options;
         Node* rest = nullptr;
         int restMin = 0;
         for (std::size_t pane = 0; pane < panes.size(); ++pane) {
+            if (!panes[pane].options.shown) {
+                continue;
+            }
             if (panes[pane].size) {
                 sizes.push_back(panes[pane].size->value());
-                limits.push_back(panes[pane].limits);
+                options.push_back(panes[pane].options);
             } else {
                 rest = m_children[pane * 2];
-                restMin = std::max(0, panes[pane].limits.min);
+                restMin = std::max(0, panes[pane].options.min);
             }
         }
         const auto natural = [&](Node& child, int maxLength) {
@@ -280,7 +293,7 @@ private:
             bounded ? 0 : std::max(restMin, along(natural(*rest, Constraints::kUnbounded)));
         const int wanted = std::accumulate(sizes.begin(), sizes.end(), 0);
         const int room = bounded ? std::max(0, length - dividers) : wanted + restLength;
-        fitPanes(sizes, limits, bounded ? room : Constraints::kUnbounded, restMin);
+        fitPanes(sizes, options, bounded ? room : Constraints::kUnbounded, restMin);
         const int taken = std::accumulate(sizes.begin(), sizes.end(), 0);
 
         std::vector<int> lengths(m_children.size(), kDividerSize);
@@ -292,15 +305,19 @@ private:
                 restSeen = true;
                 continue;
             }
+            // The divider on the side of the rest is the one that sizes the pane.
+            const std::size_t beside = restSeen ? pane * 2 - 1 : pane * 2 + 1;
+            if (!panes[pane].options.shown) {
+                lengths[pane * 2] = lengths[beside] = 0;
+                continue;
+            }
             const int shown = sizes[sizedPane];
             lengths[pane * 2] = shown;
-            // The divider on the side of the rest is the one that sizes the pane.
-            auto& divider =
-                static_cast<DividerNode&>(*m_children[restSeen ? pane * 2 - 1 : pane * 2 + 1]);
+            auto& divider = static_cast<DividerNode&>(*m_children[beside]);
             divider.m_shown = shown;
             const int most = bounded ? room - restMin - (taken - shown) : Constraints::kUnbounded;
-            divider.m_reach.max = std::max(shown, std::min(limits[sizedPane].max, most));
-            divider.m_reach.min = std::min(shown, std::max(0, limits[sizedPane].min));
+            divider.m_reach.max = std::max(shown, std::min(options[sizedPane].max, most));
+            divider.m_reach.min = std::min(shown, std::max(0, options[sizedPane].min));
             ++sizedPane;
         }
 
@@ -333,31 +350,31 @@ concept PaneContent = requires(Content content) {
 // What Pane() returns, for SplitRow and SplitColumn.
 struct SizedPane {
     State<int> size;
-    PaneLimits limits;
+    PaneOptions options;
     Element content;
 };
 struct RestPane {
-    RestLimits limits;
+    RestOptions options;
     Element content;
 };
 
 // A pane with a size that the divider beside it changes. The app keeps the size.
 template <detail::PaneContent Content>
-SizedPane Pane(State<int> size, PaneLimits limits, Content&& content) {
-    return {std::move(size), limits, detail::asElement(std::forward<Content>(content))};
+SizedPane Pane(State<int> size, PaneOptions options, Content&& content) {
+    return {std::move(size), options, detail::asElement(std::forward<Content>(content))};
 }
 template <detail::PaneContent Content>
 SizedPane Pane(State<int> size, Content&& content) {
-    return Pane(std::move(size), PaneLimits{}, std::forward<Content>(content));
+    return Pane(std::move(size), PaneOptions{}, std::forward<Content>(content));
 }
 // The pane that takes the room the others leave.
 template <detail::PaneContent Content>
-RestPane Pane(RestLimits limits, Content&& content) {
-    return {limits, detail::asElement(std::forward<Content>(content))};
+RestPane Pane(RestOptions options, Content&& content) {
+    return {options, detail::asElement(std::forward<Content>(content))};
 }
 template <detail::PaneContent Content>
 RestPane Pane(Content&& content) {
-    return Pane(RestLimits{}, std::forward<Content>(content));
+    return Pane(RestOptions{}, std::forward<Content>(content));
 }
 
 template <class T>
@@ -374,18 +391,18 @@ struct SplitPart {
     Element content;
 
     SplitPart(SizedPane sized)
-        : pane{std::move(sized.size), sized.limits}, content(std::move(sized.content)) {}
+        : pane{std::move(sized.size), sized.options}, content(std::move(sized.content)) {}
     SplitPart(RestPane rest)
-        : pane{std::nullopt, {.min = rest.limits.min}}, content(std::move(rest.content)) {}
+        : pane{std::nullopt, {.min = rest.options.min}}, content(std::move(rest.content)) {}
 };
 
 // Before the pane that takes the rest, a divider sizes the pane before it;
 // after that pane, the one after it. It is a section of its own, so that a
 // drag builds the divider again, but not the panes.
-inline Element divider(State<int> size, Axis axis, bool paneBefore) {
-    return Element(std::function<Element()>([size, axis, paneBefore] {
+inline Element divider(State<int> size, Axis axis, bool paneBefore, bool shown) {
+    return Element(std::function<Element()>([size, axis, paneBefore, shown] {
         (void)size.value();
-        return Element(std::make_unique<DividerNode>(size, axis, paneBefore));
+        return Element(std::make_unique<DividerNode>(size, axis, paneBefore, shown));
     }));
 }
 
@@ -396,12 +413,14 @@ inline Element splitNow(Axis axis, Modifier m, std::span<SplitPart> parts) {
     for (SplitPart& part : parts) {
         if (!panes.empty()) {
             const SplitNode::Pane& sized = restSeen ? part.pane : panes.back();
-            children.push_back(divider(*sized.size, axis, !restSeen));
+            children.push_back(divider(*sized.size, axis, !restSeen, sized.options.shown));
         }
         restSeen = restSeen || !part.pane.size;
         panes.push_back(part.pane);
         Element box(std::make_unique<PaneNode>());
-        box.children.push_back(std::move(part.content));
+        if (part.pane.options.shown) {
+            box.children.push_back(std::move(part.content));
+        }
         children.push_back(std::move(box));
     }
     Element e(std::make_unique<SplitNode>(std::move(m), axis, std::move(panes)));
@@ -431,6 +450,11 @@ Element split(Axis axis, Modifier m, Panes... panes) {
 //   return SplitRow(Pane(listWidth, {.min = 140, .max = 400}, FileList),
 //                   Pane(SplitColumn(Pane(Editor),
 //                                    Pane(logHeight, Log))));
+//
+// A pane comes and goes with `shown`, and is as large as before when it comes
+// back:
+//
+//   Pane(logHeight, {.shown = logShown}, Log)
 //
 // The split fills the room it is given, unless a Modifier before the panes
 // says otherwise. In a window too small for the sizes the panes shrink, and

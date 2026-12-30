@@ -155,7 +155,7 @@ While the version is 0.x, a minor release may break the API.
   `Miune::app`, needs `libdecor` and `xkbcommon`, and draws with Vulkan. The examples run there.
 - **SplitRow and SplitColumn:** `SplitRow(Pane(listWidth, List), Pane(Content))`, panes with a
   divider to drag between them. Each pane but one has a size, a `State<int>`; the other takes the
-  rest. The arrow keys move the divider that has the focus.
+  rest. The arrow keys move the divider that has the focus. `{.shown = logShown}` hides a pane.
 - **Vulkan without a window:** `VulkanCanvas::initOffscreen(width, height, scale)` draws into a
   picture in memory and `pixels()` reads it back, as with `D2DCanvas`. The Vulkan canvas now
   builds on Linux too. Its header no longer

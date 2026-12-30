@@ -474,7 +474,9 @@ SplitRow(Pane(listWidth, {.min = 120}, FileList),
 
 **What it gives up**
 
-- A pane can't be hidden: the panes are known when the app is compiled.
+- The pane that takes the rest can't be hidden: the others would leave a hole.
+- A hidden pane forgets what its content keeps, such as a scroll position, as with `If`. Its size
+  is in the state of the app, so it stays.
 - Two equal halves don't stay equal when the window grows.
 
 **Not chosen**
@@ -482,6 +484,8 @@ SplitRow(Pane(listWidth, {.min = 120}, FileList),
 - `Divider(listWidth)` between two children of a `Row`: the width is written twice, also in
   `Modifier{}.width(listWidth)`, and nothing checks that both are the same.
 - A share from 0 to 1: a list at the side would grow with the window.
+- `If(logShown, Pane(...))`: an `If` is an element, and the check that one pane takes the rest
+  needs to know the panes. `shown` is a `bool`, as in `Column(..., If(logShown, Log))`.
 - `.resizable` on `SidePanel`: no divider between a plot and a table.
 
 ## A scrollbar stands beside the content

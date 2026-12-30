@@ -714,6 +714,16 @@ std::vector<Scene> Scenes() {
                       Modifier{}.fillMaxWidth()));
          }},
         {"split", 760, 400, RecordingBrowser},
+        {"split-hidden", 760, 400,
+         [] {
+             auto listWidth = watch(180);
+             auto eventsHeight = watch(140);
+             return SplitRow(
+                 Pane(listWidth, {.min = 120}, RecordingList),
+                 Pane({.min = 200},
+                      SplitColumn(Pane(SpeedPlot),
+                                  Pane(eventsHeight, {.shown = false}, EventTable))));
+         }},
         {"split-dragged", 760, 400, RecordingBrowser,
          // The divider of the list, held 100 to the right of where it was.
          [](OffscreenView& v) {
