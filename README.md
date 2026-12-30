@@ -582,9 +582,12 @@ assert(scene.errors.empty());
 - **Input:** `scene.composer` takes keys, text, the wheel and mouse events.
 - **Old pictures:** a window draws again only what changed. When that leaves out something that
   looks different, `scene.errors` says what and where, so `assert(scene.errors.empty())` finds it.
+<<<<<<< HEAD
 - **Out of reach:** `scene.outOfReach()` lists the elements that are cut off by the edge of the
   window with nothing that scrolls to them. Ask at each window size the app should work in, as
   [`tests/examples/click_through.hpp`](tests/examples/click_through.hpp) does for the examples.
+=======
+>>>>>>> 1e2398362cf5ac6f1190c1f8247b792efb69eed9
 - **Time:** `scene.advance(ms)` runs a frame later, for coroutines that `delay()`.
 - **Text size** is 7 DIPs per character and 14 high (`canvas.charWidth`,
   `canvas.lineHeight`), so a layout is the same on every machine, but not
