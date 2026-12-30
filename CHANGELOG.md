@@ -9,14 +9,30 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Plot bands:** a band of one color is filled between its two lines also where they cross;
+  parts were missing, and others lay outside the lines.
+- **NumberField keeps its value:** only an edit writes it. Moving the caret or pressing Enter
+  wrote back the rounded number on show. A large number now shows all of its digits.
 - **Demo:** the cards have a gap between them; they touched each other.
+- **LazyColumn flicker:** the first frame, and the one after a part around the list changed or
+  the window grew, showed only the first items of the list.
 - **Hidden parts:** when an `If` hides its part, the parts after it keep their own values. They
   took over what the hidden part kept, or lost theirs. Two sections that take turns, as in
   `If(open, Details, Summary)`, no longer share what they keep either.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
+- **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
+  end and the items after it moved up.
+- **Covered scrollbars take no press:** a press on an element over a scrollbar, such as an open
+  `SidePanel`, or where a list is scrolled out of an outer one, moved the hidden scrollbar.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it keeps itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
+- **A text replaced while it is selected:** when the app writes a shorter text to a `TextField` or
+  `TextArea`, the caret and the selection shrink to it. The next letter ended the program.
+  Text that is not UTF-8 no longer ends or stops it either.
+- **Moving over wrapped lines in a TextArea:** Down stopped at the start of a wrapped line and a
+  click there put the caret on the line above. A click right after the app wrote a shorter
+  text read past its end.
 
 ### Changed
 
@@ -52,6 +68,8 @@ While the version is 0.x, a minor release may break the API.
   `main()` and tests write `State<int> count{0}`.
 - **Fonts of the theme:** `currentTheme().title`, `body`, `label` and `caption` are now
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
+- **Faster TextArea:** a line is wrapped with about ten text measurements, not one for each
+  character of it.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
@@ -59,8 +77,6 @@ While the version is 0.x, a minor release may break the API.
   without it, Direct2D draws instead and the error handler is told. An app no longer needs
   `vulkan-1.dll` to start. `.backend(Backend::D2D)` asks for Direct2D, as `--direct2d` does in
   the examples, in place of `--vulkan`.
-- **Faster TextArea:** a line is wrapped with about ten text measurements, not one for each
-  character of it.
 
 ### Added
 
