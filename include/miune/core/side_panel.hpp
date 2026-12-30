@@ -2,6 +2,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -11,8 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "miune/core/animation.hpp"
 #include "miune/core/composer.hpp"
-#include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/modifier.hpp"
@@ -250,19 +251,6 @@ inline Element sidePanelNow(bool open,
     return e;
 }
 
-// Slides the panel out or back in, over kSidePanelSlideMs.
-inline SectionCoroutine slidePanel(bool open, State<float> shown) {
-    const float target = open ? 1.f : 0.f;
-    const float start = shown.value();
-    if (start == target) co_return;
-    const long long t0 = co_await withFrameMillis();
-    for (float f = 0.f; f < 1.f;) {
-        const long long now = co_await withFrameMillis();
-        f = std::min(1.f, static_cast<float>(now - t0) / kSidePanelSlideMs);
-        shown = start + (target - start) * f;
-    }
-}
-
 inline Element sidePanel(bool open,
                          std::function<void(bool)> setOpen,
                          SidePanelOptions o,
@@ -273,8 +261,9 @@ inline Element sidePanel(bool open,
                                              o = std::move(o),
                                              content = std::move(content),
                                              m = std::move(m)] {
-        auto shown = watch(open ? 1.f : 0.f);
-        startSectionCoroutine(slidePanel, open, shown);
+        const auto shown = animateTo(open ? 1.f : 0.f,
+                                     std::chrono::milliseconds{kSidePanelSlideMs},
+                                     Easing::Steady);
         return sidePanelNow(open, shown.value(), setOpen, o, content, m);
     }));
 }

@@ -201,6 +201,7 @@ Both implement the same two-pass model:
 | `LaunchedEffect { }` / coroutines | `startSectionCoroutine(fn, args...)`, again when an argument changes — real C++20 coroutines; `delay()` ≈ timer, `withFrameMillis()`/`withFrameNanos()` ≈ per-frame |
 | `runOnUiThread { }` | `app.post(fn)` |
 | `withFrameNanos { }` | `withFrameMillis()` / `withFrameNanos()` (resume on the next host frame) |
+| `animateFloatAsState(x, tween(150))` | `animateTo(x, 150ms)` |
 | `MaterialTheme.colorScheme` | `currentTheme().primary / surface / text / ...` |
 | `FontWeight.Bold`, `FontSize(20.sp)` | `FontWeight::Bold`, `Font{"Segoe UI", 20, ...}` |
 | `Color(0xFF0067C0)` | `Color::fromHex(0xFF0067C0)` |
@@ -211,7 +212,7 @@ Both implement the same two-pass model:
 
 - Multi-line IME composition
 - Drag-and-drop, keyboard navigation polish
-- `derivedStateOf`, `snapshotFlow`, `Animatable` / `animate*AsState`-style animation APIs
+- `derivedStateOf`, `snapshotFlow`, `Animatable`, `updateTransition`, springs
 - `CompositionLocal`, `rememberSaveable`, ViewModel-style state
 - Intrinsic measurement, `BoxWithConstraints`, `ConstraintLayout`
 - Gradients, image formats other than PNG

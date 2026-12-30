@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@
 namespace every_element {
 
 using namespace miune;
+using namespace std::chrono_literals;
 
 enum class Page { choices, table, plot, note };
 
@@ -28,6 +30,7 @@ inline Element Fields(State<int> count) {
     const auto limit = watch(4.0);
     const auto volume = watch(0.3f);
     const auto locked = watch(false);
+    const auto filled = animateTo(volume.value(), 200ms);
     return Column({.spacing = 6},
                   Modifier{}.fillMaxWidth(),
                   TextField(name, Modifier{}.fillMaxWidth().tooltip("The name")),
@@ -36,6 +39,7 @@ inline Element Fields(State<int> count) {
                              NumberField(speed, {.unit = "kn"}),
                              NumberField(limit, {.min = 0, .max = 9})),
                   Slider(volume, {.enabled = !locked}),
+                  Box(Modifier{}.fillMaxWidth(filled.value()).height(6).background(Colors::primary)),
                   Slider(volume, {.min = 1, .max = -1, .step = 0.3}),
                   miune::Row({.spacing = 4},
                              Checkbox(locked, "Locked"),

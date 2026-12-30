@@ -251,6 +251,10 @@ Element whatASectionKeeps() {
     return Text("page");
 }
 
+namespace animation {
+#include "readme/animation.inc"
+}
+
 namespace theme {
 Element MainScreen(State<bool>) { return Text("main"); }
 #include "readme/theme.inc"
