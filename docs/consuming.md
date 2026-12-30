@@ -61,7 +61,7 @@ are off by default (`MIUNE_BUILD_TESTS`, `MIUNE_BUILD_EXAMPLES`,
 
 | Option                 | Default                 | Meaning                          |
 |------------------------|-------------------------|----------------------------------|
-| `MIUNE_VULKAN`         | `ON`                    | Build `Miune::vulkan` if the SDK is found (Windows only) |
+| `MIUNE_VULKAN`         | `ON`                    | Build `Miune::vulkan` if the SDK is found |
 | `MIUNE_BUILD_TESTS`    | ON when top-level       | Build the test suite             |
 | `MIUNE_BUILD_EXAMPLES` | ON when top-level       | Build the demo                   |
 | `MIUNE_INSTALL`        | ON when top-level       | Generate install/export rules    |
