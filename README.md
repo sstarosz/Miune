@@ -1048,16 +1048,16 @@ angle.update([&](PlotSeries& s) {
   one end or both; lines are cut off there.
 - **Showing and hiding series:** a series with `visible = false` keeps its legend
   entry, dimmed, but its line is not drawn and it does not count for the y axis.
-  With `onToggle`, a click on a legend entry calls it with the series' index and
-  the visibility it asks for; the app keeps it:
+  Give it a `State<bool>`, and a click on the legend entry switches the series:
 
   ```cpp plot-toggle
-  auto shown = watch(std::vector<bool>{true, true});
-  series[1].visible = shown.value()[1];
-  LinePlot(series, {.onToggle = [shown](std::size_t i, bool on) {
-      shown.update([&](std::vector<bool>& all) { all[i] = on; });
-  }}, m);
+  auto showRudder = watch(true);
+  return LinePlot({{.label = "Rudder", .points = rudder, .visible = showRudder},
+                   {.label = "Heading", .points = heading}});
   ```
+
+  The same state can drive a `Checkbox(showRudder, "Rudder")` elsewhere. A value kept in the
+  app comes with what to do on a change: `.visible = {run.shown, onChange}`.
 - **Axis titles:** `xTitle` and `yTitle` say what the axes show, with the unit.
   The x title is centered under the x labels, the y title stands above the y
   labels; the plot gives up the room they take.

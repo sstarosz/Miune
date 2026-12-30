@@ -286,50 +286,82 @@ void test_hidden_series() {
     std::printf("ok: a hidden series keeps its legend entry\n");
 }
 
-void test_toggle_from_legend() {
-    State<std::vector<bool>> shown = State(std::vector<bool>{true, true});
-    std::vector<std::pair<std::size_t, bool>> calls;
-    RecordingCanvas cv;
-    Composer comp(elementRoot([&]() -> Element {
-        PlotSeries a = ramp(0, 10), b = ramp(0, 20);
-        a.label = "Aa"; // legend: "Aa" at x 0 to 34, "Bb" from 50
-        b.label = "Bb";
-        a.visible = shown.value()[0];
-        b.visible = shown.value()[1];
-        return LinePlot(
-            {a, b},
-            {.onToggle = [&calls,
-                          shown](std::size_t i,
-                                 bool on) { // not mutable: a State is written through a copy
-                calls.emplace_back(i, on);
-                auto v = shown.value();
-                v[i] = on;
-                shown = v;
-            }},
-            Modifier{}.size(400, 200));
-    }));
-    comp.setMeasureCanvas(&cv);
-    comp.setViewport(400, 200);
-    comp.update();
-    comp.draw(cv);
-    CHECK(cv.lines.size() == 2);
-    const auto click = [&](int x, int y) {
-        comp.handleMouseMove(x, y);
-        comp.handleMouseDown(x, y);
-        comp.handleMouseUp(x, y);
-        comp.update();
-        cv = RecordingCanvas{};
-        comp.draw(cv);
-    };
-    click(60, 5);
-    CHECK(calls.size() == 1 && calls[0] == std::make_pair(std::size_t{1}, false));
-    CHECK(cv.lines.size() == 1);
-    click(60, 5);
-    CHECK(calls.size() == 2 && calls[1] == std::make_pair(std::size_t{1}, true));
-    CHECK(cv.lines.size() == 2);
-    click(200, 100); // the plot, not the legend
-    CHECK(calls.size() == 2);
-    std::printf("ok: a click on the legend toggles a series\n");
+static_assert(std::convertible_to<bool, PlotVisibility>);
+static_assert(std::convertible_to<State<bool>, PlotVisibility>);
+static_assert(!std::convertible_to<int, PlotVisibility>);
+static_assert(!std::convertible_to<const char*, PlotVisibility>);
+
+// The legend of a plot 400 by 200 with "Aa" at x 0 to 34 and "Bb" from 50.
+struct LegendScene {
+    RecordingCanvas canvas;
+    Composer composer;
+
+    explicit LegendScene(std::function<std::vector<PlotSeries>()> series)
+        : composer(elementRoot([series = std::move(series)]() -> Element {
+              return LinePlot(series(), Modifier{}.size(400, 200));
+          })) {
+        composer.setMeasureCanvas(&canvas);
+        composer.setViewport(400, 200);
+        frame();
+    }
+    void frame() {
+        composer.update();
+        canvas = RecordingCanvas{};
+        composer.draw(canvas);
+    }
+    void click(int x, int y) {
+        composer.handleMouseMove(x, y);
+        composer.handleMouseDown(x, y);
+        composer.handleMouseUp(x, y);
+        frame();
+    }
+};
+
+PlotSeries labeled(std::string label, PlotVisibility visible) {
+    PlotSeries series = ramp(0, 10);
+    series.label = std::move(label);
+    series.visible = std::move(visible);
+    return series;
+}
+
+void test_legend_switches_a_state() {
+    const State<bool> showSecond{true};
+    int composed = 0;
+    LegendScene scene([&composed, showSecond] {
+        ++composed;
+        return std::vector{labeled("Aa", true), labeled("Bb", showSecond)};
+    });
+    CHECK(scene.canvas.lines.size() == 2);
+    scene.click(60, 5);
+    CHECK(!showSecond.value());
+    CHECK(scene.canvas.lines.size() == 1);
+    scene.click(60, 5);
+    CHECK(showSecond.value());
+    CHECK(scene.canvas.lines.size() == 2);
+    scene.click(10, 5);    // an entry that nothing switches
+    scene.click(200, 100); // the plot, not the legend
+    CHECK(showSecond.value());
+    CHECK(scene.canvas.lines.size() == 2);
+    showSecond.set(false); // from elsewhere, such as a checkbox
+    CHECK(scene.composer.needsRepaint());
+    scene.frame();
+    CHECK(scene.canvas.lines.size() == 1);
+    CHECK(composed == 1); // only the plot itself draws again
+    std::printf("ok: a click on the legend switches the series' state\n");
+}
+
+void test_legend_calls_back() {
+    std::vector<bool> asked;
+    bool shown = true;
+    LegendScene scene([&asked, &shown] {
+        const auto onChange = [&asked](bool on) { asked.push_back(on); };
+        return std::vector{labeled("Aa", true), labeled("Bb", {shown, onChange})};
+    });
+    scene.click(60, 5);
+    scene.click(60, 5);
+    CHECK((asked == std::vector<bool>{false, false})); // shows only what it is given
+    CHECK(scene.canvas.lines.size() == 2);
+    std::printf("ok: a click on the legend asks the app for a change\n");
 }
 
 void test_axis_titles() {
@@ -892,7 +924,8 @@ int main() {
     test_many_points();
     test_labels_fit();
     test_hidden_series();
-    test_toggle_from_legend();
+    test_legend_switches_a_state();
+    test_legend_calls_back();
     test_axis_titles();
     test_markers();
     test_horizontal_and_point_markers();

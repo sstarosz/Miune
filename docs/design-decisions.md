@@ -597,3 +597,25 @@ Slider(engine.power(), [](double power) { send(SetPower{power}); }, {.max = 100}
 
 - The number of stops between the ends, as in Compose: `.steps = 6` reads as six stops, and makes eight.
 - A `State<int>`: the step would have to be a whole number, and nothing at compile time can check that.
+
+## A series takes the state that shows it
+
+```cpp
+LinePlot({{.label = "Rudder", .points = rudder, .visible = showRudder},     // a click on "Rudder" flips it
+          {.label = "Heading", .points = heading}})                         // always shown
+```
+
+**Why**
+
+- The state stands in its series. A list of flags beside the series had to keep the same order.
+- The same `showRudder` can drive a `Checkbox` or a `MenuItem`.
+- `.visible` still takes a `bool`, for a series that the app alone hides.
+
+**What it gives up**
+
+- Two series with the same state are switched together. The compiler can't tell if that is meant.
+
+**Not chosen**
+
+- `.onToggle` with the index of the series: move a series, and the wrong line hides.
+- Every entry can be clicked, with the state kept in the plot: the app could not read it or save it.

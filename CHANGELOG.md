@@ -101,6 +101,8 @@ While the version is 0.x, a minor release may break the API.
   `{.min = 0.5, .max = 4, .steps = 6}`. `step` is the distance between two stops, not the number of
   stops between the ends. It takes a `State<double>` too, or a value with `onChange`. Arrows go
   to the next stop, also from between two. `{.enabled = false}` dims it.
+- **Legend that switches series:** `PlotSeries::visible` takes a `State<bool>`, and a click on
+  the legend entry flips it. `PlotOptions::onToggle`, which named the series by index, is gone.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
@@ -240,8 +242,7 @@ While the version is 0.x, a minor release may break the API.
 - **Plot axis titles:** `PlotOptions::xTitle` and `yTitle`, such as "Time (s)",
   centered under the x labels and above the y labels.
 - **Plot series on and off:** `PlotSeries::visible` hides a line but keeps its
-  legend entry, dimmed; `PlotOptions::onToggle` makes the legend entries
-  clickable, with a hover veil.
+  legend entry, dimmed. An entry that can be clicked has a hover veil.
 - **Tables:** `Table({{"Name"}, {"Value", TextAlign::End}}, rows)` lines up
   text in columns under a header row, each column as wide as its widest cell.
 - **Screenshots tool:** `miune_screenshots` draws a scene for each kind of

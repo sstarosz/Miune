@@ -302,10 +302,10 @@ std::vector<Scene> Scenes() {
          560,
          280,
          [] {
+             const auto showHeading = watch(false);
              PlotSeries heading = Wave("Heading change", 20, 30);
-             heading.visible = false;
+             heading.visible = showHeading;
              return LinePlot({Wave("Rudder", 35, 20), heading, Wave("Turn rate", 8, 25)},
-                             {.onToggle = [](std::size_t, bool) {}},
                              Modifier{}.fillMaxWidth().fillMaxHeight());
          },
          // The pointer over the hidden entry.

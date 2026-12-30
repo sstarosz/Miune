@@ -343,9 +343,8 @@ void data(double seconds, double degrees) {
 }
 }
 
-Element plotToggle(std::vector<PlotSeries> series, Modifier m) {
+Element plotToggle(std::vector<PlotPoint> rudder, std::vector<PlotPoint> heading) {
 #include "readme/plot-toggle.inc"
-    return Element::none();
 }
 
 void plotBand(Modifier m) {
