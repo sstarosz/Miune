@@ -180,19 +180,20 @@ void test_old_picture() {
 }
 
 void test_out_of_reach() {
-    const auto tall = [] { return Box(Modifier{}.key("tall").size(50, 500)); };
-    const auto wide = [] { return Box(Modifier{}.key("wide").size(500, 50)); };
-    Scene fits(elementRoot(tall), 100, 500);
+    const auto box = [](const char* key) { return Box(Modifier{}.key(key).size(250, 250)); };
+    const auto tall = [box] { return Column(box("first"), box("second")); };
+    const auto wide = [box] { return Row(box("first"), box("second")); };
+    Scene fits(elementRoot(tall), 250, 500);
     CHECK(fits.outOfReach().empty());
-    Scene cut(elementRoot(tall), 100, 499);
-    CHECK(cut.outOfReach().size() == 1 && cut.outOfReach()[0]->key == "tall");
+    Scene cut(elementRoot(tall), 250, 499);
+    CHECK(cut.outOfReach().size() == 1 && cut.outOfReach()[0]->key == "second");
     const auto scrolls = [](auto content) {
         return elementRoot([content] {
             return ScrollColumn(Modifier{}.fillMaxWidth().fillMaxHeight(), content());
         });
     };
-    CHECK(Scene(scrolls(tall), 100, 100).outOfReach().empty());
-    CHECK(!Scene(scrolls(wide), 100, 100).outOfReach().empty());   // not in this direction
+    CHECK(Scene(scrolls(tall), 270, 100).outOfReach().empty());
+    CHECK(!Scene(scrolls(wide), 270, 100).outOfReach().empty());   // not in this direction
     std::printf("ok: what the window cuts off is found\n");
 }
 
