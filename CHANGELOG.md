@@ -9,6 +9,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Leftover borders:** the focus ring of a button, the edge of an open list and a wide border
+  left thin lines behind in the window when they went away.
 - **Plot bands:** a band of one color is filled between its two lines also where they cross;
   parts were missing, and others lay outside the lines.
 - **NumberField keeps its value:** only an edit writes it. Moving the caret or pressing Enter
