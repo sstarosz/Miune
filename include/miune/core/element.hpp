@@ -282,6 +282,8 @@ inline Element Switch(bool on,
                       Modifier m = {}) {
     if (options.enabled && onChange) {
         m.clickable([onChange = std::move(onChange), on] { onChange(!on); });
+    } else {
+        m.clickable_.reset();
     }
     const Theme& theme = currentTheme();
     auto node = std::make_unique<SwitchNode>(
@@ -290,8 +292,10 @@ inline Element Switch(bool on,
     return Element(std::move(node));
 }
 inline Element Switch(State<bool> on, SwitchOptions options = {}, Modifier m = {}) {
-    return Switch(on.value(), [on](bool value) { on.set(value); }, options, std::move(m));
+    // The value at the click, not the one shown: two clicks can come before the next frame.
+    return Switch(on.value(), [on](bool) { on.set(!on.value()); }, options, std::move(m));
 }
+Element Switch(bool on, std::nullptr_t, SwitchOptions = {}, Modifier = {}) = delete;
 template <std::same_as<Modifier> M>
 inline Element Switch(State<bool> on, M m) {
     return Switch(std::move(on), SwitchOptions{}, std::move(m));

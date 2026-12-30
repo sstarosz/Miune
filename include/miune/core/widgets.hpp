@@ -801,7 +801,7 @@ struct SwitchNode : Node {
         const int knobX = on ? bounds.right() - 3 - knobD : bounds.x + 3;
         cv.fillRoundedRect(Rect{knobX, bounds.y + 3, knobD, knobD},
                            static_cast<float>(knobD) / 2.f, dim(knobColor));
-        if (focused) {   // Tab traversal focus ring
+        if (focused && enabled) {   // Tab traversal focus ring
             cv.strokeRoundedRect(bounds, radius, 2.f, focusColor);
         }
     }

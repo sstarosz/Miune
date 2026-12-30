@@ -1,6 +1,7 @@
 // Miune — tests for Switch.
 
 #include <concepts>
+#include <cstddef>
 #include <cstdio>
 #include <vector>
 
@@ -42,6 +43,7 @@ static_assert(MakesSwitch<bool, void (*)(bool)>);
 static_assert(MakesSwitch<bool, void (*)(bool), Modifier>);
 static_assert(MakesSwitch<bool, void (*)(bool), SwitchOptions, Modifier>);
 static_assert(!MakesSwitch<bool>);
+static_assert(!MakesSwitch<bool, std::nullptr_t>);
 static_assert(!MakesSwitch<bool, Modifier>);
 
 void clickMiddle(Scene& scene, const char* key) {
@@ -116,6 +118,35 @@ void test_value_kept_elsewhere() {
     std::printf("ok: a switch on a value kept elsewhere calls back\n");
 }
 
+// Two clicks before the next frame flip it twice.
+void test_two_clicks_in_a_frame() {
+    const State<bool> dark{false};
+    Scene scene(elementRoot([dark]() -> Element {
+                    return Column(Switch(dark, Modifier{}.key("switch")));
+                }),
+                300,
+                100);
+    const Rect bounds = scene.node("switch")->bounds;
+    scene.click(bounds.x + 5, bounds.y + 5);
+    scene.click(bounds.x + 5, bounds.y + 5);
+    CHECK(!dark.value());
+    std::printf("ok: two clicks in one frame flip twice\n");
+}
+
+void test_disabled_ignores_a_clickable() {
+    int clicks = 0;
+    const State<bool> dark{false};
+    Scene scene(elementRoot([dark, &clicks]() -> Element {
+                    return Column(Switch(dark, {.enabled = false},
+                                         Modifier{}.key("switch").clickable([&clicks] { ++clicks; })));
+                }),
+                300,
+                100);
+    clickMiddle(scene, "switch");
+    CHECK(clicks == 0);
+    std::printf("ok: a disabled switch ignores the clickable of its Modifier\n");
+}
+
 } // namespace
 
 int main() {
@@ -123,6 +154,8 @@ int main() {
     test_shows_its_state();
     test_disabled();
     test_value_kept_elsewhere();
+    test_two_clicks_in_a_frame();
+    test_disabled_ignores_a_clickable();
     std::printf("Switch tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }
