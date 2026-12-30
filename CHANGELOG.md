@@ -97,6 +97,9 @@ While the version is 0.x, a minor release may break the API.
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **Faster TextArea:** a line is wrapped with about ten text measurements, not one for each
   character of it.
+- **Switch flips its State:** `Switch(darkMode)` works by itself, and
+  `Switch(value, onChange)` is for a value kept elsewhere. A switch that nothing would flip
+  no longer compiles. `{.enabled = false}` dims it. It takes its colors from the theme only.
 - **Slider options:** `Slider(speed, {.min = 0.5, .max = 4, .step = 0.5})` replaces
   `{.min = 0.5, .max = 4, .steps = 6}`. `step` is the distance between two stops, not the number of
   stops between the ends. It takes a `State<double>` too, or a value with `onChange`. Arrows go
