@@ -370,6 +370,38 @@ static void test_lazy_scroll_drag_short_track() {
     std::printf("ok: LazyColumn drag on a track shorter than the thumb\n");
 }
 
+// Every frame shows all rows that fit: the first one, the one after a part
+// around the list changed, and the one after the window grew.
+static void test_lazy_no_half_empty_frame() {
+    constexpr int kItemHeight = 20;
+    const State<int> value(0);
+    test::Scene scene(elementRoot([value] {
+                          return Column(Modifier{}.fillMaxHeight(),
+                                        Text("Value " + std::to_string(value.value())),
+                                        Box(Modifier{}.weight(1),
+                                            LazyColumn(Modifier{}, 1000, kItemHeight, [](int i) {
+                                                return Text("Item " + std::to_string(i));
+                                            })));
+                      }),
+                      400, 600);
+    const auto full = [&] {
+        const Node& list = *scene.nodes(NodeKind::LazyColumn).front();
+        const int rows = (list.bounds.h + kItemHeight - 1) / kItemHeight;
+        return rows > 0 && scene.canvas.findText("Item " + std::to_string(rows - 1)) != nullptr;
+    };
+    CHECK(full());
+    CHECK(!scene.frame());
+    value.set(1);
+    CHECK(scene.frame());
+    CHECK(full());
+    CHECK(!scene.frame());
+    scene.composer.setViewport(400, 1200);
+    CHECK(scene.frame());
+    CHECK(full());
+    CHECK(!scene.frame());
+    std::printf("ok: LazyColumn never draws a half-empty frame\n");
+}
+
 // An item may be nothing, or a section function: each keeps its own place in the
 // list, and the list comes to rest.
 void test_lazy_items_of_any_kind() {
@@ -418,6 +450,7 @@ int main() {
     test_lazy_scrollbar_drag();
     test_lazy_scrollbar_colors_follow_theme();
     test_lazy_scroll_drag_short_track();
+    test_lazy_no_half_empty_frame();
     test_lazy_items_of_any_kind();
     std::printf("Lazy tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
