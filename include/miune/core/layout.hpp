@@ -32,6 +32,9 @@ struct Rect {
                 std::max(0, std::min(bottom(), o.bottom()) - y0)};
     }
 
+    // Larger by d on every side.
+    Rect outset(int d) const { return {x - d, y - d, w + 2 * d, h + 2 * d}; }
+
     // Smallest rect covering both (empty rects are identity).
     Rect merged(const Rect& o) const {
         if (w <= 0 || h <= 0) return o;

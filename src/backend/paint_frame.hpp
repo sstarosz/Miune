@@ -18,8 +18,10 @@ inline void paintFrame(Composer& composer, Canvas& canvas, Size viewport, float 
     canvas.beginFrame();
     Rect dirty;
     if (composer.takeDirtyRegion(dirty) && !full) {
-        // Grown to whole pixels: a widget that ends within one has drawn on
-        // all of it.
+        // Grown by the half of a 2 DIP line that lies outside of what it goes
+        // around, then to whole pixels: a widget that ends within one has drawn
+        // on all of it.
+        dirty = dirty.outset(1);
         const float x = std::floor(static_cast<float>(dirty.x) * scale);
         const float y = std::floor(static_cast<float>(dirty.y) * scale);
         const RectF damage{x / scale, y / scale,
