@@ -73,7 +73,7 @@ constexpr std::size_t longestFitting(std::string_view text, const Fits &fits) {
 //   - Each line gets at least one character, or the "…", however narrow.
 template <typename WidthOf>
 constexpr std::vector<std::string> breakLines(std::string_view text, int maxWidth,
-                                              std::optional<int> maxLines, const WidthOf &widthOf) {
+                                              std::optional<int> maxLines, WidthOf widthOf) {
     const auto fits = [&](std::string_view line) { return widthOf(line) <= maxWidth; };
     const auto shortened = [](std::string_view line) {
         return std::string(withoutTrailingSpace(line)).append(kEllipsis);
