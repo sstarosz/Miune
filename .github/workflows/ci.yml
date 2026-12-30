@@ -127,8 +127,9 @@ jobs:
           libfontconfig-dev libfreetype-dev libharfbuzz-dev fonts-noto-core
           libwayland-dev wayland-protocols libdecor-0-dev libxkbcommon-dev xkb-data
 
+      # Not apt-get: it takes a package from the server again, even with the file here.
       - name: Install them
-        run: sudo apt-get install -y ~/packages/*.deb
+        run: sudo dpkg --install ~/packages/*.deb
 
       - name: Configure
         run: cmake --preset linux
