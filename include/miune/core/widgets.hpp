@@ -1593,13 +1593,23 @@ struct TextAreaNode : Node {
     }
 };
 
+namespace detail {
+// What a scrollbar takes from the content beside it: the bar, 4 wide and 2
+// from the edge, and a gap.
+inline constexpr int kScrollbarRoom = 12;
+
+constexpr int besideScrollbar(int room) {
+    return room >= Constraints::kUnbounded ? room : std::max(0, room - kScrollbarRoom);
+}
+} // namespace detail
+
 // ---------------------------------------------------------------------------
 // ScrollColumnNode — a vertically scrollable viewport over its children.
 //
 // Children are measured with unbounded height and placed at SCROLLED
 // positions (their bounds are on-screen), so drawing and hit-testing need no
 // transformation. The node clips its content to the viewport (via
-// clipContent) and draws a scrollbar on top when the content overflows. The
+// clipContent). When the content overflows, a scrollbar stands beside it. The
 // viewport height comes from the constraints / Modifier (e.g. .height(200)
 // or .fillMaxHeight()); without a bounded height there is nothing to scroll.
 // Wheel input is routed by the Composer; the offset is per-node interaction
@@ -1609,6 +1619,7 @@ struct ScrollColumnNode : Node {
     std::vector<Node*> flatChildren_;
     std::vector<Size> childSizes_;
     int contentH_ = 0;   // total content height (from the last measure)
+    int barRoom_ = 0;    // beside the content, when it overflows
     int scrollY = 0;     // interaction state — preserved via node reuse
     Color trackColor;
     Color thumbColor;
@@ -1702,18 +1713,25 @@ struct ScrollColumnNode : Node {
             }
             int maxW = 0;
             int sumH = 0;
-            for (Node* ch : flatChildren_) {
-                Constraints cc{0, ic.maxW, 0, Constraints::kUnbounded};
-                Size s = ch->measure(cc, comp);
-                ch->measuredSize = s;
-                childSizes_.push_back(s);
-                maxW = std::max(maxW, s.w);
-                sumH += s.h;
-            }
+            const auto overflows = [&] { return ic.hasBoundedHeight() && sumH > ic.maxH; };
+            const auto measureChildren = [&](int room, bool stopAtOverflow) {
+                childSizes_.clear();
+                maxW = sumH = 0;
+                for (Node* ch : flatChildren_) {
+                    Constraints cc{0, room, 0, Constraints::kUnbounded};
+                    Size s = ch->measure(cc, comp);
+                    ch->measuredSize = s;
+                    childSizes_.push_back(s);
+                    maxW = std::max(maxW, s.w);
+                    sumH += s.h;
+                    if (stopAtOverflow && overflows()) return;
+                }
+            };
+            measureChildren(ic.maxW, true);
+            barRoom_ = overflows() ? detail::kScrollbarRoom : 0;
+            if (barRoom_ > 0) measureChildren(detail::besideScrollbar(ic.maxW), false);
             contentH_ = sumH;
-            int viewportH = sumH;
-            if (ic.hasBoundedHeight() && sumH > ic.maxH) viewportH = ic.maxH;
-            return Size{maxW, viewportH};
+            return Size{maxW + barRoom_, overflows() ? ic.maxH : sumH};
         });
         measuredSize = r;
         return r;
@@ -1726,7 +1744,7 @@ struct ScrollColumnNode : Node {
         const int viewportH = measuredSize.h - pt - pb;
         const int maxScroll = std::max(0, contentH_ - viewportH);
         scrollY = std::clamp(scrollY, 0, maxScroll);
-        const int availW = measuredSize.w - pl - pr;
+        const int availW = measuredSize.w - pl - pr - barRoom_;
         int cy = y + pt - scrollY;
         for (size_t i = 0; i < flatChildren_.size(); ++i) {
             Node* ch = flatChildren_[i];
@@ -1790,6 +1808,7 @@ struct LazyColumnNode : Node {
     Color thumbColor;
     // Scrollbar drag state (interaction state — preserved via node reuse).
     bool barDragging_ = false;
+    int barRoom_ = 0;    // beside the items, when they overflow
     int barGrabY_ = 0;   // pointer offset from the thumb's top at press
 
     LazyColumnNode(Modifier m, std::shared_ptr<Window> w, State<int> scroll_,
@@ -1918,9 +1937,10 @@ struct LazyColumnNode : Node {
         // bounds match their item slots.
         const int room = contentRoomW(mod, c);
         const int width = room >= Constraints::kUnbounded ? 0 : room;
+        barRoom_ = contentH > viewportH ? detail::kScrollbarRoom : 0;
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& ch) {
-                ch.measure(Constraints{0, width, 0,
+                ch.measure(Constraints{0, std::max(0, width - barRoom_), 0,
                                        window ? window->itemHeight : 0},
                            comp);
             });
@@ -1957,7 +1977,7 @@ struct LazyColumnNode : Node {
                 viewportH / itemHeight + 1 + kBuffer);
             if (childCount != idealVisible) scroll = s;
         }
-        const int availW = measuredSize.w - pl - pr;
+        const int availW = measuredSize.w - pl - pr - barRoom_;
         int k = 0;
         if (contentGroup) {
             forEachNodeInGroup(*contentGroup, [&](Node& ch) {
@@ -2166,6 +2186,7 @@ struct ScrollRowNode : Node {
     std::vector<Node*> flatChildren_;
     std::vector<Size> childSizes_;
     int contentW_ = 0;   // total content width (from the last measure)
+    int barRoom_ = 0;    // below the content, when it overflows
     int scrollX = 0;     // interaction state — preserved via node reuse
     Color trackColor;
     Color thumbColor;
@@ -2265,18 +2286,25 @@ struct ScrollRowNode : Node {
             }
             int sumW = 0;
             int maxH = 0;
-            for (Node* ch : flatChildren_) {
-                Constraints cc{0, Constraints::kUnbounded, 0, ic.maxH};
-                Size s = ch->measure(cc, comp);
-                ch->measuredSize = s;
-                childSizes_.push_back(s);
-                sumW += s.w;
-                maxH = std::max(maxH, s.h);
-            }
+            const auto overflows = [&] { return ic.hasBoundedWidth() && sumW > ic.maxW; };
+            const auto measureChildren = [&](int room, bool stopAtOverflow) {
+                childSizes_.clear();
+                sumW = maxH = 0;
+                for (Node* ch : flatChildren_) {
+                    Constraints cc{0, Constraints::kUnbounded, 0, room};
+                    Size s = ch->measure(cc, comp);
+                    ch->measuredSize = s;
+                    childSizes_.push_back(s);
+                    sumW += s.w;
+                    maxH = std::max(maxH, s.h);
+                    if (stopAtOverflow && overflows()) return;
+                }
+            };
+            measureChildren(ic.maxH, true);
+            barRoom_ = overflows() ? detail::kScrollbarRoom : 0;
+            if (barRoom_ > 0) measureChildren(detail::besideScrollbar(ic.maxH), false);
             contentW_ = sumW;
-            int viewportW = sumW;
-            if (ic.hasBoundedWidth() && sumW > ic.maxW) viewportW = ic.maxW;
-            return Size{viewportW, maxH};
+            return Size{overflows() ? ic.maxW : sumW, maxH + barRoom_};
         });
         measuredSize = r;
         return r;
@@ -2289,7 +2317,7 @@ struct ScrollRowNode : Node {
         const int viewportW = measuredSize.w - pl - pr;
         const int maxScroll = std::max(0, contentW_ - viewportW);
         scrollX = std::clamp(scrollX, 0, maxScroll);
-        const int availH = measuredSize.h - pt - pb;
+        const int availH = measuredSize.h - pt - pb - barRoom_;
         int cx = x + pl - scrollX;
         for (size_t i = 0; i < flatChildren_.size(); ++i) {
             Node* ch = flatChildren_[i];

@@ -458,6 +458,23 @@ Dialog(asking,
 - `if (co_await ask("Delete?"))`: short for a yes or no, but it does not fit a form.
 - A window of the desktop: it could leave the app's window, but needs code for each platform.
 
+## A scrollbar stands beside the content
+
+**Why**
+
+- A scrollbar over the content covers what stands at the end of a row, such as a number.
+- No app has to know how wide a scrollbar is, or whether there is one.
+
+**What it gives up**
+
+- The content gets narrower when it starts to overflow, so its texts may wrap in other places.
+- Content that overflows is measured twice, the first time only until it does.
+
+**Not chosen**
+
+- Room for a scrollbar at all times: a gap with no reason while everything fits.
+- A scrollbar over the content that fades out: it still covers the content in use.
+
 ## A table shows the app's own objects, a field in each column
 
 ```cpp

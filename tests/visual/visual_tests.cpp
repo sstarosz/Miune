@@ -537,7 +537,7 @@ static Element ScrollRowScene() {
              {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
         Spacer(Modifier{}.size(0, 10)),
         ScrollRow(
-            Modifier{}.fillMaxWidth().height(44).background(Colors::surface)
+            Modifier{}.fillMaxWidth().height(54).background(Colors::surface)
                       .cornerRadius(8).border(Colors::border),
             For(20, [](int i) -> Element {
                 return Box(
