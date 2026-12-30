@@ -310,6 +310,70 @@ static void test_scroll_scrollbar_when_overflow() {
     std::printf("ok: ScrollColumn draws a scrollbar when overflowing\n");
 }
 
+// The first node of a kind, and where its first child is.
+static std::pair<Rect, Rect> viewAndChild(Composer& comp, NodeKind kind) {
+    std::pair<Rect, Rect> found;
+    walkTree(*comp.rootNode(), [&](Node& n) {
+        if (n.kind != kind) return false;
+        found.first = n.bounds;
+        bool first = true;
+        forEachNodeInGroup(*n.contentGroup, [&](Node& child) {
+            if (first) found.second = child.bounds;
+            first = false;
+        });
+        return true;
+    });
+    return found;
+}
+
+// The content keeps clear of the scrollbar, and has all of the room without one.
+static void test_scroll_room_for_the_scrollbar() {
+    const auto shown = [](NodeKind kind, int items) {
+        RecordingCanvas cv;
+        Composer comp(elementRoot([=]() -> Element {
+            if (kind == NodeKind::LazyColumn) {
+                return LazyColumn(items, 20, Modifier{}.fillMaxWidth().height(100), [](int) {
+                    return Box(Modifier{}.fillMaxWidth().height(20));
+                });
+            }
+            if (kind == NodeKind::ScrollRow) {
+                return ScrollRow(Modifier{}.width(100).height(60), For(items, [](int) {
+                    return Box(Modifier{}.width(20).fillMaxHeight());
+                }));
+            }
+            return ScrollColumn(Modifier{}.fillMaxWidth().height(100), For(items, [](int) {
+                return Box(Modifier{}.fillMaxWidth().height(20));
+            }));
+        }));
+        comp.setMeasureCanvas(&cv);
+        comp.setViewport(300, 200);
+        comp.update();
+        return viewAndChild(comp, kind);
+    };
+    for (const NodeKind kind : {NodeKind::ScrollColumn, NodeKind::LazyColumn}) {
+        const auto [view, child] = shown(kind, 5);
+        CHECK(view.w == 300 && child.w == 300);
+        const auto [scrolled, beside] = shown(kind, 6);
+        CHECK(scrolled.w == 300 && beside.w == 300 - detail::kScrollbarRoom);
+    }
+    CHECK(shown(NodeKind::ScrollRow, 5).second.h == 60);
+    CHECK(shown(NodeKind::ScrollRow, 6).second.h == 60 - detail::kScrollbarRoom);
+
+    // As wide as its content: the scrollbar comes on top of that.
+    RecordingCanvas cv;
+    Composer comp(elementRoot([]() -> Element {
+        return Row(Modifier{}, ScrollColumn(Modifier{}.height(50), For(6, [](int) {
+            return Box(Modifier{}.size(80, 20));
+        })));
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(300, 200);
+    comp.update();
+    const auto [view, child] = viewAndChild(comp, NodeKind::ScrollColumn);
+    CHECK(view.w == 80 + detail::kScrollbarRoom && child.w == 80);
+    std::printf("ok: the content keeps clear of the scrollbar\n");
+}
+
 static void test_scroll_no_overflow_no_scroll() {
     RecordingCanvas cv;
     Composer comp(elementRoot([]() -> Element {
@@ -686,6 +750,7 @@ int main() {
     test_scroll_places_children_scrolled();
     test_scroll_clips_to_viewport();
     test_scroll_scrollbar_when_overflow();
+    test_scroll_room_for_the_scrollbar();
     test_scroll_no_overflow_no_scroll();
     test_scrollrow_viewport_and_hwheel();
     test_scrollrow_places_children_scrolled();

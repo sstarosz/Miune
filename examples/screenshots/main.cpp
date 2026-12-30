@@ -491,6 +491,28 @@ std::vector<Scene> Scenes() {
              v.composer().handleText("12");
              v.advance(0);
          }},
+        {"scrollbar-room",
+         360,
+         190,
+         [] {
+             const auto line = [](const std::string& name, const std::string& size) {
+                 return Row(Modifier{}.fillMaxWidth().padding(8, 5),
+                            Text(name),
+                            Spacer(Modifier{}.weight(1)),
+                            Text(size, {.color = currentTheme().textSecondary}));
+             };
+             return ScrollColumn(Modifier{}
+                                     .fillMaxWidth()
+                                     .fillMaxHeight()
+                                     .background(currentTheme().surface)
+                                     .border(currentTheme().border),
+                                 line("Birds.wav", "95.5 MB"),
+                                 line("Harbor.wav", "48.0 MB"),
+                                 line("Kitchen.wav", "15.3 MB"),
+                                 line("Market.wav", "26.0 MB"),
+                                 line("Rain.wav", "12.4 MB"),
+                                 line("Wind.wav", "31.2 MB"));
+         }},
         {"grid", 640, 340,
          [] {
              return ScrollColumn(

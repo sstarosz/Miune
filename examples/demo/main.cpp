@@ -278,7 +278,7 @@ static Element VolumeCard() {
         // A horizontally scrollable strip of swatches (Shift+wheel or a
         // horizontal wheel scrolls it).
         ScrollRow(
-            Modifier{}.fillMaxWidth().height(44)
+            Modifier{}.fillMaxWidth().height(48) // 36 for a swatch, 12 for the scrollbar
                       .background(currentTheme().surface).cornerRadius(8)
                       .border(currentTheme().border),
             For(24, [](int i) -> Element {

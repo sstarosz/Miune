@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **Room for the scrollbar:** in a `ScrollColumn`, a `LazyColumn` and a `ScrollRow` the content
+  that overflows ends beside the scrollbar, not under it. It gets 12 less of the width, or of
+  the height in a `ScrollRow`.
 - **Leftover borders:** the focus ring of a button, the edge of an open list and a wide border
   left thin lines behind in the window when they went away.
 - **Plot bands:** a band of one color is filled between its two lines also where they cross;

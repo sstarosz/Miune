@@ -96,9 +96,9 @@ void test_in_a_scroll_column() {
                     Modifier{}.fillMaxWidth().height(100),
                     Grid({.minCellWidth = 100, .spacing = 0}, cells({80, 80, 80, 80, 80})));
             }),
-            300,
+            300 + detail::kScrollbarRoom,
             200);
-    // 300 wide: 3 columns of 100; 2 rows of 80, taller than the 100 of the view.
+    // 300 wide beside the scrollbar: 3 columns of 100; 2 rows of 80, taller than the 100 of the view.
     CHECK(keyed(s, "c2")->bounds.x == 200 && keyed(s, "c2")->bounds.w == 100);
     CHECK(keyed(s, "c4")->bounds.y == 80);
     std::printf("ok: a grid in a scroll column\n");
