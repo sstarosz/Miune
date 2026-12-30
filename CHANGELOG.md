@@ -18,6 +18,8 @@ While the version is 0.x, a minor release may break the API.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
   end and the items after it moved up.
+- **Covered scrollbars take no press:** a press on an element over a scrollbar, such as an open
+  `SidePanel`, or where a list is scrolled out of an outer one, moved the hidden scrollbar.
 - **Clean-up order:** when a section leaves the screen, the sections inside it are destroyed
   before what it keeps itself. When the window closes, everything is destroyed before
   `App::run()` returns, not when the `App` goes. `Composer::close()` does it.
