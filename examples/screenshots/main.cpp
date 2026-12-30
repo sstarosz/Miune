@@ -99,15 +99,21 @@ Element Card(std::string title, std::string line, Color color) {
                   Text(line, {.font = t.captionFont, .color = t.textSecondary}));
 }
 
-// A list of documents and a question about one.
+// A list of documents, each with a menu on a right click, and a question about one.
 Element DocumentList(bool askDelete) {
     auto asking = watch(askDelete);
     const Theme t = currentTheme();
-    const auto document = [&t](const char* name, const char* size) {
+    const auto document = [&t, asking](const char* name, const char* size) {
+        const auto none = [] {};
         return Row(Modifier{}
                        .fillMaxWidth()
                        .padding(12, 10)
-                       .hoverBackground(t.text.withAlpha(14)),
+                       .hoverBackground(t.text.withAlpha(14))
+                       .contextMenu({MenuItem("Open", none),
+                                     MenuItem("Copy...", none),
+                                     MenuDivider(),
+                                     MenuItem("Delete...", [asking] { asking = true; },
+                                              {.shortcut = Key::Delete})}),
                    Text(name),
                    Spacer(Modifier{}.weight(1)),
                    Text(size, {.color = t.textSecondary}));
@@ -406,6 +412,57 @@ std::vector<Scene> Scenes() {
                                       Checkbox(comments, "With the comments")),
                                DialogButton("Cancel"),
                                DialogButton("Copy", [] {}, {.enabled = !name.value().empty()})));
+         }},
+        {"menu", 480, 260,
+         [] {
+             const auto none = [] {};
+             auto grid = watch(true);
+             auto names = watch(false);
+             return Row(Modifier{},
+                        MenuButton("Document",
+                                   {MenuItem("New", none, {.shortcut = Mods::Ctrl + Key::N}),
+                                    MenuItem("Save", none,
+                                             {.shortcut = Mods::Ctrl + Key::S, .enabled = false}),
+                                    MenuDivider(),
+                                    MenuItem("Show grid", grid, {.shortcut = Key::G}),
+                                    MenuItem("Show page numbers", names),
+                                    MenuDivider(),
+                                    MenuItem("Delete...", none, {.shortcut = Key::Delete})}));
+         },
+         // Opened, with the pointer over an item.
+         [](OffscreenView& v) {
+             v.click(16 + 30, 16 + 14);
+             v.frame();
+             v.composer().handleMouseMove(16 + 60, 16 + 130);
+         }},
+        {"menu-bar", 480, 260,
+         [] {
+             const auto none = [] {};
+             auto dark = watch(false);
+             return Column(
+                 Modifier{}.fillMaxWidth(),
+                 MenuBar(Menu("File",
+                              {MenuItem("Save", none, {.shortcut = Mods::Ctrl + Key::S}),
+                               MenuItem("Back to the saved text", none,
+                                        {.shortcut = Mods::Ctrl + Key::R, .enabled = false}),
+                               MenuDivider(),
+                               MenuItem("Clear...", none)}),
+                         Menu("View", {MenuItem("Dark", dark)}),
+                         Menu("Help", {MenuItem("About", none)})));
+         },
+         // The first menu open, with the pointer over an item.
+         [](OffscreenView& v) {
+             v.click(16 + 20, 16 + 14);
+             v.frame();
+             v.composer().handleMouseMove(16 + 60, 16 + 45);
+         }},
+        {"context-menu", 640, 320, [] { return DocumentList(false); },
+         // A right click on the second document.
+         [](OffscreenView& v) {
+             v.composer().handleMouseMove(230, 118);
+             v.composer().handleMouseDown(230, 118, PointerButton::Right);
+             v.composer().handleMouseUp(230, 118, PointerButton::Right);
+             v.composer().handleMouseMove(250, 135);
          }},
         {"checkbox", 360, 190,
          [] {

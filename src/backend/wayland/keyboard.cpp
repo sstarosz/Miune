@@ -52,6 +52,7 @@ constexpr NamedKey kNamedKeys[] = {
     {XKB_KEY_KP_Insert, Key::Insert},
     {XKB_KEY_Delete, Key::Delete},
     {XKB_KEY_KP_Delete, Key::Delete},
+    {XKB_KEY_Menu, Key::ContextMenu},
     {XKB_KEY_Shift_L, static_cast<Key>(0x10)},
     {XKB_KEY_Shift_R, static_cast<Key>(0x10)},
     {XKB_KEY_Control_L, static_cast<Key>(0x11)},

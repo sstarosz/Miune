@@ -40,6 +40,16 @@ a slow job on another thread, which reports back the same way.
 
 ![The live data example](../docs/images/examples/example-live.png)
 
+## Menus
+
+[`menus/main.cpp`](menus/main.cpp) · `miune_menus_demo`
+
+A small notepad with a menu bar. The shortcuts in the menus work while they are
+closed, items have check marks or are dimmed, and a right click on the page
+opens a menu of its own.
+
+![The menus example](../docs/images/examples/example-menus.png)
+
 ## Pictures
 
 Each example draws its own picture, with no window:

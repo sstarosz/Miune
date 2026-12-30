@@ -107,6 +107,13 @@ While the version is 0.x, a minor release may break the API.
 - **Dialog:** `Dialog(asking, {.title = "Delete the route?"}, Text(...), DialogButton("Cancel"),
   DialogButton("Delete", deleteRoute, ButtonStyle::Danger))`, over the window until it is
   answered. `Node::isModal()` does it, for any element.
+- **Menu bar:** `MenuBar(Menu("File", {MenuItem("Save", save)}), Menu("View", {...}))`, a strip at
+  the top of a window. An open menu follows the pointer, and a click keeps the focus in the text.
+  Example: `miune_menus_demo`.
+- **Menus:** `MenuButton("Route", {MenuItem("Save", save), ...})` and
+  `Modifier::contextMenu({...})`, with shortcuts, check marks, disabled items and dividers.
+- **`Shortcut`:** a key with its modifiers, `Mods::Ctrl + Key::S`, and the text of it.
+  `Key::ContextMenu` is the menu key.
 - **Spacing:** `Column({.spacing = 8}, ...)` and `Row({.spacing = 8}, ...)` keep their children
   that far apart, in place of a `Spacer` between each two.
 - **Text that ends in "…":** `Text(name, {.maxLines = 1})`.
