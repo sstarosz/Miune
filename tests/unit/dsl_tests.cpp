@@ -464,8 +464,9 @@ static void test_dsl_reusable_sections() {
             Modifier{}.weight(1).background(Colors::surface).cornerRadius(10)
                       .border(Colors::border).padding(14, 10),
             Column(
-                Text(std::to_string(val), Font{"Segoe UI", 22, FontWeight::Bold}, Colors::primary),
-                Text(cap, Font{"Segoe UI", 12}, Colors::textSecondary)
+                Text(std::to_string(val),
+                     {.font = Font{"Segoe UI", 22, FontWeight::Bold}, .color = Colors::primary}),
+                Text(cap, {.font = Font{"Segoe UI", 12}, .color = Colors::textSecondary})
             )
         );
     };
@@ -899,8 +900,8 @@ static void test_theme_toggle_with_coroutine() {
                     n = n + 1;
                 }
             });
-            return Column(Modifier{}, Text("card", currentTheme().labelFont),
-                          Text("n=" + std::to_string(n), currentTheme().labelFont));
+            return Column(Modifier{}, Text("card", {.font = currentTheme().labelFont}),
+                          Text("n=" + std::to_string(n), {.font = currentTheme().labelFont}));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -952,8 +953,8 @@ static void test_theme_demo_stress() {
                     n = n + 1;
                 }
             });
-            return Column(Modifier{}, Text("card", currentTheme().labelFont),
-                          Text("n=" + std::to_string(n), currentTheme().labelFont));
+            return Column(Modifier{}, Text("card", {.font = currentTheme().labelFont}),
+                          Text("n=" + std::to_string(n), {.font = currentTheme().labelFont}));
         });
     }));
     comp.setMeasureCanvas(&cv);
@@ -986,8 +987,8 @@ concept TextTakes = requires(const V& value) { Text("{}", value); };
 static_assert(TextTakes<int>);
 static_assert(TextTakes<std::string>);
 static_assert(TextTakes<State<int>>);
-static_assert(TextTakes<Font>); // the font of the text, not a value in it
 static_assert(!TextTakes<NotPrintable>);
+static_assert(!TextTakes<Font>);    // a font goes in TextOptions
 
 static void test_title_and_format() {
     test::Scene scene(elementRoot([] {
@@ -995,7 +996,7 @@ static void test_title_and_format() {
         return Column(Title("Device"), Title("Device {}", 3), Text("{:.1f} °C at {} V", 21.46, 12),
                       Text(name), Text("{} {}", name, true),
                       Text("{} times", watch(4)),
-                      Text("{}", Font{"Segoe UI", 30}));
+                      Text("{}", {.font = Font{"Segoe UI", 30}}));
     }));
     const auto* title = scene.canvas.findText("Device");
     CHECK(title != nullptr && title->font == Theme{}.titleFont);

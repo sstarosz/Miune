@@ -58,7 +58,12 @@ public:
     Size measureText(std::string_view text, const Font&) override {
         // Same deterministic metrics as RecordingCanvas (7 px/char, 14 tall),
         // so layout in visual tests matches the headless layout tests.
-        return Size{static_cast<int>(text.size()) * 7, 14};
+        const std::size_t newline = text.find('\n');
+        if (newline == std::string_view::npos) {
+            return Size{static_cast<int>(text.size()) * 7, 14};
+        }
+        const Size below = measureText(text.substr(newline + 1), {});
+        return Size{std::max(static_cast<int>(newline) * 7, below.w), 14 + below.h};
     }
 
     // The whole-DIP calls draw what the fractional ones do.
@@ -118,6 +123,16 @@ public:
     void drawText(std::string_view text, const Font&, Color c, Point at) override {
         ops.push_back("text[" + std::string(text) + "]@" + num(at.x) + "," +
                       num(at.y) + " #" + hex(c));
+        for (std::size_t newline = text.find('\n'); newline != std::string_view::npos;
+             newline = text.find('\n')) {
+            paintLine(text.substr(0, newline), c, at);
+            text.remove_prefix(newline + 1);
+            at.y += 14;
+        }
+        paintLine(text, c, at);
+    }
+
+    void paintLine(std::string_view text, Color c, Point at) {
         // Glyph cell is 7x14 (matches measureText); the 5x7 glyph is centered.
         constexpr int kCellW = 7, kCellH = 14, kGlyphH = 7;
         const RectF box{at.x, at.y + (kCellH - kGlyphH) / 2,
