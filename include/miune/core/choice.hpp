@@ -169,7 +169,7 @@ struct SegmentedButtonsNode : ChoiceNode {
         : ChoiceNode(NodeKind::SegmentedButtons, std::move(m), std::move(v),
                      std::move(options_), std::move(t)) {}
 
-    Size contentSize() const override { return {count() * (widest_ + 24), textH_ + 12}; }
+    Size contentSize() const override { return {count() * (widest_ + 24), textH_ + 2 * kControlPadV}; }
 
     Rect segment(int i) const {
         const Rect b = innerBounds();
@@ -349,7 +349,7 @@ struct DropdownNode : ChoiceNode {
         if (current_ >= count()) current_ = -1;
     }
 
-    int rowHeight() const { return textH_ + 12; }
+    int rowHeight() const { return textH_ + 2 * kControlPadV; }
     Size contentSize() const override {
         return {kTextX + widest_ + kArrowW, rowHeight()};
     }

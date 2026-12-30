@@ -530,12 +530,18 @@ private:
     }
 };
 
+// Above and below the text of a Button, TextField, NumberField, Dropdown and
+// SegmentedButtons. All are as tall as a line of the theme's bodyFont with this
+// around it, so that they line up in a Row.
+inline constexpr int kControlPadV = 6;
+
 // ---------------------------------------------------------------------------
 // ButtonNode
 // ---------------------------------------------------------------------------
 struct ButtonNode : Node {
     std::string label;
     Font font;
+    Font bodyFont = currentTheme().bodyFont;   // gives the height, with what is beside it
     Color bg;
     Color fg;
     Color line{0, 0, 0, 0}; // an outline; none when transparent
@@ -556,6 +562,7 @@ struct ButtonNode : Node {
         const auto& o = static_cast<const ButtonNode&>(src);
         label = o.label;
         font = o.font;
+        bodyFont = o.bodyFont;
         bg = o.bg;
         fg = o.fg;
         line = o.line;
@@ -565,7 +572,8 @@ struct ButtonNode : Node {
     Size measure(const Constraints& c, Composer& comp) override {
         const Size t = comp.measureText(label, font);
         Size r = measureWithModifier(mod, c, [&](const Constraints&) {
-            return Size{t.w + 24 + trailing, t.h + 12};
+            const int line = std::max(t.h, comp.measureText("Ag", bodyFont).h);
+            return Size{t.w + 24 + trailing, line + 2 * kControlPadV};
         });
         measuredSize = r;
         return r;
@@ -845,7 +853,7 @@ inline void keepInText(const std::string& text, int& caret, int& selAnchor) {
 // ---------------------------------------------------------------------------
 struct TextFieldNode : Node {
     static constexpr int kPadH = 6;    // internal horizontal padding
-    static constexpr int kPadV = 4;    // internal vertical padding
+    static constexpr int kPadV = kControlPadV;
     static constexpr int kMinW = 120;  // default minimum field width
 
     State<std::string> value;

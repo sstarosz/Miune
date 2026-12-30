@@ -9,6 +9,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Fixed
 
+- **One height for controls:** a `Button`, `TextField`, `NumberField`, `Dropdown`, `MenuButton` and
+  `SegmentedButtons` beside each other are equally tall. A text field was lower than the button
+  next to it.
 - **Old pictures in the window:** when an element appeared, went away or changed its size, the
   elements it moved stayed on screen where they were, while clicks went to their new places. They
   are drawn again now. So are the focus rings of a `Checkbox` and a `Slider` that went away, and
