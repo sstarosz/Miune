@@ -743,13 +743,21 @@ width, clipped to the viewport, and scrolled with the **horizontal wheel**
 (`WM_MOUSEHWHEEL`) or **Shift+wheel**. Its scrollbar takes 12 of the height. The demo's Volume card has a
 horizontally scrollable strip of color swatches.
 
-`Slider(value, {.min = 0, .max = 4, .steps = 3}, Modifier{}.fillMaxWidth())` is a horizontal value slider controlled by the State — clicking
-or dragging the track writes it, `Left`/`Right` arrows nudge by one step,
-`Home`/`End` jump to the ends, and with `steps > 0` the value snaps to
-`steps + 2` evenly spaced positions. It is focusable (Tab traversal draws a
-ring around the thumb), and the owning section is subscribed to the value so
-drag changes recompose exactly that section. The demo's Volume card shows a
-live percentage label driven by the same state.
+`Slider` sets a number by dragging a thumb along a track. Its options have the names of
+a `NumberField`'s:
+
+```cpp slider
+Slider(volume, Modifier{}.fillMaxWidth()),            // 0 to 1
+Slider(speed, {.min = 0.5, .max = 4, .step = 0.5}),   // stops at 0.5, 1, ... 4
+Slider(speed, {.max = 4, .enabled = hasData}),        // dimmed while there is no data
+Slider(engine.power(), [](double power) { send(SetPower{power}); }, {.max = 100})
+```
+
+The value is a `State<float>` or a `State<double>`, or one kept elsewhere with what to do
+on a change. A click on the track jumps there, the arrows go to the next stop (without a
+`step`, by a twentieth of the range), `Home` and `End` to the ends. The section that built it
+is subscribed to the value, so a label beside it follows a drag. The demo's Volume card shows
+one.
 
 ## Switching a setting
 

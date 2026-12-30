@@ -119,6 +119,20 @@ Element switches(State<bool> darkMode, State<bool> smoothing, bool hasData) {
     );
 }
 
+Element sliders(State<float> volume, State<double> speed, bool hasData) {
+    struct SetPower {
+        double percent;
+    };
+    struct Engine {
+        double power() const { return 40; }
+    };
+    const Engine engine;
+    static constexpr auto send = [](SetPower) {};
+    return Column(
+#include "readme/slider.inc"
+    );
+}
+
 Element numberField(State<double> rate) {
     struct SetGain {
         double gain;

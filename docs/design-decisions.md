@@ -576,6 +576,28 @@ MenuBar(Menu("File", {MenuItem("Save", save)}), Menu("View", {MenuItem("Show gri
 - The menu of the desktop: it looks at home, but needs code for each platform, and Wayland has none.
 - `Dropdown` for actions: it chooses a value, and shows the chosen one.
 
+## A slider says how far apart its stops are
+
+```cpp
+Slider(speed, {.min = 0.5, .max = 4, .step = 0.5})    // stops at 0.5, 1, ... 4
+Slider(engine.power(), [](double power) { send(SetPower{power}); }, {.max = 100})
+```
+
+**Why**
+
+- `.step = 0.5` is what the app wants. The number of stops had to be worked out, and changed with the range.
+- The names of a `NumberField`, and a `State<double>` as there, so one value can have both.
+
+**What it gives up**
+
+- When the range is no whole number of steps, the last step is shorter: `{.max = 10, .step = 3}` stops at
+  0, 3, 6, 9 and 10. Nothing reports it.
+
+**Not chosen**
+
+- The number of stops between the ends, as in Compose: `.steps = 6` reads as six stops, and makes eight.
+- A `State<int>`: the step would have to be a whole number, and nothing at compile time can check that.
+
 ## A switch flips its own state
 
 ```cpp

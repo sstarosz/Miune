@@ -2012,45 +2012,85 @@ struct LazyColumnNode : Node {
     }
 };
 
+// The range of a Slider, and the distance between the values it stops at, from
+// min on (0: any value). The far end is a stop too, also when the last step to
+// it is shorter.
+struct SliderOptions {
+    double min = 0.0;
+    double max = 1.0;
+    double step = 0.0;
+    bool enabled = true; // false: dimmed, and takes no input
+};
+
+namespace detail {
+
+// The stops of a slider, as distances from its min.
+struct SliderStops {
+    static constexpr double kKeySteps = 20.0; // key presses from end to end without a step
+
+    double span = 0.0;
+    double step = 0.0;
+
+    double nearest(double distance) const {
+        const double inside = std::clamp(distance, 0.0, span);
+        if (step <= 0.0) return inside;
+        const double stop = std::round(inside / step) * step;
+        return stop > span || span - inside < std::abs(inside - stop) ? span : stop;
+    }
+    double after(double distance) const {
+        if (step <= 0.0) return nearest(distance + span / kKeySteps);
+        return std::min(span, (std::floor(distance / step + kSame) + 1.0) * step);
+    }
+    double before(double distance) const {
+        if (step <= 0.0) return nearest(distance - span / kKeySteps);
+        return std::max(0.0, (std::ceil(distance / step - kSame) - 1.0) * step);
+    }
+
+private:
+    // Part of a step. A float at a stop is a little off it, and still counts as at that stop.
+    static constexpr double kSame = 0.01;
+};
+
+} // namespace detail
+
 // ---------------------------------------------------------------------------
-// SliderNode — a horizontal value slider (Compose-style Slider).
+// SliderNode — a horizontal value slider.
 //
-// Controlled by a State<float> in [min, max]: clicking/dragging the track
-// writes it, arrows nudge by one step, Home/End jump to the ends. With
-// steps > 0 the value snaps to (steps + 2) evenly spaced positions (like
-// Compose's steps). The owning section is subscribed at build, so
-// changes recompose exactly that section. Focusable for Tab traversal; a
-// focus ring is drawn around the thumb.
+// A click or a drag on the track moves the value, arrows go to the next stop,
+// Home and End to the ends. The owning section is subscribed at build, so
+// changes recompose exactly that section. Focusable for Tab traversal; a focus
+// ring is drawn around the thumb.
 // ---------------------------------------------------------------------------
 struct SliderNode : Node {
     static constexpr int kTrackH = 4;    // track thickness
     static constexpr int kThumbD = 14;   // thumb diameter
     static constexpr int kMinW = 120;    // default minimum width
 
-    State<float> value;
-    float minV = 0.f;
-    float maxV = 1.f;
-    int steps = 0;
+    std::function<double()> current;
+    std::function<void(double)> onChange;
+    SliderOptions options;
     Color trackColor;
     Color fillColor;
     Color thumbColor;
     Color focusColor;
 
-    SliderNode(Modifier m, State<float> v,
-               float min_ = 0.f, float max_ = 1.f, int steps_ = 0,
+    SliderNode(Modifier m,
+               std::function<double()> current_,
+               std::function<void(double)> onChange_,
+               SliderOptions options_ = {},
                Color trackColor_ = currentTheme().trackOff,
                Color fillColor_ = currentTheme().primary,
                Color thumbColor_ = currentTheme().primary,
                Color focusColor_ = currentTheme().primary)
         : Node(NodeKind::Slider, std::move(m)),
-          value(std::move(v)), minV(min_), maxV(max_), steps(steps_),
+          current(std::move(current_)), onChange(std::move(onChange_)), options(options_),
           trackColor(trackColor_), fillColor(fillColor_),
           thumbColor(thumbColor_), focusColor(focusColor_) {
         // Subscribe the owning group to the value (see TextFieldNode).
-        (void)value.value();
+        (void)current();
     }
 
-    bool isFocusable() const override { return true; }
+    bool isFocusable() const override { return options.enabled; }
 
     // The thumb's travel range (left..right edge of the track, so the thumb
     // stays fully inside).
@@ -2061,29 +2101,19 @@ struct SliderNode : Node {
         return bounds.right() - mod.padRight() - kThumbD / 2;
     }
 
-    // Value for a click/drag x (clamped to the track, snapped to steps).
-    float valueFromX(int x) const {
+    double valueFromX(int x) const {
         const int lo = trackLo();
         const int hi = std::max(lo + 1, trackHi());
-        const float t = std::clamp(static_cast<float>(x - lo) /
-                                       static_cast<float>(hi - lo),
-                                   0.f, 1.f);
-        float v = minV + t * (maxV - minV);
-        if (steps > 0) {
-            const float pos =
-                std::round(t * static_cast<float>(steps + 1));
-            v = minV + pos * (maxV - minV) / static_cast<float>(steps + 1);
-        }
-        return v;
+        const detail::SliderStops all = stops();
+        return valueAt(all.nearest(all.span * (x - lo) / (hi - lo)));
     }
 
     void applyConfig(const Node& src) override {
         Node::applyConfig(src);
         const auto& o = static_cast<const SliderNode&>(src);
-        value = o.value;
-        minV = o.minV;
-        maxV = o.maxV;
-        steps = o.steps;
+        current = o.current;
+        onChange = o.onChange;
+        options = o.options;
         trackColor = o.trackColor;
         fillColor = o.fillColor;
         thumbColor = o.thumbColor;
@@ -2108,35 +2138,29 @@ struct SliderNode : Node {
         // Only jump the value when focus came from a real click ON the
         // slider; Tab focus passes a far-away sentinel point.
         if (y < bounds.y || y > bounds.bottom()) return;
-        value.set(valueFromX(x));   // click jumps the value
+        change(valueFromX(x));   // click jumps the value
     }
 
     void onDrag(Composer& comp, int x, int) override {
         (void)comp;
-        value.set(valueFromX(x));   // drag scrubs the value
+        change(valueFromX(x));   // drag scrubs the value
     }
 
     bool handleKeyDown(const KeyEvent& e, Composer&) override {
-        const float span = maxV - minV;
-        const float stepSize = steps > 0
-                                   ? span / static_cast<float>(steps + 1)
-                                   : span / 20.f;
         switch (e.key) {
             case Key::Left:
             case Key::Down:
-                value.set(std::clamp(value.value() - stepSize,
-                                      std::min(minV, maxV), std::max(minV, maxV)));
+                change(valueAt(stops().before(distance())));
                 return true;
             case Key::Right:
             case Key::Up:
-                value.set(std::clamp(value.value() + stepSize,
-                                      std::min(minV, maxV), std::max(minV, maxV)));
+                change(valueAt(stops().after(distance())));
                 return true;
             case Key::Home:
-                value.set(minV);
+                change(options.min);
                 return true;
             case Key::End:
-                value.set(maxV);
+                change(options.max);
                 return true;
             default:
                 return false;
@@ -2147,10 +2171,8 @@ struct SliderNode : Node {
         const int pl = mod.padLeft(), pr = mod.padRight();
         const int trackW = std::max(0, bounds.w - pl - pr);
         const int trackY = bounds.y + (bounds.h - kTrackH) / 2;
-        const float span = maxV - minV;
-        const float t = span <= 0.f
-                            ? 0.f
-                            : std::clamp((value.value() - minV) / span, 0.f, 1.f);
+        const double span = stops().span;
+        const float t = span <= 0.0 ? 0.f : static_cast<float>(distance() / span);
         // Travel is non-negative by construction, so the thumb always lands
         // inside [trackLo, trackHi] — no std::clamp over runtime bounds.
         const int travel = std::max(0, trackW - kThumbD);
@@ -2158,24 +2180,49 @@ struct SliderNode : Node {
                            static_cast<int>(t * static_cast<float>(travel));
         const int trackLeft = bounds.x + pl;
 
-        cv.fillRoundedRect(Rect{trackLeft, trackY, trackW, kTrackH},
-                           static_cast<float>(kTrackH) / 2.f, trackColor);
-        if (thumbX > trackLeft) {
-            cv.fillRoundedRect(Rect{trackLeft, trackY, thumbX - trackLeft, kTrackH},
-                               static_cast<float>(kTrackH) / 2.f, fillColor);
+        // A dimmed thumb lets through what is under it, so the track ends beside it.
+        const int underThumb = options.enabled ? 0 : kThumbD / 2;
+        const int restLeft = options.enabled ? trackLeft : thumbX + underThumb;
+        if (trackLeft + trackW > restLeft) {
+            cv.fillRoundedRect(Rect{restLeft, trackY, trackLeft + trackW - restLeft, kTrackH},
+                               static_cast<float>(kTrackH) / 2.f, dim(trackColor));
+        }
+        if (thumbX - underThumb > trackLeft) {
+            cv.fillRoundedRect(Rect{trackLeft, trackY, thumbX - underThumb - trackLeft, kTrackH},
+                               static_cast<float>(kTrackH) / 2.f, dim(fillColor));
         }
         const int thumbY = bounds.y + (bounds.h - kThumbD) / 2;
         const Color thumb =
-            pressed ? darken(thumbColor, 0.15f)
-                    : hovered ? lighten(thumbColor, 0.08f) : thumbColor;
+            pressed && options.enabled ? darken(thumbColor, 0.15f)
+                    : hovered && options.enabled ? lighten(thumbColor, 0.08f) : thumbColor;
         cv.fillRoundedRect(Rect{thumbX - kThumbD / 2, thumbY, kThumbD, kThumbD},
-                           static_cast<float>(kThumbD) / 2.f, thumb);
-        if (focused) {
+                           static_cast<float>(kThumbD) / 2.f, dim(thumb));
+        if (focused && options.enabled) {
             cv.strokeRoundedRect(
                 Rect{thumbX - kThumbD / 2 - 3, thumbY - 3, kThumbD + 6,
                      kThumbD + 6},
                 static_cast<float>(kThumbD + 6) / 2.f, 2.f, focusColor);
         }
+    }
+
+private:
+    Color dim(Color color) const {
+        return options.enabled ? color
+                               : color.withAlpha(static_cast<uint8_t>(color.a * 45 / 100));
+    }
+    detail::SliderStops stops() const {
+        return {std::abs(options.max - options.min), options.step};
+    }
+    double distance() const {
+        const double fromMin = options.max < options.min ? options.min - current()
+                                                         : current() - options.min;
+        return std::clamp(fromMin, 0.0, stops().span);
+    }
+    double valueAt(double fromMin) const {
+        return options.max < options.min ? options.min - fromMin : options.min + fromMin;
+    }
+    void change(double value) {
+        if (options.enabled && onChange && value != current()) onChange(value);
     }
 };
 
@@ -2476,8 +2523,11 @@ inline void TextArea(ComposeScope& s, State<std::string> value,
 }
 
 inline void Slider(ComposeScope& s, State<float> value, const Modifier& m = {},
-                   float min = 0.f, float max = 1.f, int steps = 0) {
-    s.emit<SliderNode>(m, std::move(value), min, max, steps);
+                   SliderOptions options = {}) {
+    s.emit<SliderNode>(m,
+                       [value]() -> double { return value.value(); },
+                       [value](double v) { value.set(static_cast<float>(v)); },
+                       options);
 }
 
 } // namespace v1

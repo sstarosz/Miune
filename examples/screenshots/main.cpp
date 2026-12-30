@@ -10,6 +10,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <optional>
 #include <string>
@@ -483,6 +484,29 @@ std::vector<Scene> Scenes() {
                             Button("Grid", [] {},
                                    {.style = ButtonStyle::Secondary, .selected = true},
                                    Modifier{}.align(Alignment::TopEnd).height(22))));
+         }},
+        {"sliders", 420, 130,
+         [] {
+             auto volume = watch(0.3);
+             auto speed = watch(2.5);
+             const auto setting = [](const char* label, Element control, std::string value) {
+                 return Row(Modifier{}.fillMaxWidth().padding(0, 6),
+                            Text(label, Modifier{}.width(80)),
+                            std::move(control),
+                            Text(value, {.color = currentTheme().textSecondary},
+                                 Modifier{}.width(80).padding(12, 0, 0, 0)));
+             };
+             return Column(Modifier{}.fillMaxWidth(),
+                           setting("Volume", Slider(volume, Modifier{}.weight(1).padding(0, 4)),
+                                   std::format("{:.0f}%", volume.value() * 100)),
+                           setting("Speed",
+                                   Slider(speed, {.min = 0.5, .max = 4, .step = 0.5},
+                                          Modifier{}.weight(1).padding(0, 4)),
+                                   std::format("{:.1f}x", speed.value())),
+                           setting("Smoothing",
+                                   Slider(volume, {.enabled = false},
+                                          Modifier{}.weight(1).padding(0, 4)),
+                                   "no data"));
          }},
         {"number-field", 420, 170,
          [] {

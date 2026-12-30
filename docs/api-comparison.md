@@ -152,7 +152,7 @@ references in handlers or sections, they run after the function has returned.
 | `Text("hi", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ...)` | `Text("hi", {.font = Font{"Segoe UI", 20, FontWeight::Bold}, .color = color})` |
 | `Button(onClick = { }) { Text("Go") }` | `Button("Go", Modifier{}.clickable(fn))` (label, not content) |
 | `Switch(checked = c, onCheckedChange = { })` | `Switch(state)`, or `Switch(c, onChange)` |
-| `Slider(value, onValueChange, steps)` | `Slider(valueState, {.min = .., .max = .., .steps = ..}, m)` (controlled, snaps to steps) |
+| `Slider(value, onValueChange, steps)` | `Slider(state, {.min = .., .max = .., .step = ..}, m)` |
 | `ExposedDropdownMenuBox { ... DropdownMenuItem(...) }` | `Dropdown(index, {"A", "B"}, onSelect, m)`, or `Dropdown(indexState, {"A", "B"}, m)` |
 | `SingleChoiceSegmentedButtonRow { SegmentedButton(...) }` | `SegmentedButtons(index, {"A", "B"}, onSelect, m)`, or with `indexState` |
 | `Column(Modifier.selectableGroup()) { RadioButton(...) }` | `RadioGroup(index, {"A", "B"}, onSelect, m)`, or with `indexState` |
