@@ -187,8 +187,7 @@ inline Element sidePanelBar(const SidePanelOptions& o, bool open, std::function<
                         .key("side panel bar") // the same node as the panel comes and goes
                         .background(t.surface)
                         .clickable(std::move(toggle))
-                        .hoverBackground(t.text.withAlpha(14))
-                        .cursor(Cursor::Hand),
+                        .hoverBackground(t.text.withAlpha(14)),
                     [title = o.title, open, atLeft, t](DrawScope& d) {
                         const auto w = static_cast<float>(d.width());
                         const auto h = static_cast<float>(d.height());

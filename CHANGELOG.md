@@ -41,6 +41,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Checkbox and SidePanel pointer:** the mouse pointer over a `Checkbox` and over the bar of a
+  `SidePanel` is the arrow, as over a `Button`; it was a hand.
 - **`LaunchedEffect(0, block)` is now `startSectionCoroutine(block)`**, and the block returns a
   `SectionCoroutine` instead of an `Effect`. The name says that it is not a thread, next to
   `startSectionThread`. The header is `miune/core/section_coroutine.hpp`. In a `Composer`,
