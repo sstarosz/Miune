@@ -10,6 +10,7 @@
 // Text of one direction is laid out in full. In mixed text whole runs are
 // ordered by the direction of the first letter; there is no complete Unicode
 // bidirectional algorithm.
+#include "text_cache.hpp"
 #include "text_engine.hpp"
 
 #include <fontconfig/fontconfig.h>
@@ -181,6 +182,7 @@ struct TextEngine::Impl {
     std::unordered_map<std::string, int> faceByFile; // "file#index#variations"
     std::unordered_map<std::string, FontChoice> choices;
     BufferPtr buffer;
+    TextCache<std::vector<Line>> shaped;
     float dpiScale = 1.f;
     TextRenderParams params;
     bool systemSubpixel = false; // the user's smoothing uses the R, G, B stripes
@@ -193,6 +195,9 @@ struct TextEngine::Impl {
     std::vector<Run> itemize(FontChoice& choice, std::string_view line);
     Line shapeLine(FontChoice& choice, std::string_view line, float size);
     std::vector<Line> shape(std::string_view text, const Font& font);
+    const std::vector<Line>& linesOf(std::string_view text, const Font& font) {
+        return shaped.at(text, font, [&] { return shape(text, font); });
+    }
 };
 
 FontChoice& TextEngine::Impl::choiceFor(const Font& font) {
@@ -443,7 +448,7 @@ Size TextEngine::measure(std::string_view text, const Font& font) {
     if (!ok() || text.empty()) return {};
     float width = 0;
     float height = 0;
-    for (const Line& line : impl_->shape(text, font)) {
+    for (const Line& line : impl_->linesOf(text, font)) {
         width = std::max(width, line.width);
         height += line.height;
     }
@@ -457,7 +462,7 @@ bool TextEngine::layout(std::string_view text, const Font& font, Point at, float
     const auto size = static_cast<std::uint32_t>(
         std::clamp(std::lround(font.size * pixels * 64.f), 1L, static_cast<long>(kSizeMask)));
     float top = at.y;
-    for (const Line& line : impl_->shape(text, font)) {
+    for (const Line& line : impl_->linesOf(text, font)) {
         for (const ShapedGlyph& glyph : line.glyphs) {
             const float x = (at.x + glyph.x) * pixels + offset.x * impl_->dpiScale;
             const float y = (top + line.ascent + glyph.y) * pixels + offset.y * impl_->dpiScale;

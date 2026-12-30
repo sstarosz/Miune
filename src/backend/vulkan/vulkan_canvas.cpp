@@ -2270,11 +2270,23 @@ Size VulkanCanvas::measureText(std::string_view text, const Font& font) {
 void VulkanCanvas::drawText(std::string_view text, const Font& font, Color c,
                             Point at) {
     if (!impl_ || !impl_->frameActive || !impl_->textEngine.ok()) return;
+    if (impl_->emptyClipLevels > 0) {
+        return;
+    }
     const Affine2D& m = transform();
     const float dpi = impl_->dpiScale;
     const float em = font.size * dpi;   // physical px, before the transform
     float scale = m.scaleFactor();
     if (!(em * scale >= 1.f) || !std::isfinite(scale)) return;   // too small to see
+    // Out of sight, such as scrolled away; letters may reach a little out of the
+    // box that is measured.
+    const Size box = impl_->textEngine.measure(text, font);
+    const RectF reach{at.x - font.size, at.y - font.size,
+                      static_cast<float>(box.w) + 2.f * font.size,
+                      static_cast<float>(box.h) + 2.f * font.size};
+    if (m.bounds(reach).intersected(impl_->currentClip).empty()) {
+        return;
+    }
     const bool upright = m.b == 0.f && m.c == 0.f && m.a == m.d && m.a > 0.f &&
                          em * scale <= kMaxGlyphEm;
     auto& placed = impl_->placed;
