@@ -124,6 +124,15 @@ so an idle window costs **zero** GPU work.
          DialogButton("Cancel"),
          DialogButton("Delete", deleteRoute, ButtonStyle::Danger))
   ```
+- **Menu bar** — the menus of a window, in a strip at its top. While one is open,
+  the pointer and the Left and Right keys go to the next. A click on it leaves
+  the focus in the text:
+  ```cpp menu-bar
+  MenuBar(Menu("File",
+               {MenuItem("Save", save, {.shortcut = Mods::Ctrl + Key::S}),
+                MenuItem("Close", close)}),
+          Menu("View", {MenuItem("Show grid", gridShown)}))
+  ```
 - **Menus** — `MenuButton` opens a menu below it, and `Modifier::contextMenu` one on
   a right click, the menu key or Shift+F10. A shortcut is written once: the menu
   shows it and it works while the menu is closed (for a context menu, while its

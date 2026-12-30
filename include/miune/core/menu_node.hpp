@@ -17,12 +17,21 @@
 namespace miune {
 inline namespace v1 {
 
+namespace detail {
+// Of the texts in a menu and a menu bar: a little smaller than the page.
+inline Font menuFont(const Theme& theme) {
+    Font font = theme.bodyFont;
+    font.size -= 1.f;
+    return font;
+}
+} // namespace detail
+
 // Not in the tree: the Composer owns it while it is open. The functions that
 // use the Composer are defined in composer.hpp.
 class MenuNode : public Node {
 public:
     // Opens at a point or, without one, below the owner.
-    MenuNode(std::vector<MenuItem> items, Theme theme, const Node& owner, std::optional<Point> at)
+    MenuNode(std::vector<MenuItem> items, Theme theme, Node& owner, std::optional<Point> at)
         : Node(NodeKind::Menu, {}), m_items(std::move(items)), m_theme(std::move(theme)),
           m_owner(owner), m_at(at) {}
 
@@ -46,7 +55,7 @@ public:
             x = x + w > window.w ? x - w : x;
             y = y + h > window.h ? y - h : y;
         } else {
-            const Rect anchor = m_owner.bounds;
+            const Rect anchor = m_owner.menuAnchor();
             x = anchor.x;
             y = anchor.bottom() + kGap;
             if (y + h > window.h && anchor.y - kGap - h >= 0) {
@@ -104,7 +113,7 @@ private:
 
     std::vector<MenuItem> m_items;
     Theme m_theme;
-    const Node& m_owner;
+    Node& m_owner;
     std::optional<Point> m_at;
     int m_width = 0;
     int m_textHeight = 0;
@@ -115,10 +124,11 @@ private:
     int m_hoverX = -1;
     int m_hoverY = -1;
 
+    Font font() const { return detail::menuFont(m_theme); }
     int count() const { return static_cast<int>(m_items.size()); }
     const MenuItem& itemOf(int index) const { return m_items[static_cast<std::size_t>(index)]; }
     int heightOf(const MenuItem& item) const {
-        return item.divider ? kDividerHeight : m_textHeight + 12;
+        return item.divider ? kDividerHeight : m_textHeight + 8;
     }
     int contentHeight() const {
         int height = 0;
@@ -183,12 +193,12 @@ private:
                             dim(m_theme.primary),
                             {.width = 2.f, .join = StrokeJoin::Round, .cap = StrokeCap::Round});
         }
-        cv.drawText(item.label, m_theme.bodyFont, dim(m_theme.text), row.x + m_labelX, textY);
+        cv.drawText(item.label, font(), dim(m_theme.text), row.x + m_labelX, textY);
         const std::string keys = item.options.shortcut.text();
         if (!keys.empty()) {
-            const int keysWidth = cv.measureText(keys, m_theme.bodyFont).w;
+            const int keysWidth = cv.measureText(keys, font()).w;
             cv.drawText(keys,
-                        m_theme.bodyFont,
+                        font(),
                         dim(m_theme.textSecondary),
                         row.right() - kTextX - keysWidth,
                         textY);

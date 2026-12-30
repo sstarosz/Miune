@@ -1450,7 +1450,11 @@ inline void Composer::clearInteraction(Node* n) {
     std::erase(overNodes_, n);
     if (focusedNode_ == n) focusedNode_ = nullptr;
     if (focusAfterLayout_ == n) focusAfterLayout_ = nullptr;
-    if (popupNode_ == n || menuOwner_ == n) closePopup();
+    if (menuOwner_ == n) {
+        menuOwner_ = nullptr; // it may be half destroyed: closePopup must not call it
+        closePopup();
+    }
+    if (popupNode_ == n) closePopup();
     for (OpenModal& modal : modals_) {
         if (modal.node == n) modal.node = nullptr;
         if (modal.focusBefore == n) modal.focusBefore = nullptr;
@@ -1485,14 +1489,17 @@ inline void Composer::openPopup(Node& n) {
     repaintPending_ = true;
 }
 
-// Also called while the node is being destroyed: must not touch it.
+// Also called while the popup's node is being destroyed: must not touch it.
 inline void Composer::closePopup() {
     if (!popupNode_) return;
     popupNode_ = nullptr;
     markDamage(popupRect_);
     popupRect_ = {};
     repaintPending_ = true;
-    menuOwner_ = nullptr;
+    if (Node* owner = std::exchange(menuOwner_, nullptr)) {
+        owner->onMenuClosed();
+        markDamage(*owner);
+    }
     if (menu_) {
         closedMenu_ = std::move(menu_);
         clearInteraction(closedMenu_.get());
@@ -1514,6 +1521,7 @@ inline void Composer::openMenu(Node& owner, std::vector<MenuItem> items, Theme t
         menu_->highlightFirst();
     }
     menuOwner_ = &owner;
+    markDamage(owner);
     popupNode_ = menu_.get();
     placePopup();
     repaintPending_ = true;
@@ -1552,14 +1560,14 @@ inline bool Composer::openFocusedContextMenu() {
 
 // menu_node.hpp deferred definitions
 inline void MenuNode::measureItems(Composer& comp) {
-    m_textHeight = comp.measureText("Ag", m_theme.bodyFont).h;
+    m_textHeight = comp.measureText("Ag", font()).h;
     int labels = 0;
     int shortcuts = 0;
     for (const MenuItem& item : m_items) {
-        labels = std::max(labels, comp.measureText(item.label, m_theme.bodyFont).w);
+        labels = std::max(labels, comp.measureText(item.label, font()).w);
         const std::string keys = item.options.shortcut.text();
         if (!keys.empty()) {
-            shortcuts = std::max(shortcuts, comp.measureText(keys, m_theme.bodyFont).w + kShortcutGap);
+            shortcuts = std::max(shortcuts, comp.measureText(keys, font()).w + kShortcutGap);
         }
         if (item.checked) {
             m_labelX = kTextX + kCheckWidth;
@@ -1601,6 +1609,8 @@ inline bool MenuNode::handleKeyDown(const KeyEvent& e, Composer& comp) {
             return true;
         case Key::Down: m_current = nextItem(m_current, 1); break;
         case Key::Up: m_current = nextItem(m_current, -1); break;
+        case Key::Left: m_owner.onMenuSideKey(comp, -1); return true;
+        case Key::Right: m_owner.onMenuSideKey(comp, 1); return true;
         case Key::Home: m_current = nextItem(-1, 1); break;
         case Key::End: m_current = nextItem(-1, -1); break;
         default: return !e.alt();   // Alt+F4 stays the window's
@@ -2371,6 +2381,10 @@ inline void Composer::handleMouseMove(int x, int y, Mods mods) {
         }
         return;
     }
+    if (menu_ && menuOwner_ && !mouseDown_ && !popupRect_.contains(x, y) &&
+        menuOwner_->bounds.contains(x, y)) {
+        menuOwner_->onPointerBesideMenu(*this, x, y);
+    }
     updatePointerOver(false);
     Node* n = hitTest(x, y);
     if (n != hoverNode_) {
@@ -2434,6 +2448,10 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
     if (!left && (pressedNode_ || scrollbarNode_)) return;   // busy with the left one
     if (popupNode_) {
         if (!popupRect_.contains(x, y)) {
+            if (left && menu_ && menuOwner_ && menuOwner_->bounds.contains(x, y) &&
+                menuOwner_->onPressBesideMenu(*this, x, y)) {
+                return;
+            }
             closePopup();
             if (const auto* region = button == PointerButton::Right ? contextMenuAt(x, y) : nullptr)
                 openContextMenu(*region, x, y);
@@ -2487,7 +2505,9 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
     if (n) {
         // A click on a focusable/clickable widget moves focus (text widgets
         // also place their caret).
-        focusNode(n, x, y);
+        if (n->takesFocusOnClick()) {
+            focusNode(n, x, y);
+        }
         pressedNode_ = n;
         n->pressed = true;
         markDamage(*n);

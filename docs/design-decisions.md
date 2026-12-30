@@ -467,6 +467,7 @@ MenuButton("Route",
             MenuDivider(),
             MenuItem("Delete...", askDelete)})
 Text(route.name, Modifier{}.contextMenu({MenuItem("Rename...", rename)}))
+MenuBar(Menu("File", {MenuItem("Save", save)}), Menu("View", {MenuItem("Show grid", gridShown)}))
 ```
 
 **Why**
@@ -474,7 +475,7 @@ Text(route.name, Modifier{}.contextMenu({MenuItem("Rename...", rename)}))
 - The shortcut is written once: the menu shows it, and it works while the menu is closed.
 - `MenuItem("Show grid", gridShown)` takes the state, so the check mark can't differ from it.
 - `Mods::Ctrl + Key::S` is checked by the compiler, a string `"Ctrl+S"` is not.
-- The same list serves a `MenuButton` and a right click.
+- The same list serves a `MenuButton`, a right click and a `Menu` of a `MenuBar`.
 
 **What it gives up**
 
@@ -486,5 +487,7 @@ Text(route.name, Modifier{}.contextMenu({MenuItem("Rename...", rename)}))
 
 - Any `Element` as an item: a menu could hold a slider, but each app would draw its own lines,
   shortcuts and check marks.
+- A `Row` of `MenuButton`s as the menu bar: it looks like drop-down buttons, a click takes the
+  focus out of the text, and an open menu can't follow the pointer to the next one. `MenuBar` does.
 - The menu of the desktop: it looks at home, but needs code for each platform, and Wayland has none.
 - `Dropdown` for actions: it chooses a value, and shows the chosen one.

@@ -66,8 +66,8 @@ struct MenuButtonNode : ButtonNode {
 //               MenuItem("Delete...", askDelete)})
 //
 // The shortcuts of its items work while the menu is closed, like
-// Modifier::shortcut. For a menu bar, put some in a Row with ButtonStyle::Text.
-// For the menu of a right click, see Modifier::contextMenu.
+// Modifier::shortcut. For the menus of a window, see MenuBar; for the menu of a
+// right click, see Modifier::contextMenu.
 inline Element MenuButton(std::string_view label,
                           std::vector<MenuItem> items,
                           ButtonStyle style = ButtonStyle::Secondary,

@@ -23,7 +23,7 @@ enum class NodeKind : uint8_t {
     Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
     ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
     SegmentedButtons, RadioGroup, Image, TabRow, Table, Grid, Checkbox, SidePanel, MenuButton,
-    Menu, Dialog
+    Menu, MenuBar, Dialog
 };
 
 // Base class for every widget instance.
@@ -74,6 +74,8 @@ public:
     // measurement). Return true from the handlers when the input was
     // consumed (a repaint is scheduled).
     virtual bool isFocusable() const { return false; }
+    // False: a click leaves the focus where it is, and only Tab moves it here.
+    virtual bool takesFocusOnClick() const { return true; }
     // While true, Tab moves only through the elements inside this node, such
     // as a panel open over the rest of the window.
     virtual bool keepsFocus() const { return false; }
@@ -142,6 +144,30 @@ public:
         return {};
     }
     virtual void drawPopup(Canvas& cv) { (void)cv; }
+
+    // ---- for a node that opened a menu with Composer::openMenu --------------
+    // The menu goes below this, or above it where there is no room.
+    virtual Rect menuAnchor() const { return bounds; }
+    // While its menu is open, the pointer moved over the node.
+    virtual void onPointerBesideMenu(Composer& comp, int x, int y) {
+        (void)comp;
+        (void)x;
+        (void)y;
+    }
+    // While its menu is open, the node was pressed. Return true to keep a menu
+    // open; it closes otherwise.
+    virtual bool onPressBesideMenu(Composer& comp, int x, int y) {
+        (void)comp;
+        (void)x;
+        (void)y;
+        return false;
+    }
+    // Left (-1) or Right (1) was pressed in its menu.
+    virtual void onMenuSideKey(Composer& comp, int step) {
+        (void)comp;
+        (void)step;
+    }
+    virtual void onMenuClosed() {}
 
     // ---- scroll containers ------------------------------------------------
     // A scroll container pushes a viewport clip around its content group's

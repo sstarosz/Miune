@@ -1,4 +1,4 @@
-// Miune — tests for MenuButton, Modifier::contextMenu and Shortcut.
+// Miune — tests for MenuButton, MenuBar, Modifier::contextMenu and Shortcut.
 
 #include <cstdio>
 #include <stdexcept>
@@ -6,6 +6,7 @@
 
 #include "miune/core/element.hpp"
 #include "miune/core/menu.hpp"
+#include "miune/core/menu_bar.hpp"
 #include "miune/core/state.hpp"
 #include "miune/testing/recording_canvas.hpp"
 
@@ -224,6 +225,117 @@ void test_context_menu() {
     std::printf("ok: a right click opens the menu of an element\n");
 }
 
+struct BarScene {
+    Log log;
+    State<std::string> text{std::string()};
+    State<bool> barShown{true};
+    Scene scene;
+
+    BarScene()
+        : scene(elementRoot([log = log, text = text, barShown = barShown]() -> Element {
+                    return Column(
+                        Modifier{}.fillMaxWidth().fillMaxHeight(),
+                        If(barShown,
+                           MenuBar(Menu("File",
+                                        {MenuItem("Save",
+                                                  log.pick("save"),
+                                                  {.shortcut = Mods::Ctrl + Key::S})}),
+                                   Menu("View", {MenuItem("Zoom", log.pick("zoom"))}),
+                                   Menu("None", {}))),
+                        TextField(text, Modifier{}.fillMaxWidth()));
+                }),
+                400,
+                300) {}
+
+    void press(Key key, Mods mods = {}) {
+        scene.composer.handleKeyDown(key, mods);
+        scene.frame();
+    }
+    void click(std::string_view name) {
+        CHECK(scene.clickText(name));
+        scene.frame();
+    }
+    void moveTo(std::string_view name) {
+        const DrawCall* call = scene.canvas.findText(name);
+        CHECK(call);
+        if (call) {
+            scene.composer.handleMouseMove(static_cast<int>(call->rect.x) + 2,
+                                           static_cast<int>(call->rect.y) + 2);
+            scene.frame();
+        }
+    }
+    bool shows(std::string_view name) { return scene.canvas.findText(name) != nullptr; }
+};
+
+void test_bar_mouse() {
+    BarScene b;
+    b.moveTo("View"); // nothing is open yet
+    CHECK(!b.shows("Zoom"));
+    b.click("File");
+    CHECK(b.shows("Save"));
+    b.moveTo("View");
+    CHECK(b.shows("Zoom") && !b.shows("Save"));
+    b.click("View"); // opened on the way to this click: stays
+    CHECK(b.shows("Zoom"));
+    b.click("View");
+    CHECK(!b.shows("Zoom"));
+    b.moveTo("File");
+    CHECK(!b.shows("Save"));
+    b.click("View");
+    b.click("Zoom");
+    CHECK(b.log.picked.value() == "zoom ");
+    CHECK(!b.shows("Zoom"));
+    b.click("File");
+    b.moveTo("None"); // it has no items
+    CHECK(!b.shows("Save"));
+    CHECK(!b.scene.composer.popupNode());
+    std::printf("ok: an open menu of a bar follows the pointer\n");
+}
+
+void test_bar_keeps_focus() {
+    BarScene b;
+    b.scene.click(200, 40);
+    b.scene.frame();
+    CHECK(b.scene.composer.focusedNode()->kind == NodeKind::TextField);
+    b.click("File");
+    b.press(Key::Escape);
+    b.click("View");
+    b.click("Zoom");
+    CHECK(b.scene.composer.focusedNode()->kind == NodeKind::TextField);
+    b.scene.composer.handleText("a");
+    CHECK(b.text.value() == "a");
+    b.press(Key::S, Mods::Ctrl); // with the menus closed
+    CHECK(b.log.picked.value() == "zoom save ");
+    std::printf("ok: a click on a menu bar leaves the focus in the text\n");
+}
+
+void test_bar_keyboard() {
+    BarScene b;
+    b.press(Key::Tab);
+    CHECK(b.scene.composer.focusedNode()->kind == NodeKind::MenuBar);
+    b.press(Key::Down);
+    CHECK(b.shows("Save"));
+    b.press(Key::Right);
+    CHECK(b.shows("Zoom") && !b.shows("Save"));
+    b.press(Key::Enter);
+    CHECK(b.log.picked.value() == "zoom ");
+    b.press(Key::Left);
+    b.press(Key::Enter);
+    b.press(Key::Enter);
+    CHECK(b.log.picked.value() == "zoom save ");
+    std::printf("ok: the keyboard goes along a menu bar\n");
+}
+
+void test_bar_goes_away() {
+    BarScene b;
+    b.click("File");
+    b.barShown = false;
+    b.scene.frame();
+    CHECK(!b.shows("Save"));
+    CHECK(!b.scene.composer.popupNode());
+    std::printf("ok: a menu closes when its bar goes away\n");
+}
+
 void test_low_window_scrolls() {
     Log log;
     Scene scene(elementRoot([log]() -> Element {
@@ -268,6 +380,10 @@ int main() {
     test_keyboard();
     test_shortcut_while_closed();
     test_context_menu();
+    test_bar_mouse();
+    test_bar_keeps_focus();
+    test_bar_keyboard();
+    test_bar_goes_away();
     test_low_window_scrolls();
     test_failing_action();
     std::printf("%d passed, %d failed\n", g_runner.passed, g_runner.failed);

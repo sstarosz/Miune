@@ -121,6 +121,12 @@ Element menus(std::function<void()> save, bool changed, State<bool> gridShown,
     );
 }
 
+Element menuBar(std::function<void()> save, std::function<void()> close, State<bool> gridShown) {
+    return Column(
+#include "readme/menu-bar.inc"
+    );
+}
+
 Element dialog(State<bool> asking, std::function<void()> deleteRoute) {
     return Column(
 #include "readme/dialog.inc"

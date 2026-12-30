@@ -427,16 +427,34 @@ std::vector<Scene> Scenes() {
                                     MenuItem("Show grid", grid, {.shortcut = Key::G}),
                                     MenuItem("Show page numbers", names),
                                     MenuDivider(),
-                                    MenuItem("Delete...", none, {.shortcut = Key::Delete})}),
-                        Spacer(Modifier{}.width(8)),
-                        MenuButton("View", {MenuItem("Whole page", none)}, ButtonStyle::Text),
-                        MenuButton("Help", {MenuItem("Shortcuts", none)}, ButtonStyle::Text));
+                                    MenuItem("Delete...", none, {.shortcut = Key::Delete})}));
          },
          // Opened, with the pointer over an item.
          [](OffscreenView& v) {
              v.click(16 + 30, 16 + 14);
              v.frame();
              v.composer().handleMouseMove(16 + 60, 16 + 130);
+         }},
+        {"menu-bar", 480, 260,
+         [] {
+             const auto none = [] {};
+             auto dark = watch(false);
+             return Column(
+                 Modifier{}.fillMaxWidth(),
+                 MenuBar(Menu("File",
+                              {MenuItem("Save", none, {.shortcut = Mods::Ctrl + Key::S}),
+                               MenuItem("Back to the saved text", none,
+                                        {.shortcut = Mods::Ctrl + Key::R, .enabled = false}),
+                               MenuDivider(),
+                               MenuItem("Clear...", none)}),
+                         Menu("View", {MenuItem("Dark", dark)}),
+                         Menu("Help", {MenuItem("About", none)})));
+         },
+         // The first menu open, with the pointer over an item.
+         [](OffscreenView& v) {
+             v.click(16 + 20, 16 + 14);
+             v.frame();
+             v.composer().handleMouseMove(16 + 60, 16 + 45);
          }},
         {"context-menu", 640, 320, [] { return DocumentList(false); },
          // A right click on the second document.

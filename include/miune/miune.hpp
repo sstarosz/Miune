@@ -23,6 +23,7 @@
 #include "miune/core/key.hpp"
 #include "miune/core/layout.hpp"
 #include "miune/core/menu.hpp"
+#include "miune/core/menu_bar.hpp"
 #include "miune/core/menu_item.hpp"
 #include "miune/core/mesh.hpp"
 #include "miune/core/modifier.hpp"
