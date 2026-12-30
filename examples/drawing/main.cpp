@@ -191,10 +191,11 @@ static Element Screen(State<bool> dark) {
         Spacer(Modifier{}.size(0, 16)),
         Section(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
-        Text("Drag to pan, wheel to zoom, double click to reset", currentTheme().labelFont),
+        Text("Drag to pan, wheel to zoom, double click to reset",
+             {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 4)),
         Text("Drag the arrow to stop it, right click to let it fly. Amplitude:",
-             currentTheme().labelFont),
+             {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 8)),
         Slider(amplitude, Modifier{}.fillMaxWidth()));
 }

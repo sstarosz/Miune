@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include "miune/backend/offscreen.hpp"
@@ -72,6 +73,46 @@ void test_picture() {
     std::printf("ok: a picture with shapes and text\n");
 }
 
+// Real fonts: the ink of a wrapped text stays in its column, on several lines,
+// and what follows is below the last one.
+void test_text_wraps() {
+    constexpr int kColumn = 120;
+    constexpr int kWidth = 400;
+    constexpr int kHeight = 200;
+    const std::string sentence = "The ship keeps its heading until the next waypoint is reached.";
+    const auto lineBelow = [](const Bitmap& p) {   // the row of the red line under the text
+        for (int y = 0; y < p.height(); ++y) {
+            if (isRed(at(p, 0, y))) {
+                return y;
+            }
+        }
+        return -1;
+    };
+    const auto draw = [&](TextOptions options) {
+        return renderToBitmap(elementRoot([&] {
+                                  return Column(Modifier{}.width(kColumn),
+                                                Text(sentence, options),
+                                                Box(Modifier{}.size(kColumn, 4).background(red)));
+                              }),
+                              kWidth, kHeight);
+    };
+    const int one = lineBelow(draw({.maxLines = 1}));
+    const int two = lineBelow(draw({.maxLines = 2}));
+    const Bitmap all = draw({});
+    const int whole = lineBelow(all);
+    CHECK(one > 8 && std::abs(two - 2 * one) <= 1);
+    CHECK(whole > two);
+    CHECK(dark(all, 0, whole - one, kColumn, whole) > 10);      // ink on the last line
+    CHECK(dark(all, kColumn, 0, kWidth, kHeight) == 0);         // none beside the column
+    CHECK(dark(all, 0, whole + 4, kWidth, kHeight) == 0);       // none below the line
+    for (const int lines : {1, 2}) {
+        const Bitmap cut = draw({.maxLines = lines});
+        CHECK(dark(cut, 0, 0, kColumn, one * lines) > 10);
+        CHECK(dark(cut, kColumn, 0, kWidth, kHeight) == 0);
+    }
+    std::printf("ok: a text wraps, or is cut, inside of its column\n");
+}
+
 void test_popup_and_frames() {
     const State<int> choice = State(-1);
     OffscreenView view(elementRoot([choice] { return Screen(choice); }), 300, 200);
@@ -105,6 +146,7 @@ void test_save() {
 
 int main() {
     test_picture();
+    test_text_wraps();
     test_popup_and_frames();
     test_scale();
     test_save();

@@ -77,8 +77,8 @@ Screen demo() {
 Element listRow(int index) {
     return Row(Modifier{}.fillMaxWidth().padding(8, 4).hoverBackground(currentTheme().trackOff),
                Text("Item " + std::to_string(index + 1)), Spacer(Modifier{}.weight(1)),
-               Text("updated " + std::to_string(index % 60) + " min ago", currentTheme().captionFont,
-                    currentTheme().textSecondary),
+               Text("updated " + std::to_string(index % 60) + " min ago",
+                    {.font = currentTheme().captionFont, .color = currentTheme().textSecondary}),
                Button("Open", Modifier{}.clickable([] {})));
 }
 
@@ -138,13 +138,14 @@ Screen muchText() {
                 return Column(
                     Modifier{}.fillMaxWidth().fillMaxHeight().padding(12),
                     Section([value]() -> Element {
-                        return Text("Value: " + std::to_string(value.value()), currentTheme().titleFont);
+                        return Text("Value: " + std::to_string(value.value()),
+                                    {.font = currentTheme().titleFont});
                     }),
                     Row(Modifier{}.fillMaxWidth(), For(3, [](int column) -> Element {
                             return Column(Modifier{}.weight(1), For(50, [column](int line) {
                                               return Text(std::to_string(column * 50 + line) +
                                                               ". " + kSentence.substr(0, 50),
-                                                          currentTheme().captionFont);
+                                                          {.font = currentTheme().captionFont});
                                           }));
                         })));
             }),

@@ -43,6 +43,11 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Text wraps:** a `Text` with a limited width breaks between words and is as tall as its
+  lines. It stayed on one line and was drawn over what is beside it. In a `Row` that is full
+  the widest texts wrap first, and buttons keep their size.
+- **`Text(text, font, color)` is now `Text(text, {.font = font, .color = color})`.** A `Modifier`
+  alone may follow the text: `Text(text, Modifier{}.weight(1))`.
 - **Checkbox and SidePanel pointer:** the mouse pointer over a `Checkbox` and over the bar of a
   `SidePanel` is the arrow, as over a `Button`; it was a hand.
 - **`LaunchedEffect(0, block)` is now `startSectionCoroutine(block)`**, and the block returns a
@@ -91,6 +96,9 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Text that ends in "…":** `Text(name, {.maxLines = 1})`.
+- **Text to the center or the end:** `Text(name, {.align = TextAlign::Center})`. A `TableColumn`
+  takes `Center` too.
 - **Section threads:** `startSectionThread(f)` starts a thread that belongs to a section, and
   `prepareSectionThread(f)` makes one that waits for `startThread()`. The function publishes
   values, and the section reads the newest with `value()`, without a copy. The thread ends with

@@ -11,6 +11,7 @@
 // Not part of miune.hpp: include it in tests only.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -50,7 +51,7 @@ struct DrawCall {
 
 // A Canvas that draws nothing and keeps the calls, in the order they were made.
 //
-// Text is measured as charWidth per code point and lineHeight high, whatever
+// Text is measured as charWidth per code point and lineHeight a line, whatever
 // the font, so layouts are the same on every machine, but not as in a window.
 class RecordingCanvas : public Canvas {
 public:
@@ -94,10 +95,19 @@ public:
     }
     void endFrame() override {}
     Size measureText(std::string_view text, const Font&) override {
+        int widest = 0;
         int chars = 0;
-        for (const char ch : text)
+        int lines = 1;
+        for (const char ch : text) {
+            if (ch == '\n') {
+                ++lines;
+                chars = 0;
+                continue;
+            }
             chars += (static_cast<unsigned char>(ch) & 0xC0) != 0x80;   // not a UTF-8 tail
-        return {chars * charWidth, lineHeight};
+            widest = std::max(widest, chars);
+        }
+        return {widest * charWidth, lines * lineHeight};
     }
 
     void pushClip(const Rect& r) override { pushClip(RectF(r)); }

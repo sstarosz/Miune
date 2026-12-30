@@ -83,10 +83,11 @@ static Element ProgressScene(State<float> progress) {
                   .border(Colors::border).padding(16),
         Row(
             Modifier{}.fillMaxWidth(),
-            Text("Progress", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+            Text("Progress",
+                 {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
             Spacer(Modifier{}.weight(1)),
             Text(std::to_string((int)(progress * 100.f)) + "%",
-                 Font{"Segoe UI", 13}, Colors::textSecondary)
+                 {.font = Font{"Segoe UI", 13}, .color = Colors::textSecondary})
         ),
         Spacer(Modifier{}.size(0, 10)),
         Box(
@@ -257,7 +258,7 @@ static Element DarkCard() {
     return Column(
         Modifier{}.fillMaxWidth().background(currentTheme().surface)
                   .cornerRadius(12).border(currentTheme().border).padding(16),
-        Text("Dark card", currentTheme().labelFont),
+        Text("Dark card", {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 8)),
         Button("Go")
     );
@@ -307,7 +308,7 @@ static void test_dark_theme() {
 static Element TextFieldScene(State<std::string> v) {
     return Column(
         Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
-        Text("Name", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Text("Name", {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
         Spacer(Modifier{}.size(0, 6)),
         TextField(v, Modifier{}.fillMaxWidth())
     );
@@ -398,7 +399,7 @@ static void test_text_field_clips() {
 static Element TextAreaScene(State<std::string> v) {
     return Column(
         Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
-        Text("Notes", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Text("Notes", {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
         Spacer(Modifier{}.size(0, 6)),
         TextArea(v, Modifier{}.fillMaxWidth().height(90))
     );
@@ -448,8 +449,8 @@ static void test_text_area_golden() {
 static Element ScrollScene() {
     return Column(
         Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
-        Text("Scrollable list", Font{"Segoe UI", 14, FontWeight::SemiBold},
-             Colors::text),
+        Text("Scrollable list",
+             {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
         Spacer(Modifier{}.size(0, 6)),
         ScrollColumn(
             Modifier{}.fillMaxWidth().height(100)
@@ -457,7 +458,7 @@ static Element ScrollScene() {
                       .border(Colors::border),
             For(10, [](int i) -> Element {
                 return Text("Item " + std::to_string(i + 1),
-                            Font{"Segoe UI", 13}, Colors::text,
+                            {.font = Font{"Segoe UI", 13}, .color = Colors::text},
                             Modifier{}.padding(6, 4));
             }))
     );
@@ -502,7 +503,7 @@ static void test_scroll_golden() {
 static Element SliderScene(State<float> v) {
     return Column(
         Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
-        Text("Volume", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Text("Volume", {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
         Spacer(Modifier{}.size(0, 10)),
         Slider(v, Modifier{}.fillMaxWidth())
     );
@@ -532,7 +533,8 @@ static void test_slider_golden() {
 static Element ScrollRowScene() {
     return Column(
         Modifier{}.fillMaxWidth().background(Colors::background).padding(16),
-        Text("Palette", Font{"Segoe UI", 14, FontWeight::SemiBold}, Colors::text),
+        Text("Palette",
+             {.font = Font{"Segoe UI", 14, FontWeight::SemiBold}, .color = Colors::text}),
         Spacer(Modifier{}.size(0, 10)),
         ScrollRow(
             Modifier{}.fillMaxWidth().height(44).background(Colors::surface)

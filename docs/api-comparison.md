@@ -69,8 +69,8 @@ static Element CounterApp() {
 
     return Column(
         Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
-        Text("Count: " + std::to_string(count), Font{"Segoe UI", 24, FontWeight::Bold},
-             currentTheme().primary),
+        Text("Count: " + std::to_string(count),
+             {.font = Font{"Segoe UI", 24, FontWeight::Bold}, .color = currentTheme().primary}),
 
         Row(Modifier{}.fillMaxWidth(),
             Button("-1", Modifier{}.weight(1).clickable([count] { count = count - 1; })),
@@ -85,7 +85,7 @@ static Element CounterApp() {
         If(enabled,
            Box(Modifier{}.fillMaxWidth().background(Colors::success.withAlpha(0x1A))
                          .cornerRadius(10).padding(12),
-               Text("Bonus visible!", Font{"Segoe UI", 14}, Colors::success))));
+               Text("Bonus visible!", {.font = Font{"Segoe UI", 14}, .color = Colors::success}))));
 }
 ```
 
@@ -150,7 +150,7 @@ references in handlers or sections, they run after the function has returned.
 
 | Jetpack Compose | Miune |
 |-----------------|------------|
-| `Text("hi", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ...)` | `Text("hi", Font{"Segoe UI", 20, FontWeight::Bold}, color)` |
+| `Text("hi", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ...)` | `Text("hi", {.font = Font{"Segoe UI", 20, FontWeight::Bold}, .color = color})` |
 | `Button(onClick = { }) { Text("Go") }` | `Button("Go", Modifier{}.clickable(fn))` (label, not content) |
 | `Switch(checked = c, onCheckedChange = { })` | `Switch(c, Modifier{}.clickable(fn))` (controlled) |
 | `Slider(value, onValueChange, steps)` | `Slider(valueState, m, min, max, steps)` (controlled, snaps to steps) |

@@ -35,6 +35,7 @@
 #include "miune/core/number_field.hpp"
 #include "miune/core/side_panel.hpp"
 #include "miune/core/table.hpp"
+#include "miune/core/text_lines.hpp"
 #include "miune/core/theme.hpp"
 #include "miune/core/utf8.hpp"
 #include "miune/core/widgets.hpp"

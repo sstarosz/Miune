@@ -239,7 +239,8 @@ inline Element sidePanelNow(bool open,
             Modifier{}.key("side panel").background(t.surface).border(t.border),
             o.title.empty()
                 ? Element::none()
-                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title, t.labelFont, t.text)),
+                : Row(Modifier{}.fillMaxWidth().padding(12, 8), Text(o.title,
+                                                                     {.font = t.labelFont})),
             Box(Modifier{}.fillMaxWidth().weight(1).padding(12, 4, 12, 12),
                 Element(std::move(content)))));
     }

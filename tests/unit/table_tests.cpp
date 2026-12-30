@@ -82,9 +82,23 @@ void test_size() {
     std::printf("ok: a table is as large as its cells\n");
 }
 
+void test_center() {
+    Scene s(elementRoot([]() -> Element {
+                return Table({{"ab"}, {"head", TextAlign::Center}}, {{"abcd", "1"}});
+            }),
+            400,
+            300);
+    const auto* header = find(s, "head");
+    const auto* value = find(s, "1");
+    CHECK(header && value);
+    CHECK(value->rect.x == header->rect.x + (4 * 7 - 7) / 2);
+    std::printf("ok: a column can be centered\n");
+}
+
 } // namespace
 
 int main() {
+    test_center();
     test_columns_line_up();
     test_size();
     std::printf("Table tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
