@@ -55,7 +55,7 @@ so an idle window costs **zero** GPU work.
   ```
 - **Spacing** — `{.spacing = 8}` keeps the children of a `Row` or a `Column` that far
   apart. An `If` that shows nothing leaves no gap. The `Modifier` goes after it:
-  ```cpp
+  ```cpp spacing
   Column({.spacing = 8},
          Modifier{}.padding(16),
          Text("Name"),
