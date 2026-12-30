@@ -282,6 +282,19 @@ std::vector<Scene> Scenes() {
          },
          // The pointer over the last button.
          [](OffscreenView& v) { v.composer().handleMouseMove(262, 77); }},
+        {"spacing", 420, 210,
+         [] {
+             auto name = watch(std::string("Ada"));
+             return Column({.spacing = 12},
+                           Modifier{}.fillMaxWidth(),
+                           Text("Name", {.font = currentTheme().labelFont}),
+                           TextField(name, Modifier{}.fillMaxWidth()),
+                           If(name.value().empty(), Text("A name is needed")),
+                           Text("Hello, {}", name),
+                           Row({.spacing = 8},
+                               Button("Save", [] {}),
+                               Button("Cancel", [] {}, ButtonStyle::Secondary)));
+         }},
         {"box-overlay", 640, 300,
          [] {
              const Theme& t = currentTheme();

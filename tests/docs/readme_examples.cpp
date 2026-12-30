@@ -55,6 +55,12 @@ Element hover(State<std::string> marked, std::string id, Color mark, std::string
         ;
 }
 
+Element spacing(State<std::string> name) {
+    return
+#include "readme/spacing.inc"
+        ;
+}
+
 Element layers(std::vector<PlotSeries> series, std::function<void()> toggleGrid) {
     return
 #include "readme/layers.inc"

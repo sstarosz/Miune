@@ -102,6 +102,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Spacing:** `Column({.spacing = 8}, ...)` and `Row({.spacing = 8}, ...)` keep their children
+  that far apart, in place of a `Spacer` between each two.
 - **Text that ends in "…":** `Text(name, {.maxLines = 1})`.
 - **Text to the center or the end:** `Text(name, {.align = TextAlign::Center})`. A `TableColumn`
   takes `Center` too.

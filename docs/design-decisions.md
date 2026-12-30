@@ -411,3 +411,22 @@ DrawArea(Modifier{}.height(120), drawChart)      // what fills it goes last, as 
   needs a fixed place to compile.
 - The `Modifier` always first: `Text(Modifier{}.weight(1), "Name")` hides the text.
 - Colors as arguments, `Button("Reset", m, red)`: `ButtonStyle::Danger` says what the color is for.
+
+## The spacing is an option of the container
+
+```cpp
+Column({.spacing = 12}, Modifier{}.padding(16), Text("Name"), TextField(name))
+```
+
+**Why**
+
+- The gap is written once, and an `If` that shows nothing leaves none.
+- The options come before the `Modifier`, as in `Grid` and `Button`.
+
+**What it gives up**
+
+- `Column({}, ...)` does not compile, as `{}` could be the options or the `Modifier`.
+
+**Not chosen**
+
+- `Modifier{}.spacing(8)`: it would also compile on a `Button`, and do nothing.
