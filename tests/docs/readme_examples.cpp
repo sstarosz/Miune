@@ -114,6 +114,12 @@ Element numberField(State<double> rate) {
     );
 }
 
+Element dialog(State<bool> asking, std::function<void()> deleteRoute) {
+    return Column(
+#include "readme/dialog.inc"
+    );
+}
+
 Element longText(std::string note) {
     struct File {
         std::string name;
