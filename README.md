@@ -1078,9 +1078,91 @@ Demo: `miune_live_demo` (`examples/live`).
 
 ## Tables
 
-`Table(columns, rows, Modifier)` shows text in columns that line up, under a
-header row. Each column names its title and where its text goes; each row lists
-its cells:
+`Table` shows the app's own objects, one in each row. A column names its title
+and the field it shows:
+
+```cpp recording
+struct Recording {
+    int id;
+    std::string name;
+    double minutes;
+    Quality quality;
+};
+```
+
+```cpp table-objects
+auto opened = watch(std::optional<int>{});
+
+return Table(opened, recordings, keyedBy(&Recording::id),
+             Modifier{}.fillMaxWidth().height(300),
+             TableColumn("Name", &Recording::name),
+             TableColumn("Length (min)", &Recording::minutes, {.decimals = 1}),
+             TableColumn("Quality", &Recording::quality, qualityName));
+```
+
+- **Selection:** a click on a row, or the arrow keys, `Page Up`, `Page Down`, `Home` and
+  `End`, write its id to `opened`. The table scrolls to a row that the app selects. Without
+  the `State` and the key, `Table(recordings, TableColumn(...), ...)`, rows cannot be
+  selected. An app that keeps the selection itself passes the value and a function, as with
+  `Tabs`.
+- **Order:** a click on a header sorts by the values of that column, a second one turns the
+  order round, a third one goes back to the order of the app.
+- **Columns:** in place of a field, any function of a row. Numbers line up at their end. A
+  number with a fraction names its decimals. A value that is neither text nor a number
+  takes a function for its text (`qualityName`), and still sorts as the value.
+- **Narrow windows:** every column stays in sight. The widest give up their width first, and
+  text that does not fit ends in "…". Numbers are cut last.
+- **Many rows:** with a height, the rows scroll below the header, and only those in sight
+  are drawn. The text of every row is made each time the section is built.
+- **Mistakes do not compile:** a field of another struct, a number without its decimals, an
+  `enum` without its text.
+
+A cell stands out by a function that gives its `CellStyle`, from the value or from the whole
+row. A `styledBy` before the columns gives the `RowStyle` of a whole row, and `evenRows` colors
+every second one:
+
+```cpp table-cell-style
+CellStyle qualityStyle(Quality quality) {
+    if (quality != Quality::Draft) {
+        return {};   // as usual
+    }
+    return {.color = Colors::danger, .border = Colors::danger};
+}
+
+CellStyle lengthStyle(double minutes) {
+    if (minutes < 60) {
+        return {};
+    }
+    return {.background = Colors::primary.withAlpha(48), .area = CellArea::WholeCell};
+}
+
+RowStyle recordingStyle(const Recording& recording) {
+    if (recording.minutes > 0) {
+        return {};
+    }
+    return {.color = Colors::textSecondary, .background = Colors::danger.withAlpha(30)};
+}
+```
+
+```cpp table-styles
+return Table(recordings,
+             {.evenRows = currentTheme().text.withAlpha(10)},
+             styledBy(recordingStyle),
+             TableColumn("Name", &Recording::name),
+             TableColumn("Length (min)", &Recording::minutes, {.decimals = 1},
+                         styledBy(lengthStyle)),
+             TableColumn("Quality", &Recording::quality, qualityName, styledBy(qualityStyle)));
+```
+
+By default the background and the border of a cell go around its text, with rounded corners.
+The style of a cell goes over that of its row, which goes over `evenRows`.
+
+Demo: `miune_table_demo` (`examples/table`).
+
+### Plain text
+
+For a few fixed rows that are not objects, each column names its title and where
+its text goes, and each row lists its cells:
 
 ```cpp table
 Table({{"Zig-zag 10/10"}, {"Trial", TextAlign::End}, {"Model", TextAlign::End}},
