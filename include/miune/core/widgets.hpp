@@ -740,6 +740,7 @@ struct ImageNode : Node {
 // ---------------------------------------------------------------------------
 struct SwitchNode : Node {
     bool on = false;
+    bool enabled = true;
     Color onColor = Colors::primary;
     Color offColor = Colors::trackOff;
     Color knobColor = Colors::white;
@@ -758,6 +759,7 @@ struct SwitchNode : Node {
         Node::applyConfig(src);
         const auto& o = static_cast<const SwitchNode&>(src);
         on = o.on;
+        enabled = o.enabled;
         onColor = o.onColor;
         offColor = o.offColor;
         knobColor = o.knobColor;
@@ -778,9 +780,14 @@ struct SwitchNode : Node {
     }
 
     void draw(Canvas& cv) override {
+        const auto dim = [this](Color color) {
+            return enabled ? color : color.withAlpha(static_cast<uint8_t>(color.a * 45 / 100));
+        };
         const float radius = static_cast<float>(bounds.h) / 2.f;
         Color track;
-        if (on) {
+        if (!enabled) {
+            track = on ? onColor : offColor;
+        } else if (on) {
             track = pressed ? darken(onColor, 0.15f)
                             : hovered ? lighten(onColor, 0.10f)
                                       : onColor;
@@ -789,11 +796,11 @@ struct SwitchNode : Node {
                             : hovered ? lighten(offColor, 0.10f)
                                       : offColor;
         }
-        cv.fillRoundedRect(bounds, radius, track);
+        cv.fillRoundedRect(bounds, radius, dim(track));
         const int knobD = bounds.h - 6;
         const int knobX = on ? bounds.right() - 3 - knobD : bounds.x + 3;
         cv.fillRoundedRect(Rect{knobX, bounds.y + 3, knobD, knobD},
-                           static_cast<float>(knobD) / 2.f, knobColor);
+                           static_cast<float>(knobD) / 2.f, dim(knobColor));
         if (focused) {   // Tab traversal focus ring
             cv.strokeRoundedRect(bounds, radius, 2.f, focusColor);
         }

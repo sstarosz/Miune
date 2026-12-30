@@ -69,7 +69,7 @@ static Element BonusCard() {
                      {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
             ),
             Spacer(Modifier{}.weight(1)),
-            Switch(enabled, Modifier{}.clickable([enabled] { enabled = !enabled; }))
+            Switch(enabled)
         ),
         If(enabled,
            Box(
@@ -331,7 +331,7 @@ static Element MainScreen(State<bool> dark) {
                 Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
                      {.color = currentTheme().textSecondary})
             ),
-            Switch(dark, Modifier{}.clickable([dark] { dark = !dark; }))
+            Switch(dark)
         ),
         CounterCard,
         BonusCard,

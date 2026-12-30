@@ -751,6 +751,20 @@ ring around the thumb), and the owning section is subscribed to the value so
 drag changes recompose exactly that section. The demo's Volume card shows a
 live percentage label driven by the same state.
 
+## Switching a setting
+
+`Switch(darkMode)` shows a `State<bool>` and flips it on a click, or on Space while it has
+focus. A value kept elsewhere comes with what to do on a change:
+
+```cpp switch
+Switch(darkMode),
+Switch(smoothing, {.enabled = hasData}),   // dimmed while there is no data
+Switch(engine.running(), [](bool on) { send(RunEngine{on}); })
+```
+
+`Switch(engine.running())` alone does not compile, as nothing would flip it. A switch takes effect
+at once; to pick what to include, use a `Checkbox`, which has a label.
+
 ## Choosing an option
 
 Three widgets pick one of several options. Each `Option` names the value it

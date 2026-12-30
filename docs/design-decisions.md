@@ -575,3 +575,25 @@ MenuBar(Menu("File", {MenuItem("Save", save)}), Menu("View", {MenuItem("Show gri
   focus out of the text, and an open menu can't follow the pointer to the next one. `MenuBar` does.
 - The menu of the desktop: it looks at home, but needs code for each platform, and Wayland has none.
 - `Dropdown` for actions: it chooses a value, and shows the chosen one.
+
+## A switch flips its own state
+
+```cpp
+Switch(dark)                                                    // a click or Space flips it
+Switch(engine.running(), [](bool on) { send(RunEngine{on}); })  // a value the app keeps
+Switch(engine.running())                                        // does not compile
+```
+
+**Why**
+
+- `Switch(dark)` is what everyone writes first, so it does what it says. The state is named once.
+- The same forms as `Checkbox`.
+
+**What it gives up**
+
+- A switch that only shows a value needs `{.enabled = false}` and a function that does nothing.
+
+**Not chosen**
+
+- `Switch(dark, Modifier{}.clickable(flip))`: without the `clickable` it compiles and does nothing.
+- A label in the switch: it stands at the other end of a row, away from its text. A `Checkbox` has one.

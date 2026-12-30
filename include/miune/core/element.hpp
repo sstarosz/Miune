@@ -261,10 +261,44 @@ inline Element Image(Bitmap bitmap, Modifier m) {
     return Image(std::move(bitmap), ContentScale::Fit, std::move(m));
 }
 
-inline Element Switch(bool on, Modifier m = {}) {
-    const Theme& t = currentTheme();
-    return Element(std::make_unique<SwitchNode>(std::move(m), on, t.primary, t.trackOff,
-                                                t.onPrimary));
+struct SwitchOptions {
+    bool enabled = true; // false: dimmed, and clicks do nothing
+};
+
+// A switch for a setting that takes effect at once. A click, or Space while it
+// has focus, flips it. A State is read and written:
+//
+//   Switch(darkMode)
+//   Switch(smoothing, {.enabled = hasData})
+//
+// A value that the app keeps elsewhere comes with what to do on a change:
+//
+//   Switch(engine.running(), [](bool on) { send(RunEngine{on}); })
+//
+// A bool alone does not compile: nothing would flip it.
+inline Element Switch(bool on,
+                      std::function<void(bool)> onChange,
+                      SwitchOptions options = {},
+                      Modifier m = {}) {
+    if (options.enabled && onChange) {
+        m.clickable([onChange = std::move(onChange), on] { onChange(!on); });
+    }
+    const Theme& theme = currentTheme();
+    auto node = std::make_unique<SwitchNode>(
+        std::move(m), on, theme.primary, theme.trackOff, theme.onPrimary);
+    node->enabled = options.enabled;
+    return Element(std::move(node));
+}
+inline Element Switch(State<bool> on, SwitchOptions options = {}, Modifier m = {}) {
+    return Switch(on.value(), [on](bool value) { on.set(value); }, options, std::move(m));
+}
+template <std::same_as<Modifier> M>
+inline Element Switch(State<bool> on, M m) {
+    return Switch(std::move(on), SwitchOptions{}, std::move(m));
+}
+template <std::same_as<Modifier> M>
+inline Element Switch(bool on, std::function<void(bool)> onChange, M m) {
+    return Switch(on, std::move(onChange), SwitchOptions{}, std::move(m));
 }
 
 // Single-line text input, controlled by a State<std::string>. Clicking

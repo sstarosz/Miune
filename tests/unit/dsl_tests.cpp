@@ -762,7 +762,7 @@ static void test_dsl_theme_change_recomposes() {
     Composer comp(elementRoot([dark]() -> Element {
         return Column(
             Modifier{},
-            Switch(dark, Modifier{}),   // reads `dark` (the toggle)
+            Switch(dark),   // reads `dark` (the toggle)
             WithTheme(dark ? Theme::Dark() : Theme::Light(), []() -> Element {
                 return Text("colored");   // a section reading themed defaults
             })

@@ -97,6 +97,9 @@ While the version is 0.x, a minor release may break the API.
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **Faster TextArea:** a line is wrapped with about ten text measurements, not one for each
   character of it.
+- **Switch flips its State:** `Switch(darkMode)` works by itself, and
+  `Switch(value, onChange)` is for a value kept elsewhere. A switch that nothing would flip
+  no longer compiles. `{.enabled = false}` dims it. It takes its colors from the theme only.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.
