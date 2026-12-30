@@ -307,9 +307,13 @@ inline Element Slider(State<Number> value, SliderOptions options = {}, Modifier 
     return Element(std::make_unique<SliderNode>(
         std::move(m),
         [value]() -> double { return value.value(); },
-        [value](double changed) { value.set(static_cast<Number>(changed)); },
+        [value](double changed) {
+            const auto rounded = static_cast<Number>(changed);
+            if (rounded != value.value()) value.set(rounded);
+        },
         options));
 }
+Element Slider(double value, std::nullptr_t, SliderOptions = {}, Modifier = {}) = delete;
 template <std::floating_point Number, std::same_as<Modifier> M>
 inline Element Slider(State<Number> value, M m) {
     return Slider(std::move(value), SliderOptions{}, std::move(m));

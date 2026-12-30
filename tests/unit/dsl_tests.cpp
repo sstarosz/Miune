@@ -1012,6 +1012,7 @@ static_assert(Slides<State<double>, SliderOptions>);
 static_assert(Slides<double, void (*)(double), SliderOptions, Modifier>);
 static_assert(Slides<double, void (*)(double), Modifier>);
 static_assert(!Slides<double>);
+static_assert(!Slides<double, std::nullptr_t>);
 template <typename... Args>
 concept Shows = requires(Args... args) { Image(args...); };
 static_assert(Shows<Bitmap, ContentScale, Modifier>);

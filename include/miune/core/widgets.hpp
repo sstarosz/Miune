@@ -2040,7 +2040,8 @@ struct SliderStops {
     }
 
 private:
-    static constexpr double kSame = 1e-4; // part of a step: a float at a stop is at that stop
+    // Part of a step. A float at a stop is a little off it, and still counts as at that stop.
+    static constexpr double kSame = 0.01;
 };
 
 } // namespace detail
@@ -2175,8 +2176,10 @@ struct SliderNode : Node {
         // A dimmed thumb lets through what is under it, so the track ends beside it.
         const int underThumb = options.enabled ? 0 : kThumbD / 2;
         const int restLeft = options.enabled ? trackLeft : thumbX + underThumb;
-        cv.fillRoundedRect(Rect{restLeft, trackY, trackLeft + trackW - restLeft, kTrackH},
-                           static_cast<float>(kTrackH) / 2.f, dim(trackColor));
+        if (trackLeft + trackW > restLeft) {
+            cv.fillRoundedRect(Rect{restLeft, trackY, trackLeft + trackW - restLeft, kTrackH},
+                               static_cast<float>(kTrackH) / 2.f, dim(trackColor));
+        }
         if (thumbX - underThumb > trackLeft) {
             cv.fillRoundedRect(Rect{trackLeft, trackY, thumbX - underThumb - trackLeft, kTrackH},
                                static_cast<float>(kTrackH) / 2.f, dim(fillColor));
@@ -2187,7 +2190,7 @@ struct SliderNode : Node {
                     : hovered && options.enabled ? lighten(thumbColor, 0.08f) : thumbColor;
         cv.fillRoundedRect(Rect{thumbX - kThumbD / 2, thumbY, kThumbD, kThumbD},
                            static_cast<float>(kThumbD) / 2.f, dim(thumb));
-        if (focused) {
+        if (focused && options.enabled) {
             cv.strokeRoundedRect(
                 Rect{thumbX - kThumbD / 2 - 3, thumbY - 3, kThumbD + 6,
                      kThumbD + 6},

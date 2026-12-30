@@ -347,6 +347,46 @@ static void test_slider_disabled() {
     std::printf("ok: a disabled Slider takes no input\n");
 }
 
+// A float at a stop far from min is a little off that stop.
+static void test_slider_small_steps_in_a_wide_range() {
+    SliderScene s(1000.f, {.max = 2000, .step = 0.1});
+    s.comp.handleKeyDown(Key::Tab);
+    for (int press = 0; press < 100; ++press) s.comp.handleKeyDown(Key::Right);
+    CHECK(std::fabs(s.value.value() - 1010.f) < 0.01f);
+    for (int press = 0; press < 100; ++press) s.comp.handleKeyDown(Key::Left);
+    CHECK(std::fabs(s.value.value() - 1000.f) < 0.01f);
+    std::printf("ok: Slider arrows never stick at a stop\n");
+}
+
+// Writes to the state only when it changes, also when a float rounds the stop.
+static void test_slider_float_writes_only_changes() {
+    SliderScene s(0.f, {.step = 0.1});
+    s.comp.handleKeyDown(Key::Tab);
+    s.comp.handleKeyDown(Key::Right);
+    s.comp.update();
+    s.node()->onDrag(s.comp, s.lo() + (s.hi() - s.lo()) / 10, s.y());
+    CHECK(!s.comp.needsRecompose());
+    std::printf("ok: Slider writes a State<float> only when it changes\n");
+}
+
+// Narrower than its thumb and disabled, it draws nothing of a negative width.
+static void test_slider_disabled_and_narrow() {
+    struct WidthCanvas : HeadlessCanvas {
+        bool negative = false;
+        void fillRoundedRect(const Rect& r, float, Color) override { negative |= r.w <= 0; }
+    } cv;
+    const State<float> value{0.5f};
+    Composer comp(elementRoot([value]() -> Element {
+        return Slider(value, {.enabled = false}, Modifier{}.fillMaxWidth());
+    }));
+    comp.setMeasureCanvas(&cv);
+    comp.setViewport(10, 40);
+    comp.update();
+    comp.draw(cv);
+    CHECK(!cv.negative);
+    std::printf("ok: a narrow, disabled Slider draws no negative width\n");
+}
+
 } // namespace
 
 int main() {
@@ -366,6 +406,9 @@ int main() {
     test_slider_tells_only_changes();
     test_slider_double_state();
     test_slider_disabled();
+    test_slider_small_steps_in_a_wide_range();
+    test_slider_float_writes_only_changes();
+    test_slider_disabled_and_narrow();
     std::printf("Slider tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
