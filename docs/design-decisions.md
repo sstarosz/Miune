@@ -349,3 +349,22 @@ ForEach(ships, keyedBy(&Ship::id), ShipRow)
   would stop a dangling `[&]`, but also a safe `[units]`, and short lambdas would get long. C++
   users know what `[&]` does.
 - `ForEach(ships, &Ship::id, ShipRow)`: it does not say what the member is for.
+
+## The spacing is an option of the container
+
+```cpp
+Column({.spacing = 12}, Modifier{}.padding(16), Text("Name"), TextField(name))
+```
+
+**Why**
+
+- The gap is written once, and an `If` that shows nothing leaves none.
+- The options come before the `Modifier`, as in `Grid` and `Button`.
+
+**What it gives up**
+
+- `Column({}, ...)` does not compile, as `{}` could be the options or the `Modifier`.
+
+**Not chosen**
+
+- `Modifier{}.spacing(8)`: it would also compile on a `Button`, and do nothing.
