@@ -1045,6 +1045,50 @@ struct TextAreaNode : Node {
         wrapWidth = maxW;
     }
 
+    // The end of the longest prefix of text[start, hardEnd) that is at most maxW
+    // wide; start when not even one character fits. It measures twice the length
+    // until that is too wide, then halves what is left between.
+    size_t longestFit(Composer& comp, const std::string& text, size_t start,
+                      size_t hardEnd, int maxW) const {
+        const auto fits = [&](size_t end) {
+            return comp.measureText(std::string_view(text).substr(start, end - start), font).w <=
+                   maxW;
+        };
+        const auto insideCharacter = [&](size_t at) {
+            return at < hardEnd && utf8IsContinuation(static_cast<uint8_t>(text[at]));
+        };
+        const auto characterEnd = [&](size_t at) {
+            do {
+                ++at;
+            } while (insideCharacter(at));
+            return at;
+        };
+        size_t fit = start;        // fits
+        size_t tooFar = hardEnd;   // does not, after the first loop
+        for (size_t length = 16;; length *= 2) {
+            const size_t end = characterEnd(std::min(start + length, hardEnd) - 1);
+            if (!fits(end)) {
+                tooFar = end;
+                break;
+            }
+            fit = end;
+            if (end == hardEnd) {
+                return hardEnd;
+            }
+        }
+        while (characterEnd(fit) < tooFar) {
+            size_t middle = fit + (tooFar - fit) / 2;
+            while (insideCharacter(middle)) {
+                --middle;
+            }
+            if (middle <= fit) {
+                middle = characterEnd(fit);
+            }
+            (fits(middle) ? fit : tooFar) = middle;
+        }
+        return fit;
+    }
+
     // Keeps the line table fresh even if input arrives before the next layout
     // pass (e.g. a burst of WM_CHARs).
     void refreshLines(Composer& comp, const std::string& text) {
@@ -1059,20 +1103,10 @@ struct TextAreaNode : Node {
     size_t wrapSegment(Composer& comp, const std::string& text, size_t start,
                        size_t hardEnd, int maxW) const {
         if (start >= hardEnd || maxW <= 0) return hardEnd;
-        size_t fitEnd = start;
-        size_t lastSpace = std::string::npos;
-        size_t i = start;
-        while (i < hardEnd) {
-            if (text[i] == ' ') lastSpace = i;
-            const size_t next = utf8NextBoundary(text, i);
-            const std::string_view cand(text.data() + start, next - start);
-            if (comp.measureText(cand, font).w <= maxW) {
-                fitEnd = next;
-                i = next;
-            } else {
-                break;
-            }
-        }
+        const size_t fitEnd = longestFit(comp, text, start, hardEnd, maxW);
+        const size_t i = fitEnd;   // the first character that does not fit
+        size_t lastSpace = text.rfind(' ', i);
+        if (lastSpace < start) lastSpace = std::string::npos;
         if (fitEnd == start) {
             // Even the first character overflows: hard-break after the
             // longest fitting prefix (at least one full codepoint).

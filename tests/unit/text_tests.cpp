@@ -1056,6 +1056,50 @@ static void test_text_that_is_not_utf8() {
     std::printf("ok: text that is not UTF-8 is edited within its bytes\n");
 }
 
+// A long line is wrapped where measuring it character by character says, with a
+// few measurements for each line of the result.
+static void test_textarea_long_line() {
+    struct CountingCanvas : ProportionalCanvas {
+        int measured = 0;
+        Size measureText(std::string_view text, const Font& font) override {
+            ++measured;
+            return ProportionalCanvas::measureText(text, font);
+        }
+    } canvas;
+    Composer composer(elementRoot([] { return Text(""); }));
+    composer.setMeasureCanvas(&canvas);
+    TextAreaNode area(Modifier{}, State<std::string>(std::string()));
+
+    std::string text;
+    for (int word = 0; word < 400; ++word) {
+        text += std::string(static_cast<size_t>(word * 7 % 11 + 1), word % 3 == 0 ? 'i' : 'W');
+        text += word % 5 == 0 ? "\u0119\u20AC\U0001F600 " : " ";
+    }
+    for (const int width : {1, 30, 95, 300, 1000, 1 << 28}) {
+        for (size_t start = 0; start < text.size(); start = utf8NextBoundary(text, start) + 40) {
+            while (utf8IsContinuation(static_cast<uint8_t>(text[start]))) {
+                ++start;
+            }
+            size_t expected = start;
+            while (expected < text.size()) {
+                const size_t next = utf8NextBoundary(text, expected);
+                const auto prefix = std::string_view(text).substr(start, next - start);
+                if (canvas.measureText(prefix, area.font).w > width) {
+                    break;
+                }
+                expected = next;
+            }
+            CHECK(area.longestFit(composer, text, start, text.size(), width) == expected);
+        }
+    }
+
+    canvas.measured = 0;
+    area.relayout(composer, text, 300);
+    CHECK(area.lines.size() > 20);
+    CHECK(canvas.measured < static_cast<int>(area.lines.size()) * 16);
+    std::printf("ok: TextArea wraps a long line with few measurements\n");
+}
+
 int main() {
     test_typing_updates_state_and_caret();
     test_edit_keys();
@@ -1082,6 +1126,7 @@ int main() {
     test_textarea_scroll();
     test_text_replaced_while_selected();
     test_text_that_is_not_utf8();
+    test_textarea_long_line();
     std::printf("Text tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
