@@ -113,8 +113,8 @@ so an idle window costs **zero** GPU work.
 - **Long text** — `Text` wraps between words where its width is limited, as in
   a `Column`. In a `Row`, give it a `weight`: a child without one has no limit.
   `maxLines` cuts it, and the last line ends in "…":
-  ```cpp
-  Row(Text(file.name, {.maxLines = 1}, Modifier{}.weight(1)), Text(file.size))
+  ```cpp long-text
+  Row(Text(file.name, {.maxLines = 1}, Modifier{}.weight(1)), Text(file.size)),
   Text(note, {.maxLines = 2, .color = currentTheme().textSecondary})
   ```
   A no-break space (`\u00a0`) keeps a number with its unit: `"12\u00a0kn"`.
