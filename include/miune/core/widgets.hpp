@@ -1641,6 +1641,7 @@ struct ScrollColumnNode : Node {
           trackColor(trackColor_), thumbColor(thumbColor_) {}
 
     bool isScrollContainer() const override { return true; }
+    int scrolledLength() const override { return contentH_; }
 
     // DIPs, positive = up.
     bool onScroll(int dips) override {
@@ -2064,6 +2065,7 @@ private:
 struct SliderNode : Node {
     static constexpr int kTrackH = 4;    // track thickness
     static constexpr int kThumbD = 14;   // thumb diameter
+    static constexpr int kRing = 3;      // from the thumb to the focus ring
     static constexpr int kMinW = 120;    // default minimum width
 
     std::function<double()> current;
@@ -2128,6 +2130,8 @@ struct SliderNode : Node {
         measuredSize = r;
         return r;
     }
+
+    int drawsOutside() const override { return kRing + 1; }
 
     void place(int x, int y) override {
         bounds = {x, y, measuredSize.w, measuredSize.h};
@@ -2199,9 +2203,8 @@ struct SliderNode : Node {
                            static_cast<float>(kThumbD) / 2.f, dim(thumb));
         if (focused && options.enabled) {
             cv.strokeRoundedRect(
-                Rect{thumbX - kThumbD / 2 - 3, thumbY - 3, kThumbD + 6,
-                     kThumbD + 6},
-                static_cast<float>(kThumbD + 6) / 2.f, 2.f, focusColor);
+                Rect{thumbX - kThumbD / 2, thumbY, kThumbD, kThumbD}.outset(kRing),
+                static_cast<float>(kThumbD) / 2.f + kRing, 2.f, focusColor);
         }
     }
 
@@ -2255,6 +2258,7 @@ struct ScrollRowNode : Node {
           trackColor(trackColor_), thumbColor(thumbColor_) {}
 
     bool isScrollContainer() const override { return true; }
+    int scrolledLength() const override { return contentW_; }
 
     // A plain (vertical) wheel over a horizontal strip scrolls it
     // horizontally too — matches Compose, where the wheel scrolls the hovered

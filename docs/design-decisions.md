@@ -641,3 +641,28 @@ LinePlot({{.label = "Rudder", .points = rudder, .visible = showRudder},     // a
 
 - `.onToggle` with the index of the series: move a series, and the wrong line hides.
 - Every entry can be clicked, with the state kept in the plot: the app could not read it or save it.
+
+## A test sees what a window would leave out
+
+```cpp
+test::Scene scene(elementRoot(Demo));
+scene.click(780, 253);     // the bonus row goes away, and the cards below it move up
+scene.frame();
+scene.errors;              // "the window would show an old picture at (24, 344), 812 x 62: ..."
+```
+
+**Why**
+
+- A window draws only what changed. What Miune forgets there shows on the screen and in no test:
+  a test had to ask about each element by name.
+- `Scene` compares the drawing calls of two frames, so every test looks for it, also those of apps.
+- It finds a mistake of the app too: a drawing that reads a value that is no `State`.
+
+**What it gives up**
+
+- Only what a `Scene` clicks is checked. Text is taken to be as large as it was measured.
+
+**Not chosen**
+
+- Draw everything every frame: right by itself, and slow for a map or a long table.
+- Compare pixels: slower, needs a graphics driver, and says neither what is old nor why.

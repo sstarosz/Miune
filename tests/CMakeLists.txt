@@ -14,6 +14,8 @@ function(miune_add_test name source)
     target_compile_definitions(miune_${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
   endif()
   add_test(NAME ${name} COMMAND miune_${name})
+  # test::Scene writes this when a window would not draw something again.
+  set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "Miune scene:")
   if(ARG_WORKDIR)
     set_tests_properties(${name} PROPERTIES WORKING_DIRECTORY ${ARG_WORKDIR})
   endif()
@@ -23,6 +25,9 @@ endfunction()
 foreach(t core dsl section_coroutine text focus scroll lazy slider dirty geometry mesh stroke draw_area pointer plot choice key png cursor testing arguments tooltip fill table button box number_field grid hover checkbox switch side_panel section foreach text_wrap spacing dialog menu split)
   miune_add_test(${t}_tests unit/${t}_tests.cpp)
 endforeach()
+
+# It makes this mistake on purpose, to see that the check finds it.
+set_tests_properties(testing_tests PROPERTIES FAIL_REGULAR_EXPRESSION "")
 
 # Also worth running with -fsanitize=thread.
 find_package(Threads REQUIRED)

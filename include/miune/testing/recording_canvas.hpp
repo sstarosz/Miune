@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -48,6 +50,89 @@ struct DrawCall {
     // passed in; transform.apply() and transform.bounds() give canvas ones.
     Affine2D transform{};
 };
+
+namespace detail {
+
+// A drawing call and the part of the window it can draw on.
+struct DrawnCall {
+    DrawCall call;
+    RectF area;
+};
+
+inline bool sameRect(const RectF& a, const RectF& b) {
+    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+}
+inline bool samePicture(const DrawCall& a, const DrawCall& b) {
+    const auto samePoint = [](const Point& p, const Point& q) { return p.x == q.x && p.y == q.y; };
+    return a.kind == b.kind && sameRect(a.rect, b.rect) && a.color == b.color &&
+           a.radius == b.radius && a.stroke.width == b.stroke.width && a.closed == b.closed &&
+           a.text == b.text && a.font == b.font && a.rotation == b.rotation &&
+           a.transform == b.transform && a.image.rgba().data() == b.image.rgba().data() &&
+           std::ranges::equal(a.points, b.points, samePoint);
+}
+
+// The calls that draw, each with the part of the window it can draw on.
+inline std::vector<DrawnCall> drawnCalls(const std::vector<DrawCall>& calls, Size window) {
+    std::vector<DrawnCall> drawn;
+    std::vector<RectF> clips = {{0, 0, window.w, window.h}};
+    for (const DrawCall& call : calls) {
+        if (call.kind == DrawCall::Kind::PopClip) {
+            if (clips.size() > 1) {
+                clips.pop_back();
+            }
+            continue;
+        }
+        RectF area = call.rect;
+        if (!call.points.empty()) {
+            const auto [left, right] = std::ranges::minmax(call.points, {}, &Point::x);
+            const auto [top, bottom] = std::ranges::minmax(call.points, {}, &Point::y);
+            area = {left.x, top.y, right.x - left.x, bottom.y - top.y};
+        }
+        const float outside =
+            call.stroke.width / 2.f + (call.kind == DrawCall::Kind::Points ? call.radius : 0.f);
+        area = {area.x - outside, area.y - outside, area.w + 2 * outside, area.h + 2 * outside};
+        area = call.transform.bounds(area).intersected(clips.back());
+        if (call.kind == DrawCall::Kind::PushClip) {
+            clips.push_back(area);
+        } else if (area.w > 0 && area.h > 0) {
+            drawn.push_back({call, area});
+        }
+    }
+    return drawn;
+}
+
+// A call that only one of the two frames has, and that reaches outside of
+// `redrawn`: a window would still show the frame before there.
+inline const DrawnCall* leftOver(const std::vector<DrawnCall>& before,
+                                 const std::vector<DrawnCall>& after, const Rect& redrawn) {
+    const auto covered = [&](const RectF& r) {
+        constexpr float kRounding = 0.01f;
+        return r.x >= redrawn.x - kRounding && r.y >= redrawn.y - kRounding &&
+               r.right() <= redrawn.right() + kRounding &&
+               r.bottom() <= redrawn.bottom() + kRounding;
+    };
+    const auto missingIn = [&](const std::vector<DrawnCall>& from,
+                               const std::vector<DrawnCall>& in) -> const DrawnCall* {
+        for (std::size_t i = 0; i < from.size(); ++i) {
+            const DrawnCall& drawn = from[i];
+            const auto same = [&](const DrawnCall& other) {
+                return samePicture(drawn.call, other.call) && sameRect(drawn.area, other.area);
+            };
+            // Most calls are at the same place in both.
+            const bool found = (i < in.size() && same(in[i])) || std::ranges::any_of(in, same);
+            if (!found && !covered(drawn.area)) {
+                return &drawn;
+            }
+        }
+        return nullptr;
+    };
+    if (const DrawnCall* gone = missingIn(before, after)) {
+        return gone;
+    }
+    return missingIn(after, before);
+}
+
+} // namespace detail
 
 // A Canvas that draws nothing and keeps the calls, in the order they were made.
 //
@@ -210,6 +295,11 @@ private:
 // frame, and input goes to `composer`, or through the click helpers. As in a
 // window, call frame() after input to see what it changed.
 //
+// A window draws again only the part that changed. frame() checks that this part
+// has everything that looks different from the frame before, and adds a line to
+// `errors`, and to stderr, when it does not: a window would show the old picture
+// there.
+//
 // The first frame is run by the constructor.
 class Scene {
 public:
@@ -237,6 +327,7 @@ public:
         canvas.beginFrame();
         composer.draw(canvas);
         canvas.endFrame();
+        checkRedrawn();
         return true;
     }
     // One frame, `ms` later: for coroutines that wait with delay().
@@ -291,6 +382,28 @@ public:
 
 private:
     long long timeMs_ = 0;
+    std::vector<detail::DrawnCall> drawn_;   // by the last frame
+
+    void checkRedrawn() {
+        std::vector<detail::DrawnCall> drawn =
+            detail::drawnCalls(canvas.calls, composer.viewport());
+        Rect redrawn;
+        const bool first = drawn_.empty();   // all of it is drawn
+        if (composer.takeDirtyRegion(redrawn) && !first) {
+            redrawn = redrawn.outset(1);   // as a window does
+            if (const detail::DrawnCall* left = detail::leftOver(drawn_, drawn, redrawn)) {
+                const RectF& at = left->area;
+                errors.push_back(std::format(
+                    "the window would show an old picture at ({}, {}), {} x {}{}: only ({}, {}), "
+                    "{} x {} is drawn again",
+                    at.x, at.y, at.w, at.h,
+                    left->call.text.empty() ? "" : " \"" + left->call.text + "\"", redrawn.x,
+                    redrawn.y, redrawn.w, redrawn.h));
+                std::fprintf(stderr, "Miune scene: %s\n", errors.back().c_str());
+            }
+        }
+        drawn_ = std::move(drawn);
+    }
 
     static void collect(const Group& g, std::vector<const Node*>& out) {
         for (const SlotEntry& e : g.children) {

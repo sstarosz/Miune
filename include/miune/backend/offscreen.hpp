@@ -41,8 +41,8 @@ public:
     // nothing is drawn then.
     bool ok() const { return m_ok; }
 
-    // Runs posted work and due coroutines, recomposes, and draws the whole
-    // picture. Returns false when nothing changed.
+    // Runs posted work and due coroutines, recomposes, and draws the part that
+    // changed, as a window does. Returns false when nothing changed.
     bool frame();
     // One frame, `ms` later: for coroutines that wait with delay().
     bool advance(long long ms);
@@ -67,8 +67,10 @@ private:
     Composer m_composer;
     int m_width;
     int m_height;
+    float m_scale;
     long long m_timeMs = 0;
     bool m_ok = false;
+    bool m_drawn = false; // there is a frame before
 };
 
 // The first frame of a composition as a picture; empty when it cannot be
