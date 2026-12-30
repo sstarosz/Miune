@@ -28,7 +28,7 @@ namespace `miune`, inline namespace `v1`) with a window and a Direct2D canvas fo
   all. A band between two plot series takes the series:
 
   ```cpp
-  LinePlot({trial, model}, m, {.bands = {{.from = model, .to = trial}}});   // not {.from = "model"}
+  LinePlot({trial, model}, {.bands = {{.from = model, .to = trial}}}, m);   // not {.from = "model"}
   ```
 
 - **Check at compile time.** Shape the API so that a mistake does not compile:

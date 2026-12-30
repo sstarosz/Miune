@@ -99,7 +99,7 @@ Screen longList() {
 Screen lazyList() {
     return {.name = "lazy-list",
             .root = elementRoot([] {
-                return LazyColumn(Modifier{}.fillMaxWidth().height(kHeight), 100'000, 36, listRow);
+                return LazyColumn(100'000, 36, Modifier{}.fillMaxWidth().height(kHeight), listRow);
             }),
             .change = scroll};
 }
@@ -117,8 +117,8 @@ Screen plot() {
     const State<std::vector<PlotSeries>> series(std::move(start));
     return {.name = "plot",
             .root = elementRoot([series] {
-                return LinePlot(series.value(), Modifier{}.fillMaxWidth().height(kHeight),
-                                {.xTitle = "Time (s)", .yTitle = "Speed (kn)"});
+                return LinePlot(series.value(), {.xTitle = "Time (s)", .yTitle = "Speed (kn)"},
+                                Modifier{}.fillMaxWidth().height(kHeight));
             }),
             .change = [series](OffscreenView &view, int round) {
                 std::vector<PlotSeries> next = series.value();

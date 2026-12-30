@@ -113,7 +113,7 @@ RecordingCanvas draw(std::vector<PlotSeries> series,
     RecordingCanvas cv;
     std::string error;
     Composer comp(
-        elementRoot([&]() -> Element { return LinePlot(series, Modifier{}.size(w, h), options); }));
+        elementRoot([&]() -> Element { return LinePlot(series, options, Modifier{}.size(w, h)); }));
     comp.setErrorHandler([&error](const std::string& e) { error = e; });
     comp.setMeasureCanvas(&cv);
     comp.setViewport(w, h);
@@ -298,7 +298,6 @@ void test_toggle_from_legend() {
         b.visible = shown.value()[1];
         return LinePlot(
             {a, b},
-            Modifier{}.size(400, 200),
             {.onToggle = [&calls,
                           shown](std::size_t i,
                                  bool on) { // not mutable: a State is written through a copy
@@ -306,7 +305,8 @@ void test_toggle_from_legend() {
                 auto v = shown.value();
                 v[i] = on;
                 shown = v;
-            }});
+            }},
+            Modifier{}.size(400, 200));
     }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 200);
@@ -368,7 +368,7 @@ std::vector<RectF> markers(std::vector<PlotMarker> list,
                            Color color = Theme::Light().text,
                            std::vector<test::DrawCall>* texts = nullptr) {
     test::Scene s(elementRoot([list]() -> Element {
-                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markers = list});
+                      return LinePlot({ramp(0, 100)}, {.markers = list}, Modifier{}.size(400, 200));
                   }),
                   400,
                   200);
@@ -424,7 +424,7 @@ void test_markers() {
 // The calls of a plot with these markers, on a 0..100 ramp (y 0..100).
 std::vector<test::DrawCall> markerCalls(std::vector<PlotMarker> list) {
     test::Scene s(elementRoot([list]() -> Element {
-                      return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200), {.markers = list});
+                      return LinePlot({ramp(0, 100)}, {.markers = list}, Modifier{}.size(400, 200));
                   }),
                   400,
                   200);
@@ -537,8 +537,8 @@ void test_marker_shapes() {
 void test_marker_labels_above() {
     const auto run = [](std::vector<PlotMarker> list, PlotMarkerLabels where) {
         test::Scene s(elementRoot([list, where]() -> Element {
-                          return LinePlot({ramp(0, 100)}, Modifier{}.size(400, 200),
-                                          {.markers = list, .markerLabels = where});
+                          return LinePlot({ramp(0, 100)}, {.markers = list, .markerLabels = where},
+                                          Modifier{}.size(400, 200));
                       }),
                       400,
                       200);

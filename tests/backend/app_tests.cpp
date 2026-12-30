@@ -54,7 +54,7 @@ Element Screen() {
         Modifier{}.padding(16),
         Button("+1", Modifier{}.clickable([count]() mutable { count = count + 1; })),
         Text(std::to_string(count.value())),
-        LazyColumn(Modifier{}.fillMaxWidth().height(60), 1000, 20, [](int i) -> Element {
+        LazyColumn(1000, 20, Modifier{}.fillMaxWidth().height(60), [](int i) -> Element {
             if (i > g_maxItem) g_maxItem = i;
             return Text(std::to_string(i));
         }),

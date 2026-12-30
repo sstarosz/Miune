@@ -563,7 +563,7 @@ void test_content_scale() {
     const Bitmap b = solid(40, 20);
     auto drawn = [&](ContentScale scale) {
         ImageScene s(elementRoot([b, scale]() -> Element {
-            return Image(b, Modifier{}.size(30, 30), scale);
+            return Image(b, scale, Modifier{}.size(30, 30));
         }));
         return s.cv.draws.at(0);
     };

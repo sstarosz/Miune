@@ -32,7 +32,7 @@ static Runner g_runner;
 void test_click_box_or_label() {
     State<bool> show = State(false);
     Scene s(elementRoot([show]() -> Element {
-                return Column(Checkbox(show, "Show model", {}, Modifier{}.key("box")));
+                return Column(Checkbox(show, "Show model", Modifier{}.key("box")));
             }),
             300,
             100);

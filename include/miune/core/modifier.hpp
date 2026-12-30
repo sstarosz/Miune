@@ -30,7 +30,7 @@ enum class Backend {
 // down (Top, Center, Bottom). In a Row only the vertical part counts; in a
 // Column only the horizontal one.
 //
-//   Box(Chart(), Button("Grid", toggle, {}, Modifier{}.align(Alignment::TopEnd)))
+//   Box(Chart(), Button("Grid", toggle, Modifier{}.align(Alignment::TopEnd)))
 enum class Alignment {
     TopStart, TopCenter, TopEnd,
     CenterStart, Center, CenterEnd,

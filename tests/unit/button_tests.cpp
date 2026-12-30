@@ -99,6 +99,12 @@ void test_styles() {
         CHECK(!l.fill && !l.line);
         CHECK(l.label && l.label->color == t.primary);
     }
+    {
+        Scene s(elementRoot(with({.style = ButtonStyle::Danger})));
+        const Look l = look(s);
+        CHECK(l.fill && l.fill->color == t.danger && !l.line);
+        CHECK(l.label && l.label->color == t.onPrimary);
+    }
     {   // Selected: drawn as Primary, whatever its style.
         Scene s(elementRoot(with({.style = ButtonStyle::Secondary, .selected = true})));
         const Look l = look(s);

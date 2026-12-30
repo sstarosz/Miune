@@ -166,7 +166,7 @@ void test_filling_children_stay_inside() {
             return ScrollColumn(parent, Spacer(Modifier{}.fillMaxWidth().height(20).key("child")));
         }));
         check(elementRoot([=]() -> Element {
-            return LazyColumn(parent, 1, 20, [](int) {
+            return LazyColumn(1, 20, parent, [](int) {
                 return Box(Modifier{}.fillMaxWidth(),
                            Spacer(Modifier{}.fillMaxWidth().key("child")));
             });

@@ -43,6 +43,12 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **One order for arguments:** what an element shows, its options, the `Modifier`, then its
+  children. `LinePlot(series, options, m)`, `Image(bitmap, scale, m)`,
+  `Slider(value, {.min = 0, .max = 4}, m)`, `LazyColumn(count, height, m, row)` and
+  `SidePanel(open, options, m, content)` moved. The options may be left out before a `Modifier`,
+  and a `Modifier` after a child of a `Column` or `Row` does not compile, with an error that says so.
+- **Colors of a Button and a Switch** come from the theme. `ButtonStyle::Danger` is the red one.
 - **Text wraps:** a `Text` with a limited width breaks between words and is as tall as its
   lines. It stayed on one line and was drawn over what is beside it. In a `Row` that is full
   the widest texts wrap first, and buttons keep their size.

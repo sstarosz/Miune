@@ -152,7 +152,7 @@ references in handlers or sections, they run after the function has returned.
 | `Text("hi", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = ...)` | `Text("hi", {.font = Font{"Segoe UI", 20, FontWeight::Bold}, .color = color})` |
 | `Button(onClick = { }) { Text("Go") }` | `Button("Go", Modifier{}.clickable(fn))` (label, not content) |
 | `Switch(checked = c, onCheckedChange = { })` | `Switch(c, Modifier{}.clickable(fn))` (controlled) |
-| `Slider(value, onValueChange, steps)` | `Slider(valueState, m, min, max, steps)` (controlled, snaps to steps) |
+| `Slider(value, onValueChange, steps)` | `Slider(valueState, {.min = .., .max = .., .steps = ..}, m)` (controlled, snaps to steps) |
 | `ExposedDropdownMenuBox { ... DropdownMenuItem(...) }` | `Dropdown(index, {"A", "B"}, onSelect, m)`, or `Dropdown(indexState, {"A", "B"}, m)` |
 | `SingleChoiceSegmentedButtonRow { SegmentedButton(...) }` | `SegmentedButtons(index, {"A", "B"}, onSelect, m)`, or with `indexState` |
 | `Column(Modifier.selectableGroup()) { RadioButton(...) }` | `RadioGroup(index, {"A", "B"}, onSelect, m)`, or with `indexState` |
@@ -162,7 +162,7 @@ references in handlers or sections, they run after the function has returned.
 | `Column { ... }` / `Row { ... }` / `Box { ... }` | `Column(m, children...)` / `Row(...)` / `Box(...)` |
 | `Surface(color, shape) { ... }` | `Box(Modifier{}.background(c).cornerRadius(r), children...)` |
 | `Arrangement.spacedBy(12.dp)` | `Column({.spacing = 12}, ...)` / `Row({.spacing = 12}, ...)` |
-| `LazyColumn { items(...) { } }` | `LazyColumn(m, itemCount, itemHeight, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
+| `LazyColumn { items(...) { } }` | `LazyColumn(itemCount, itemHeight, m, factory)` — visible window only, nodes recycled via keys (fixed item heights) |
 | `Canvas(modifier) { drawRect(...) }` | `DrawArea(Modifier, [](DrawScope& d) { d.fillRect(...); })` |
 | `withTransform({ translate(..); scale(..) }) { ... }` | `d.pushTransform(Affine2D::translate(..) * Affine2D::scale(..)); ... d.popTransform();` |
 | `drawPath(path, color)` | `d.fillPolygon(points, color)`, or `d.drawMesh(mesh, color)` for a large shape drawn every frame (straight edges only) |
@@ -170,9 +170,9 @@ references in handlers or sections, they run after the function has returned.
 | `drawCircle(color, r, center, style = Stroke(2f))` | `d.strokeCircle(center, r, color, {.width = 2})` |
 | `drawArc(color, start, sweep, useCenter = false, style = Stroke(2f))` | `d.strokeArc(center, r, start, sweep, color, {.width = 2})` (circles only, same angles) |
 | `Stroke(width, join, cap, pathEffect = dashPathEffect(floatArrayOf(8f, 4f), phase))` | `StrokeStyle{.width = w, .dash = {8, 4}, .join = .., .cap = .., .dashOffset = phase}` |
-| — (third-party chart libraries) | `LinePlot({series}, m, {.window = 60})` — axes, legend, autoscale, rolling window |
+| — (third-party chart libraries) | `LinePlot({series}, {.window = 60}, m)` — axes, legend, autoscale, rolling window |
 | `Modifier.transformable(...)` | `pointerInput` writing a `State<Affine2D>` (see the README) |
-| `Image(painterResource(..), contentScale = ContentScale.Crop)` | `Image(loadPng("a.png").value_or(Bitmap{}), m, ContentScale::Crop)` |
+| `Image(painterResource(..), contentScale = ContentScale.Crop)` | `Image(loadPng("a.png").value_or(Bitmap{}), ContentScale::Crop, m)` |
 | `Card {}` / `Icon()` | — (roadmap) |
 
 ---

@@ -195,7 +195,7 @@ void mouseTests(Compositor& compositor) {
     });
 
     App list(Modifier{}.size(320, 260), []() -> Element {
-        return LazyColumn(Modifier{}.fillMaxWidth().height(60), 1000, 20, [](int item) -> Element {
+        return LazyColumn(1000, 20, Modifier{}.fillMaxWidth().height(60), [](int item) -> Element {
             if (item > g_maxItem) g_maxItem = item;
             return Text(std::to_string(item));
         });

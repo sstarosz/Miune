@@ -165,18 +165,18 @@ inline Element Title(std::format_string<First, Rest...> text, First&& first, Res
     return Title(std::format(text, std::forward<First>(first), std::forward<Rest>(rest)...));
 }
 
-inline Element Button(std::string_view label, Modifier m = {},
-                      Color bg = currentTheme().primary,
-                      Color fg = currentTheme().onPrimary,
-                      Font font = currentTheme().labelFont) {
-    return Element(std::make_unique<ButtonNode>(std::move(m), std::string(label),
-                                                bg, fg, std::move(font)));
+// A label that the Modifier makes clickable.
+inline Element Button(std::string_view label, Modifier m = {}) {
+    const Theme& t = currentTheme();
+    return Element(std::make_unique<ButtonNode>(std::move(m), std::string(label), t.primary,
+                                                t.onPrimary, t.labelFont));
 }
 
 // How a button looks: Primary is filled with the theme's primary color, for the
 // main action; Secondary is outlined on the surface, for the others; Text is
-// only its label, for actions that should not draw the eye.
-enum class ButtonStyle { Primary, Secondary, Text };
+// only its label, for actions that should not draw the eye; Danger is filled
+// with the danger color, for an action that throws something away.
+enum class ButtonStyle { Primary, Secondary, Text, Danger };
 
 struct ButtonOptions {
     ButtonStyle style = ButtonStyle::Primary;
@@ -196,9 +196,11 @@ inline Element Button(std::string_view label, std::function<void()> onClick,
     const Theme& t = currentTheme();
     const ButtonStyle look = options.selected ? ButtonStyle::Primary : options.style;
     const Color bg = look == ButtonStyle::Primary     ? t.primary
+                     : look == ButtonStyle::Danger    ? t.danger
                      : look == ButtonStyle::Secondary ? t.surface
                                                       : Color{0, 0, 0, 0};
-    const Color fg = look == ButtonStyle::Primary     ? t.onPrimary
+    const Color fg = look == ButtonStyle::Primary || look == ButtonStyle::Danger
+                         ? t.onPrimary
                      : look == ButtonStyle::Secondary ? t.text
                                                       : t.primary;
     if (options.enabled && onClick) m.clickable(std::move(onClick));
@@ -210,6 +212,10 @@ inline Element Button(std::string_view label, std::function<void()> onClick,
 inline Element Button(std::string_view label, std::function<void()> onClick, ButtonStyle style,
                       Modifier m = {}) {
     return Button(label, std::move(onClick), ButtonOptions{.style = style}, std::move(m));
+}
+template <std::same_as<Modifier> M>
+inline Element Button(std::string_view label, std::function<void()> onClick, M m) {
+    return Button(label, std::move(onClick), ButtonOptions{}, std::move(m));
 }
 
 inline Element Spacer(Modifier m = {}) {
@@ -238,17 +244,18 @@ inline Element DrawArea(Modifier m, std::function<void(DrawScope&)> onDraw) {
 // made smaller to fit; a Modifier size scales it, as scale says.
 //
 //   Image(logo, Modifier{}.size(32, 32))
-//   Image(photo, Modifier{}.fillMaxWidth().height(200), ContentScale::Crop)
-inline Element Image(Bitmap bitmap, Modifier m = {}, ContentScale scale = ContentScale::Fit) {
+//   Image(photo, ContentScale::Crop, Modifier{}.fillMaxWidth().height(200))
+inline Element Image(Bitmap bitmap, ContentScale scale = ContentScale::Fit, Modifier m = {}) {
     return Element(std::make_unique<ImageNode>(std::move(m), std::move(bitmap), scale));
 }
+inline Element Image(Bitmap bitmap, Modifier m) {
+    return Image(std::move(bitmap), ContentScale::Fit, std::move(m));
+}
 
-inline Element Switch(bool on, Modifier m = {},
-                      Color onColor = currentTheme().primary,
-                      Color offColor = currentTheme().trackOff,
-                      Color knobColor = currentTheme().onPrimary) {
-    return Element(std::make_unique<SwitchNode>(std::move(m), on,
-                                                onColor, offColor, knobColor));
+inline Element Switch(bool on, Modifier m = {}) {
+    const Theme& t = currentTheme();
+    return Element(std::make_unique<SwitchNode>(std::move(m), on, t.primary, t.trackOff,
+                                                t.onPrimary));
 }
 
 // Single-line text input, controlled by a State<std::string>. Clicking
@@ -268,13 +275,24 @@ inline Element TextArea(State<std::string> value, Modifier m = {}) {
                                                   std::move(value)));
 }
 
-// A horizontal value slider controlled by a State<float> in [min, max]:
-// click/drag the track to set it, arrows nudge by one step, Home/End jump to
-// the ends. steps > 0 snaps to (steps + 2) evenly spaced positions.
-inline Element Slider(State<float> value, Modifier m = {},
-                      float min = 0.f, float max = 1.f, int steps = 0) {
-    return Element(std::make_unique<SliderNode>(std::move(m), std::move(value),
-                                                min, max, steps));
+struct SliderOptions {
+    float min = 0.f;
+    float max = 1.f;
+    int steps = 0;   // the stops between min and max; 0: any value
+};
+
+// A horizontal slider for a value in a State: click or drag the track to set
+// it, the arrows nudge it by one step, Home and End jump to the ends.
+//
+//   Slider(volume, Modifier{}.fillMaxWidth())
+//   Slider(speed, {.max = 4, .steps = 3})     // stops at 0, 1, 2, 3 and 4
+inline Element Slider(State<float> value, SliderOptions options = {}, Modifier m = {}) {
+    return Element(std::make_unique<SliderNode>(std::move(m), std::move(value), options.min,
+                                                options.max, options.steps));
+}
+template <std::same_as<Modifier> M>
+inline Element Slider(State<float> value, M m) {
+    return Slider(std::move(value), SliderOptions{}, std::move(m));
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +337,15 @@ public:
 //          CounterCard)
 inline Element asElement(Element&& e) { return std::move(e); }
 inline Element asElement(const Element&) = delete;  // Elements are move-only
+
+template <typename V>
+    requires std::same_as<std::remove_cvref_t<V>, Modifier>
+Element asElement(V&&) {
+    static_assert(sizeof(V) == 0,
+                  "miune: the Modifier of a container goes before its children: "
+                  "Column(Modifier{}.padding(16), Text(...)).");
+    return Element::none();
+}
 
 template <typename V>
     requires std::same_as<std::remove_cvref_t<V>, std::vector<Element>>
@@ -378,10 +405,10 @@ inline Element Column(StackOptions options, Modifier m, Children&&... children) 
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-template <typename... Children>
-    requires(!std::same_as<std::decay_t<Children>, Modifier> && ...)
-inline Element Column(StackOptions options, Children&&... children) {
-    return Column(options, Modifier{}, std::forward<Children>(children)...);
+template <typename First, typename... Rest>
+    requires(!std::same_as<std::decay_t<First>, Modifier>)
+inline Element Column(StackOptions options, First&& first, Rest&&... rest) {
+    return Column(options, Modifier{}, std::forward<First>(first), std::forward<Rest>(rest)...);
 }
 
 template <typename... Children>
@@ -403,10 +430,10 @@ inline Element Row(StackOptions options, Modifier m, Children&&... children) {
                            detail::asElement(std::forward<Children>(children))...);
     return e;
 }
-template <typename... Children>
-    requires(!std::same_as<std::decay_t<Children>, Modifier> && ...)
-inline Element Row(StackOptions options, Children&&... children) {
-    return Row(options, Modifier{}, std::forward<Children>(children)...);
+template <typename First, typename... Rest>
+    requires(!std::same_as<std::decay_t<First>, Modifier>)
+inline Element Row(StackOptions options, First&& first, Rest&&... rest) {
+    return Row(options, Modifier{}, std::forward<First>(first), std::forward<Rest>(rest)...);
 }
 
 template <typename... Children>
@@ -484,7 +511,7 @@ inline Element lazyItem(Element item, int i) {
 } // namespace detail
 // Call is another type for each call in the code, which tells them apart.
 template <typename Call = decltype([] {}), typename F>
-inline Element LazyColumn(Modifier m, int itemCount, int itemHeight, F&& factory) {
+inline Element LazyColumn(int itemCount, int itemHeight, Modifier m, F&& factory) {
     const auto scroll = detail::keepForCall<State<int>, Call>(0);
     auto w = std::make_shared<LazyColumnNode::Window>();
     w->itemCount = itemCount;

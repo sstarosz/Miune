@@ -100,7 +100,7 @@ struct SliderScene {
           comp(elementRoot([this, steps, min, max]() -> Element {
               return Column(
                   Modifier{}.padding(16),
-                  Slider(value, Modifier{}.fillMaxWidth(), min, max, steps));
+                  Slider(value, {.min = min, .max = max, .steps = steps}, Modifier{}.fillMaxWidth()));
           })) {
         comp.setMeasureCanvas(&cv);
         comp.setViewport(400, 120);
@@ -228,7 +228,7 @@ static void test_slider_reversed_range_no_crash() {
     HeadlessCanvas cv;
     State<float> value = State(0.5f);
     Composer comp(elementRoot([&]() -> Element {
-        return Slider(value, Modifier{}, 1.f, 0.f, 0);   // min > max
+        return Slider(value, {.min = 1.f, .max = 0.f});   // min > max
     }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 120);
