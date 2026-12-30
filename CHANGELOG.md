@@ -97,6 +97,10 @@ While the version is 0.x, a minor release may break the API.
   `titleFont`, `bodyFont`, `labelFont` and `captionFont`. The old names read as strings.
 - **Faster TextArea:** a line is wrapped with about ten text measurements, not one for each
   character of it.
+- **Slider options:** `Slider(speed, {.min = 0.5, .max = 4, .step = 0.5})` replaces
+  `{.min = 0.5, .max = 4, .steps = 6}`. `step` is the distance between two stops, not the number of
+  stops between the ends. It takes a `State<double>` too, or a value with `onChange`. Arrows go
+  to the next stop, also from between two. `{.enabled = false}` dims it.
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.

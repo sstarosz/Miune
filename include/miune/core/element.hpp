@@ -284,24 +284,39 @@ inline Element TextArea(State<std::string> value, Modifier m = {}) {
                                                   std::move(value)));
 }
 
-struct SliderOptions {
-    float min = 0.f;
-    float max = 1.f;
-    int steps = 0;   // the stops between min and max; 0: any value
-};
-
-// A horizontal slider for a value in a State: click or drag the track to set
-// it, the arrows nudge it by one step, Home and End jump to the ends.
+// A number set by dragging a thumb along a track. A click on the track jumps
+// there, arrows go to the next stop, Home and End to the ends. It is as wide as
+// its Modifier says. A State<float> or State<double> is read and written:
 //
-//   Slider(volume, Modifier{}.fillMaxWidth())
-//   Slider(speed, {.max = 4, .steps = 3})     // stops at 0, 1, 2, 3 and 4
-inline Element Slider(State<float> value, SliderOptions options = {}, Modifier m = {}) {
-    return Element(std::make_unique<SliderNode>(std::move(m), std::move(value), options.min,
-                                                options.max, options.steps));
+//   Slider(volume)                                       // 0 to 1
+//   Slider(speed, {.min = 0.5, .max = 4, .step = 0.5})   // stops at 0.5, 1, ... 4
+//   Slider(speed, {.max = 4, .enabled = hasData})        // dimmed while there is no data
+//
+// A value that the app keeps elsewhere comes with what to do on a change:
+//
+//   Slider(engine.power(), [](double power) { send(SetPower{power}); }, {.max = 100})
+inline Element Slider(double value,
+                      std::function<void(double)> onChange,
+                      SliderOptions options = {},
+                      Modifier m = {}) {
+    return Element(std::make_unique<SliderNode>(
+        std::move(m), [value] { return value; }, std::move(onChange), options));
+}
+template <std::floating_point Number>
+inline Element Slider(State<Number> value, SliderOptions options = {}, Modifier m = {}) {
+    return Element(std::make_unique<SliderNode>(
+        std::move(m),
+        [value]() -> double { return value.value(); },
+        [value](double changed) { value.set(static_cast<Number>(changed)); },
+        options));
+}
+template <std::floating_point Number, std::same_as<Modifier> M>
+inline Element Slider(State<Number> value, M m) {
+    return Slider(std::move(value), SliderOptions{}, std::move(m));
 }
 template <std::same_as<Modifier> M>
-inline Element Slider(State<float> value, M m) {
-    return Slider(std::move(value), SliderOptions{}, std::move(m));
+inline Element Slider(double value, std::function<void(double)> onChange, M m) {
+    return Slider(value, std::move(onChange), SliderOptions{}, std::move(m));
 }
 
 // ---------------------------------------------------------------------------
