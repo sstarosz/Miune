@@ -140,11 +140,15 @@ private:
 
 namespace detail {
 
+// A State or a CrossThreadState.
+template <typename T>
+concept StateHandle = requires(const T& state) { state.isSameState(state); };
+
 // Whether an argument is still the same one. For a state or a kept result that is the handle,
 // not the value in it.
 template <typename T>
 bool sameArgument(const T& a, const T& b) {
-    if constexpr (requires { a.isSameState(b); }) {
+    if constexpr (StateHandle<T>) {
         return a.isSameState(b);
     } else if constexpr (requires { a.isSameResult(b); }) {
         return a.isSameResult(b);
@@ -182,8 +186,7 @@ struct KeptParameters<std::function<R(Ps...)>> {
     static constexpr bool shared =
         ((std::is_lvalue_reference_v<Ps> && !std::is_const_v<std::remove_reference_t<Ps>>) || ...);
     static constexpr bool copied = (std::copy_constructible<std::decay_t<Ps>> && ...);
-    static constexpr bool takesState =
-        (requires(const std::decay_t<Ps>& p) { p.isSameState(p); } || ...);
+    static constexpr bool takesState = (StateHandle<std::decay_t<Ps>> || ...);
     using Result = R;
     using Kept = std::tuple<std::decay_t<Ps>...>;
     template <typename... Args>
