@@ -150,6 +150,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Copy and paste:** `Ctrl+C`, `Ctrl+X` and `Ctrl+V` in every text field. `copyToClipboard(text)`
+  and `clipboardText()` do the same for an app's own button.
 - **`test::Scene::outOfReach()`:** the elements that the edge of the window cuts off and nothing
   scrolls to. A test clicks through every example and checks this at several window sizes.
 - **Tables of objects:** `Table(opened, recordings, keyedBy(&Recording::id), TableColumn("Name",

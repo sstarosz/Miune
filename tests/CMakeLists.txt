@@ -33,6 +33,7 @@ set_tests_properties(testing_tests PROPERTIES FAIL_REGULAR_EXPRESSION "")
 # Also worth running with -fsanitize=thread.
 find_package(Threads REQUIRED)
 miune_add_test(cross_thread_state_tests unit/cross_thread_state_tests.cpp LIBS Threads::Threads)
+miune_add_test(clipboard_tests unit/clipboard_tests.cpp LIBS Threads::Threads)
 miune_add_test(keep_tests unit/keep_tests.cpp LIBS Threads::Threads)
 miune_add_test(section_thread_tests unit/section_thread_tests.cpp LIBS Threads::Threads)
 miune_add_test(state_tests unit/state_tests.cpp LIBS Threads::Threads)
