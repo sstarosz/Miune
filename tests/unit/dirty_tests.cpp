@@ -360,6 +360,50 @@ static void test_every_widget_is_drawn_again() {
                 static_cast<int>(scene.errors.size()));
 }
 
+// ---- 8. widgets in less room than they need draw nothing beside themselves ----
+static void test_too_little_room() {
+    const State<std::string> name(std::string("Name"));
+    const State<std::string> note(std::string("one\ntwo\nthree"));
+    const State<float> level(0.f);
+    const State<int> choice(0);
+    test::Scene scene(elementRoot([name, note, level, choice]() -> Element {
+                          const auto around = Modifier{}.padding(20, 4);
+                          return Column(
+                              Box(around, TextField(name, Modifier{}.key("narrow").width(4))),
+                              Box(around, TextField(name, Modifier{}.key("nothing").width(0))),
+                              Box(around, TextArea(note, Modifier{}.key("low").size(120, 18))),
+                              Box(around, Slider(level, Modifier{}.key("slider").width(6))),
+                              Box(around, ScrollColumn(Modifier{}.padding(0, 8).height(8),
+                                                       Text("not to be seen"))),
+                              Dropdown(choice, {"a", "b", "c"}, Modifier{}.key("list")));
+                      }),
+                      400,
+                      400);
+    for (const auto& drawn : test::detail::drawnCalls(scene.canvas.calls, {400, 400})) {
+        CHECK(drawn.call.text != "not to be seen");
+    }
+    for (int step = 0; step < 12; ++step) {
+        scene.composer.handleKeyDown(Key::Tab);
+        scene.frame();
+        scene.composer.handleKeyDown(Key::Down);
+        scene.frame();
+        scene.composer.markDamage(Rect{0, 0, 1, 1});   // a frame for something else
+        scene.frame();
+    }
+    // The wheel over a list that has no more to show leaves the marked option alone.
+    scene.click(*scene.node("list"));
+    scene.frame();
+    const Rect box = scene.node("list")->bounds;
+    scene.composer.handleMouseMove(box.x + 20, box.bottom() + 20);
+    scene.composer.handleKeyDown(Key::End);
+    scene.frame();
+    scene.composer.handleMouseWheel(box.x + 20, box.bottom() + 20, -1);
+    scene.composer.markDamage(Rect{0, 0, 1, 1});
+    scene.frame();
+    CHECK(scene.errors.empty());
+    std::printf("ok: widgets with too little room draw nothing beside themselves\n");
+}
+
 } // namespace
 
 int main() {
@@ -370,6 +414,7 @@ int main() {
     test_theme_flip_damages_everything();
     test_moved_neighbours_are_drawn_again();
     test_every_widget_is_drawn_again();
+    test_too_little_room();
     std::printf("Dirty-region tests: %d passed, %d failed\n",
                 g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

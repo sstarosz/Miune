@@ -43,6 +43,12 @@ While the version is 0.x, a minor release may break the API.
 - **Held `Enter` or `Space`** on a button clicks it once.
 - **A click on a disabled `Button`, `Checkbox`, `Switch` or `Slider` does nothing:** it ran the
   `clickable` of the element's own `Modifier`, or that of the card or the row under it.
+- **Widgets with too little room**, as in a small window, draw nothing beside themselves: the
+  cursor of a `TextField` and a `TextArea`, the focus ring of a widget with no width, and the
+  content of a `ScrollColumn` that is lower than its padding. The text of a `TextArea` lower
+  than a line no longer jumps from frame to frame.
+- **The wheel over an open `Dropdown`** whose list has no more to show leaves the option that the
+  arrow keys marked.
 - **Two clicks on a `Checkbox` before the next frame** tick it and clear it again. They counted
   as one.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.

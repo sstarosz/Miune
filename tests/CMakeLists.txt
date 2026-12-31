@@ -12,6 +12,7 @@ function(miune_add_test name source)
   endif()
   if(MSVC)
     target_compile_definitions(miune_${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(miune_${name} PRIVATE /bigobj)   # a debug build has too many sections
   endif()
   add_test(NAME ${name} COMMAND miune_${name})
   # test::Scene writes this when a window would not draw something again.
@@ -126,6 +127,9 @@ if(TARGET miune_app)
       INCLUDES examples LIBS Miune::app)
   endforeach()
 endif()
+
+# An app with every element, used at random. Give it seeds of your own to search longer.
+miune_add_test(random_use_tests examples/random_use_tests.cpp INCLUDES examples)
 
 # tests/consumer is NOT part of this build: it is a separate project that
 # builds against an installed package (see its CMakeLists.txt and CI).
