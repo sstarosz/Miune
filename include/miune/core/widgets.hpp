@@ -583,6 +583,8 @@ struct ButtonNode : Node {
         bounds = {x, y, measuredSize.w, measuredSize.h};
     }
 
+    bool isEnabled() const override { return enabled; }
+
     std::optional<FocusRing> focusRing() const override {
         return FocusRing{bounds, static_cast<float>(radius)};
     }
@@ -796,6 +798,8 @@ struct SwitchNode : Node {
     void place(int x, int y) override {
         bounds = {x, y, measuredSize.w, measuredSize.h};
     }
+
+    bool isEnabled() const override { return enabled; }
 
     std::optional<FocusRing> focusRing() const override {
         return FocusRing{bounds, static_cast<float>(bounds.h) / 2.f};
@@ -2151,6 +2155,7 @@ struct SliderNode : Node {
         (void)current();
     }
 
+    bool isEnabled() const override { return options.enabled; }
     bool isFocusable() const override { return options.enabled; }
 
     // The thumb's travel range (left..right edge of the track, so the thumb

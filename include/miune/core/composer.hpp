@@ -1848,7 +1848,8 @@ inline bool Composer::handleKeyDown(const KeyEvent& e) {
     // Enter / Space activate a focused clickable (button, switch) — the
     // keyboard-activation half of Tab traversal.
     if ((key == Key::Enter || key == Key::Space) && focusedNode_ &&
-        focusedNode_->mod.clickable_ && focusedNode_->mod.clickable_->onClick) {
+        focusedNode_->isEnabled() && focusedNode_->mod.clickable_ &&
+        focusedNode_->mod.clickable_->onClick) {
         if (e.repeat) return true;   // held: one click, as with the mouse
         focusedNode_->focusVisible = true;
         try {
@@ -1952,7 +1953,7 @@ inline bool Composer::runKeyHandlers(const KeyEvent& e) {
 }
 
 inline void Composer::collectFocusable(Node& n, std::vector<Node*>& out) {
-    if (n.isFocusable() || n.mod.clickable_) out.push_back(&n);
+    if (n.isEnabled() && (n.isFocusable() || n.mod.clickable_)) out.push_back(&n);
     if (ListNode* list = n.asList()) {   // one item: the arrow keys reach the others
         const std::size_t before = out.size();
         const int current = list->focusedItem;
@@ -2298,9 +2299,11 @@ inline int Composer::countNodesRoot(Group& g) {
 // clip: the part of the window the node can be seen in. Content scrolled out
 // of its viewport must not take the clicks of what is drawn there instead.
 inline void Composer::collectHitRegions(Node& n, const Rect& clip, Cursor inherited) {
-    const bool interactive = n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable();
+    const bool interactive = n.mod.clickable_ || n.mod.pointerInput_ || n.isFocusable() ||
+                             !n.isEnabled();
     Cursor own = n.mod.cursor_;
     if (own == Cursor::Default) own = n.ownCursor();
+    if (!n.isEnabled()) own = inherited = Cursor::Default;
     const Cursor cursor = own != Cursor::Default ? own : inherited;
     if (interactive || own != Cursor::Default) {
         const Rect visible = n.bounds.intersected(clip);
@@ -2410,7 +2413,7 @@ inline void Composer::drawNode(Canvas& cv, Node& n) {
 inline void Composer::drawFocusRing(Canvas& cv, const Node& n) {
     constexpr int kWidth = 2;
     const std::optional<FocusRing> ring = n.focusRing();
-    if (!ring || !n.mod.clickable_) return;
+    if (!ring || !n.mod.clickable_ || !n.isEnabled()) return;
     const Rect& r = ring->rect;
     cv.strokeRoundedRect(r, ring->radius, static_cast<float>(kWidth), n.mod.clickable_->focusRing);
     const Rect inside{r.x + kWidth, r.y + kWidth, r.w - 2 * kWidth, r.h - 2 * kWidth};
@@ -2676,6 +2679,7 @@ inline void Composer::handleMouseDown(int x, int y, PointerButton button, Mods m
     for (auto it = hitRegions_.rbegin(); it != end && !(n && !contextMenu); ++it) {
         if (!it->second.contains(x, y)) continue;
         Node* hit = it->first;
+        if (!hit->isEnabled()) break;   // it keeps the press from what lies under it
         if (sendPointer(*hit, press, x, y, mods)) {
             if (focusedNode_) clearFocus();
             pointerNode_ = hit;
@@ -2751,6 +2755,7 @@ inline void Composer::handleMouseUp(int x, int y, PointerButton button, Mods mod
         pressedNode_ = nullptr;
         n->pressed = false;
         damageNode(*n);
+        if (!n->isEnabled()) return;   // disabled while the button was held
         if (n->bounds.contains(x, y) || (popupNode_ == n && popupRect_.contains(x, y))) {
             n->onClick(*this, x, y);
             damageNode(*n);

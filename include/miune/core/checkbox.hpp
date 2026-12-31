@@ -63,6 +63,8 @@ struct CheckboxNode : Node {
         return r;
     }
 
+    bool isEnabled() const override { return enabled; }
+
     void place(int x, int y) override { bounds = {x, y, measuredSize.w, measuredSize.h}; }
 
     Rect boxRect() const {
@@ -136,7 +138,8 @@ inline Element Checkbox(State<bool> checked,
     return Checkbox(
         checked.value(),
         label,
-        [checked](bool on) { checked = on; },
+        // The value at the click, not the one shown: two clicks can come before the next frame.
+        [checked](bool) { checked = !checked.value(); },
         options,
         std::move(m));
 }

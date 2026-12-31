@@ -729,3 +729,19 @@ LazyColumn(1000, 32, Row);                          // one Tab stop; the arrows 
 - A ring outside of every element: a list item that fills its list has no room for it.
 - A switch to turn the ring off, or a number for the order of `Tab`: the first makes an app of no
   use without a mouse, the second repeats the order of the code.
+
+## A disabled element keeps the click
+
+```cpp
+Column(Modifier{}.clickable(openShip),                       // a card
+       Button("Delete", remove, {.enabled = canDelete}))     // disabled: a click on it opens nothing
+```
+
+**Why**
+
+- `{.enabled = false}` says that clicks do nothing. A click that opens the card behind the button does something.
+- Browsers do the same.
+
+**Not chosen**
+
+- The click goes on to the card: a button that is disabled just as it is clicked would open the card.

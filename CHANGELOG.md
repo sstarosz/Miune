@@ -41,7 +41,10 @@ While the version is 0.x, a minor release may break the API.
   the theme's primary color the ring was invisible; it now has a line inside.
 - **Tab scrolls:** `ScrollColumn`, `ScrollRow` and `LazyColumn` scroll to what `Tab` focuses.
 - **Held `Enter` or `Space`** on a button clicks it once.
-
+- **A click on a disabled `Button`, `Checkbox`, `Switch` or `Slider` does nothing:** it ran the
+  `clickable` of the element's own `Modifier`, or that of the card or the row under it.
+- **Two clicks on a `Checkbox` before the next frame** tick it and clear it again. They counted
+  as one.
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
   end and the items after it moved up.
