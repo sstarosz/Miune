@@ -1103,7 +1103,9 @@ struct TextFieldNode : Node {
         if (focused) {
             const int cx = textX + caretOffset - scrollX;
             const int caretH = std::max(1, contentH - 2 * kPadV - 2);
+            cv.pushClip(bounds);
             cv.fillRect(Rect{cx, textY + 1, 2, caretH}, caretColor);
+            cv.popClip();
             cv.strokeRoundedRect(bounds, 4.f, 1.5f, caretColor);
         } else {
             cv.strokeRoundedRect(bounds, 4.f, 1.f, borderColor);
@@ -1573,8 +1575,8 @@ struct TextAreaNode : Node {
         if (focused) {
             // Keep the caret visible vertically.
             const int viewH = contentH - 2 * kPadV;
-            if (cy < scrollY) scrollY = cy;
-            else if (viewH > 0 && cy + lineHeight > scrollY + viewH)
+            if (cy < scrollY || viewH < lineHeight) scrollY = cy;
+            else if (cy + lineHeight > scrollY + viewH)
                 scrollY = cy + lineHeight - viewH;
             const int maxScroll = std::max(
                 0, static_cast<int>(lines.size()) * lineHeight - viewH);
@@ -1614,8 +1616,10 @@ struct TextAreaNode : Node {
             const int cx =
                 textX + cv.measureText(std::string_view(text.data() + l.begin, caret - l.begin), font).w;
             const int carety = textY + cy - scrollY;
+            cv.pushClip(bounds);
             cv.fillRect(Rect{cx, carety + 1, 2, std::max(1, lineHeight - 2)},
                         caretColor);
+            cv.popClip();
             cv.strokeRoundedRect(bounds, 4.f, 1.5f, caretColor);
         } else {
             cv.strokeRoundedRect(bounds, 4.f, 1.f, borderColor);
@@ -1683,9 +1687,7 @@ struct ScrollColumnNode : Node {
     }
 
     bool clipContent(Canvas& cv) override {
-        cv.pushClip(Rect{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
-                         bounds.w - mod.padLeft() - mod.padRight(),
-                         bounds.h - mod.padTop() - mod.padBottom()});
+        cv.pushClip(innerBounds());
         return true;
     }
 
@@ -1900,9 +1902,7 @@ struct LazyColumnNode : ListNode {
     }
 
     bool clipContent(Canvas& cv) override {
-        cv.pushClip(Rect{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
-                         bounds.w - mod.padLeft() - mod.padRight(),
-                         bounds.h - mod.padTop() - mod.padBottom()});
+        cv.pushClip(innerBounds());
         return true;
     }
 
@@ -2195,7 +2195,10 @@ struct SliderNode : Node {
         return r;
     }
 
-    int drawsOutside() const override { return kRing + 1; }
+    // The thumb keeps its size in an element that is smaller.
+    int drawsOutside() const override {
+        return kRing + 1 + std::max({0, kThumbD - bounds.w, kThumbD - bounds.h});
+    }
 
     void place(int x, int y) override {
         bounds = {x, y, measuredSize.w, measuredSize.h};
@@ -2347,9 +2350,7 @@ struct ScrollRowNode : Node {
     }
 
     bool clipContent(Canvas& cv) override {
-        cv.pushClip(Rect{bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
-                         bounds.w - mod.padLeft() - mod.padRight(),
-                         bounds.h - mod.padTop() - mod.padBottom()});
+        cv.pushClip(innerBounds());
         return true;
     }
 

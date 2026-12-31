@@ -88,8 +88,11 @@ inline std::vector<DrawnCall> drawnCalls(const std::vector<DrawCall>& calls, Siz
             const auto [top, bottom] = std::ranges::minmax(call.points, {}, &Point::y);
             area = {left.x, top.y, right.x - left.x, bottom.y - top.y};
         }
-        const float outside =
-            call.stroke.width / 2.f + (call.kind == DrawCall::Kind::Points ? call.radius : 0.f);
+        const bool isLine = call.kind == DrawCall::Kind::Line ||
+                            call.kind == DrawCall::Kind::StrokeRoundedRect;
+        const float outside = isLine                                  ? call.stroke.width / 2.f
+                              : call.kind == DrawCall::Kind::Points ? call.radius
+                                                                      : 0.f;
         area = {area.x - outside, area.y - outside, area.w + 2 * outside, area.h + 2 * outside};
         area = call.transform.bounds(area).intersected(clips.back());
         if (call.kind == DrawCall::Kind::PushClip) {

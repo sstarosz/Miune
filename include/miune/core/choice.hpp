@@ -436,9 +436,10 @@ struct DropdownNode : ChoiceNode {
     bool onScroll(int dips) override {
         const int before = scroll_;
         scroll_ = std::clamp(scroll_ - dips, 0, maxScroll());
+        if (scroll_ == before) return false;
         const int i = optionAt(hoverX_, hoverY_);
         if (i >= 0) current_ = i;
-        return scroll_ != before;
+        return true;
     }
     void onClick(Composer& comp, int x, int y) override {
         if (comp.popupNode() != this) {

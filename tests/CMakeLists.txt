@@ -127,5 +127,8 @@ if(TARGET miune_app)
   endforeach()
 endif()
 
+# An app with every element, used at random. Give it seeds of your own to search longer.
+miune_add_test(random_use_tests examples/random_use_tests.cpp INCLUDES examples)
+
 # tests/consumer is NOT part of this build: it is a separate project that
 # builds against an installed package (see its CMakeLists.txt and CI).

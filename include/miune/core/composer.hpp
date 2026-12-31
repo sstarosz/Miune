@@ -2381,6 +2381,14 @@ inline Cursor Composer::cursor() {
 }
 
 inline void Composer::drawNode(Canvas& cv, Node& n) {
+    if (n.bounds.w <= 0 || n.bounds.h <= 0) {   // no room: only what sticks out of it
+        if (n.contentGroup) {
+            const bool clipped = n.clipContent(cv);
+            drawEntry(cv, *n.contentGroup);
+            if (clipped) cv.popClip();
+        }
+        return;
+    }
     // Modifier backdrop
     if (n.mod.background_) {
         const float r = static_cast<float>(n.mod.cornerRadius_);
