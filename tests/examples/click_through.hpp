@@ -16,6 +16,11 @@ inline int clickThrough(const miune::Composer::RootFn& root, miune::Size opened)
     using namespace miune;
     // As it opens, on a full screen of 1920 x 1080 at 125 %, and small.
     const Size sizes[] = {opened, {1536, 790}, {480, 400}};
+#ifdef __SANITIZE_ADDRESS__
+    constexpr int kApart = 3;   // fewer places, since a frame takes a hundred times as long
+#else
+    constexpr int kApart = 1;
+#endif
     int mistakes = 0;
     int steps = 0;
     for (const Size size : sizes) {
@@ -42,8 +47,8 @@ inline int clickThrough(const miune::Composer::RootFn& root, miune::Size opened)
             step([&] { scene.composer.handleKeyDown({.key = pressed}); });
         };
         for (int page = 0; page < 6; ++page) {
-            for (int y = 6; y < size.h; y += 17) {
-                for (int x = 11; x < size.w; x += 41) {
+            for (int y = 6; y < size.h; y += 17 * kApart) {
+                for (int x = 11; x < size.w; x += 41 * kApart) {
                     step([&] { scene.composer.handleMouseMove(x, y); });
                     step([&] { scene.composer.handleMouseDown(x, y); });
                     step([&] { scene.composer.handleMouseUp(x, y); });
