@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
+#include <vector>
 
 #include "miune/backend/offscreen.hpp"
 #ifdef _WIN32
@@ -223,6 +225,27 @@ void test_no_leftover_borders() {
     std::printf("ok: borders and focus rings leave nothing behind\n");
 }
 
+// Controls beside each other in a Row line up, although their fonts differ.
+void test_one_height_of_controls() {
+    const State<std::string> name;
+    const State<double> speed(12.);
+    const State<int> choice(0);
+    OffscreenView view(elementRoot([=] {
+                           return Row({.spacing = 8}, TextField(name), NumberField(speed),
+                                      Button("Add", [] {}), MenuButton("List", {}),
+                                      Dropdown(choice, {"alpha", "beta"}),
+                                      SegmentedButtons(choice, {"left", "right"}));
+                       }),
+                       900, 100);
+    const Node* row = view.composer().rootNode();
+    std::vector<int> heights;
+    forEachNodeInGroup(*row->contentGroup,
+                       [&heights](const Node& control) { heights.push_back(control.bounds.h); });
+    CHECK(heights.size() == 6 && heights[0] > 20);
+    CHECK(std::ranges::adjacent_find(heights, std::not_equal_to{}) == heights.end());
+    std::printf("ok: fields, buttons and lists are equally tall\n");
+}
+
 } // namespace
 
 int main() {
@@ -232,6 +255,7 @@ int main() {
     test_scale();
     test_save();
     test_no_leftover_borders();
+    test_one_height_of_controls();
     std::printf("Offscreen tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }
