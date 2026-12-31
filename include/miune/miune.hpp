@@ -12,6 +12,7 @@
 #include "miune/core/canvas.hpp"
 #include "miune/core/checkbox.hpp"
 #include "miune/core/choice.hpp"
+#include "miune/core/clipboard.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/cursor.hpp"

@@ -16,7 +16,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <windowsx.h>
@@ -25,6 +28,7 @@
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
 #endif
 #include "miune/backend/win32/d2d_canvas.hpp"
+#include "miune/core/clipboard.hpp"
 #include "miune/core/utf8.hpp"
 #include "../paint_frame.hpp"
 
@@ -46,6 +50,74 @@ std::wstring utf8ToWide(const std::string& s) {
                         out.data(), len);
     return out;
 }
+
+std::string wideToUtf8(std::wstring_view s) {
+    if (s.empty()) return {};
+    const int size = static_cast<int>(s.size());
+    const int len = WideCharToMultiByte(CP_UTF8, 0, s.data(), size, nullptr, 0, nullptr, nullptr);
+    std::string out(static_cast<size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.data(), size, out.data(), len, nullptr, nullptr);
+    return out;
+}
+
+// The clipboard of Windows, whose lines end with CR LF.
+class SystemClipboard : public detail::Clipboard {
+public:
+    void setWindow(HWND window) { m_window = window; }
+
+    void write(std::string text) override {
+        std::string lines;
+        lines.reserve(text.size());
+        for (size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) lines.push_back('\r');
+            lines.push_back(text[i]);
+        }
+        const std::wstring wide = utf8ToWide(lines);
+        const size_t bytes = (wide.size() + 1) * sizeof(wchar_t);
+        const Opened opened(m_window);
+        if (!opened.ok) return;
+        HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes);
+        if (!memory) return;
+        if (void* data = GlobalLock(memory)) {
+            std::memcpy(data, wide.c_str(), bytes);
+            GlobalUnlock(memory);
+            EmptyClipboard();
+            if (SetClipboardData(CF_UNICODETEXT, memory)) return;   // Windows owns it now
+        }
+        GlobalFree(memory);
+    }
+
+    std::string read() override {
+        if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return {};
+        const Opened opened(m_window);
+        if (!opened.ok) return {};
+        HANDLE memory = GetClipboardData(CF_UNICODETEXT);
+        const auto* data = memory ? static_cast<const wchar_t*>(GlobalLock(memory)) : nullptr;
+        if (!data) return {};
+        std::string text = wideToUtf8({data, wcsnlen(data, GlobalSize(memory) / sizeof(wchar_t))});
+        GlobalUnlock(memory);
+        return text;
+    }
+
+private:
+    // Another program may hold it for a moment.
+    struct Opened {
+        explicit Opened(HWND window) {
+            for (int attempt = 0; attempt < 10 && !ok; ++attempt) {
+                if (attempt > 0) Sleep(10);
+                ok = OpenClipboard(window) != FALSE;
+            }
+        }
+        ~Opened() {
+            if (ok) CloseClipboard();
+        }
+        Opened(const Opened&) = delete;
+        Opened& operator=(const Opened&) = delete;
+        bool ok = false;
+    };
+
+    HWND m_window = nullptr;
+};
 
 // The held modifier keys. AltGr is Ctrl+Alt on Windows; it is reported as
 // Mods::Alt too, so handlers can tell a Ctrl shortcut from AltGr
@@ -233,6 +305,7 @@ struct App::Window {
 
     AppConfig cfg_;
     HWND hwnd_ = nullptr;
+    SystemClipboard clipboard_;
     std::unique_ptr<Canvas> canvas_;
     Composer composer_;
     bool trackingMouse_ = false;
@@ -296,6 +369,8 @@ int App::Window::run() {
         std::fprintf(stderr, "CreateWindowExW failed: %lu\n", GetLastError());
         return 1;
     }
+    clipboard_.setWindow(hwnd_);
+    const detail::UseClipboard useClipboard(clipboard_);
 
     if (cfg_.timerIntervalMs > 0) {
         SetTimer(hwnd_, kTickTimer, static_cast<UINT>(cfg_.timerIntervalMs), nullptr);
