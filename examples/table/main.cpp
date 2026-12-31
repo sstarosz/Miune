@@ -109,10 +109,8 @@ int main(int argc, char** argv) {
     if (argc > 2 && std::strcmp(argv[1], "--screenshot") == 0) {
         return saveScreenshot(elementRoot(MainScreen), 620, 420, argv[2]) ? 0 : 1;
     }
-    return App(Modifier{}
-                   .title("Miune table")
-                   .size(620, 420)
-                   .backend(direct2d ? Backend::D2D : Backend::Vulkan),
+    return App({.title = "Miune table", .width = 620, .height = 420,
+                .backend = direct2d ? Backend::D2D : Backend::Vulkan},
                MainScreen)
         .run();
 }

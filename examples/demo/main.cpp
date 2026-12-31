@@ -415,9 +415,10 @@ int main(int argc, char** argv) {
             return saveScreenshot(elementRoot(MiuneApp), 860, 1140, argv[i + 1]) ? 0 : 1;
     }
     return App(
-        Modifier{}.title("Miune — Declarative UI for C++")
-                  .size(860, 1140)
-                  .backend(backend),
+        {.title = "Miune — Declarative UI for C++",
+         .width = 860,
+         .height = 1140,
+         .backend = backend},
         MiuneApp
     ).run();
 }

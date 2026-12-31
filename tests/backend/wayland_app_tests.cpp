@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "miune/app.hpp"
@@ -77,7 +78,7 @@ struct Kept {
 void windowTests(Compositor& compositor) {
     for (int run = 0; run < 2; ++run) { // twice in one process
         g_keptIsGone = false;
-        App app(Modifier{}.title("Wayland test ą").size(320, 260), []() -> Element {
+        App app({.title = "Wayland test ą", .width = 320, .height = 260}, []() -> Element {
             keep<Kept>();
             return Box(Modifier{}.fillMaxWidth().fillMaxHeight().background(kGreen));
         });
@@ -113,7 +114,7 @@ void scaleTests(Compositor& compositor) {
     std::atomic<int> pressedAt{-1};
     // A green band from 100 to 200 DIPs: its edges are sharp only when it is drawn
     // in the screen's own pixels.
-    App app(Modifier{}.size(320, 260), [&pressedAt]() -> Element {
+    App app({.width = 320, .height = 260}, [&pressedAt]() -> Element {
         return DrawArea(Modifier{}.fillMaxWidth().fillMaxHeight().background(kRed).pointerInput(
                             [&pressedAt](const PointerEvent& event) {
                                 if (event.type == PointerEventType::Press)
@@ -175,7 +176,7 @@ Element PointerScreen() {
 }
 
 void mouseTests(Compositor& compositor) {
-    App app(Modifier{}.size(320, 260), PointerScreen);
+    App app({.width = 320, .height = 260}, PointerScreen);
     runApp(compositor, app, [&] {
         const int cursors = compositor.cursorChanges();
         compositor.enter(50.7, 50);
@@ -194,7 +195,7 @@ void mouseTests(Compositor& compositor) {
         report(waitFor([] { return g_cancels == 1; }), "losing the pointer cancels the press");
     });
 
-    App list(Modifier{}.size(320, 260), []() -> Element {
+    App list({.width = 320, .height = 260}, []() -> Element {
         return LazyColumn(1000, 20, Modifier{}.fillMaxWidth().height(60), [](int item) -> Element {
             if (item > g_maxItem) g_maxItem = item;
             return Text(std::to_string(item));
@@ -278,7 +279,7 @@ void copyAndPaste(Compositor& compositor) {
 
 void keyTests(Compositor& compositor) {
     const State<std::string> text = State(std::string());
-    App app(Modifier{}.size(320, 260), elementRoot([text]() -> Element {
+    App app({.width = 320, .height = 260}, elementRoot([text]() -> Element {
                 {
                     std::lock_guard lock(g_keyMutex);
                     g_field = text.value();
@@ -352,7 +353,7 @@ std::atomic<long long> g_value{-1};
 
 void loopTests(Compositor& compositor) {
     const CrossThreadState<long long> value(0);
-    App app(Modifier{}.size(320, 260), elementRoot([value]() -> Element {
+    App app({.width = 320, .height = 260}, elementRoot([value]() -> Element {
                 startSectionCoroutine([]() -> SectionCoroutine {
                     while (true) {
                         co_await delay(20);
@@ -401,7 +402,7 @@ void loopTests(Compositor& compositor) {
     app.post([] {}); // the window is gone; nothing happens
     value = 1;
 
-    App animated(Modifier{}.size(320, 260), []() -> Element {
+    App animated({.width = 320, .height = 260}, []() -> Element {
         startSectionCoroutine([]() -> SectionCoroutine {
             while (true) {
                 co_await withFrameMillis();
@@ -422,13 +423,17 @@ void loopTests(Compositor& compositor) {
 void noDisplayTests() {
     setenv("WAYLAND_DISPLAY", "there-is-none", 1);
     int reports = 0;
-    App app({.title = "none",
-             .root = elementRoot([]() -> Element { return Text("none"); }),
-             .onError = [&reports](const std::string&) { ++reports; }});
+    App app({.title = "none", .onError = [&reports](const std::string&) { ++reports; }},
+            []() -> Element { return Text("none"); });
     report(app.run() == 1 && reports == 1, "without a display, run() says so and returns 1");
 }
 
 } // namespace
+
+// A window takes window settings only.
+static_assert(std::is_constructible_v<App, AppOptions, Element (*)()>);
+static_assert(!std::is_constructible_v<App, Modifier, Element (*)()>);
+static_assert(!std::is_constructible_v<App, AppOptions>);
 
 int main() {
     // The compositor knows shared memory only, so the driver has to be the one

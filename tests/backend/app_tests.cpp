@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <type_traits>
 
 #include "miune/app.hpp"
 #include "miune/backend/win32/d2d_canvas.hpp"
@@ -91,6 +92,12 @@ void drive(HWND hwnd) {
     // this, Windows would scale the coordinates it sees.
     SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    RECT content{};
+    GetClientRect(hwnd, &content);
+    const int dpi = static_cast<int>(GetDpiForSystem());
+    report(content.right == MulDiv(320, dpi, 96) && content.bottom == MulDiv(260, dpi, 96),
+           "the width and the height are those of the content");
+
     const int firstMax = g_maxItem;
     postWheel(hwnd, -30, 40);   // a touchpad: quarter notches, 480 DIPs in all
     report(waitFor([=] { return g_maxItem >= firstMax + 15; }),
@@ -125,7 +132,7 @@ void drive(HWND hwnd) {
 int runApp(bool full) {
     g_shown = -1;
     g_keptIsGone = false;
-    App app(Modifier{}.title("Miune app test").size(320, 260), Screen);
+    App app({.title = "Miune app test", .width = 320, .height = 260}, Screen);
     std::thread driver([&app, full] {
         if (waitFor([] { return g_shown == 0; })) {
             if (full) drive(windowOf(app));
@@ -171,7 +178,7 @@ Element PointerScreen() {
 }
 
 void pointerTests() {
-    App app(Modifier{}.title("Miune pointer test").size(320, 260), PointerScreen);
+    App app({.title = "Miune pointer test", .width = 320, .height = 260}, PointerScreen);
     std::thread driver([&app] {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if (waitFor([] { return g_drawn == 0; })) {
@@ -218,7 +225,7 @@ std::atomic<int> g_ticks{0}, g_tabs{0};
 
 void threadTests() {
     const CrossThreadState<long long> value(0);
-    App app(Modifier{}.title("Miune thread test").size(320, 260),
+    App app({.title = "Miune thread test", .width = 320, .height = 260},
             elementRoot([value]() -> Element {
                 startSectionCoroutine([]() -> SectionCoroutine {
                     while (true) { co_await delay(20); ++g_ticks; }
@@ -311,7 +318,7 @@ void clipboardTests(App& app) {
 
 void keyTests() {
     const State<std::string> text = State(std::string("-"));
-    App app(Modifier{}.title("Miune key test").size(320, 260),
+    App app({.title = "Miune key test", .width = 320, .height = 260},
             elementRoot([text]() -> Element {
                 {
                     std::lock_guard<std::mutex> lock(g_fieldMutex);
@@ -368,15 +375,15 @@ void keyTests() {
 // Vulkan draws by default. Where it cannot, the window opens all the same,
 // drawn with Direct2D, and the App says so once.
 void backendTests() {
-    for (const Backend backend : {AppConfig{}.backend, Backend::D2D}) {
+    for (const Backend backend : {AppOptions{}.backend, Backend::D2D}) {
         g_shown = -1;
         int reports = 0;
         App app({.title = "Miune backend test",
                  .width = 320,
                  .height = 260,
-                 .root = elementRoot(Screen),
                  .backend = backend,
-                 .onError = [&reports](const std::string&) { ++reports; }});
+                 .onError = [&reports](const std::string&) { ++reports; }},
+                Screen);
         bool direct2d = false;
         bool started = false;
         std::thread driver([&] {
@@ -450,6 +457,11 @@ void degenerateTransforms() {
     report(ok, "degenerate transforms keep the Direct2D canvas alive");
     DestroyWindow(hwnd);
 }
+
+// A window takes window settings only.
+static_assert(std::is_constructible_v<App, AppOptions, Element (*)()>);
+static_assert(!std::is_constructible_v<App, Modifier, Element (*)()>);
+static_assert(!std::is_constructible_v<App, AppOptions>);
 
 int main() {
     report(runApp(true) == 0, "closing the window exits with code 0");

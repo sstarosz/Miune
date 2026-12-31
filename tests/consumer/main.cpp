@@ -21,17 +21,12 @@ int main() {
     // The testing helper is installed too.
     test::Scene scene(elementRoot([]() -> Element { return Text("headless"); }));
     if (!scene.canvas.findText("headless")) return 1;
-    AppConfig cfg;
-    cfg.title = "consumer smoke";
-    cfg.width = 320;
-    cfg.height = 240;
-    cfg.root = elementRoot([]() -> Element {
+    App app({.title = "consumer smoke", .width = 320, .height = 240}, []() -> Element {
         return Column(
             Modifier{}.fillMaxWidth().padding(16),
             Text("Hello from the installed Miune package"),
             Button("ok"));
     });
-    App app(std::move(cfg));
     app.composer().update();                       // headless composition pass
     return app.composer().rootNode() != nullptr ? 0 : 1;
 }

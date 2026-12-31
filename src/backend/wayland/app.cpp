@@ -75,7 +75,7 @@ constexpr CursorNames cursorNames(Cursor c) {
 } // namespace
 
 struct App::Window {
-    explicit Window(AppConfig config);
+    Window(AppOptions options, Composer::RootFn root);
     ~Window();
 
     int run();
@@ -121,7 +121,7 @@ private:
     void fail(const char* message);
     void leaveScreen();
 
-    AppConfig m_config;
+    AppOptions m_config;
     detail::Keyboard m_keys;
     detail::WaylandClipboard m_clipboard;
 
@@ -174,8 +174,8 @@ private:
     long long m_coroutinesRanMs = 0;
 };
 
-App::Window::Window(AppConfig config)
-    : m_config(std::move(config)), m_composer(m_config.root),
+App::Window::Window(AppOptions options, Composer::RootFn root)
+    : m_config(std::move(options)), m_composer(std::move(root)),
       m_wake(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {
     if (m_config.onError) m_composer.setErrorHandler(std::move(m_config.onError));
     // Layout and the caret need the real text sizes.
@@ -674,7 +674,8 @@ int App::Window::run() {
     return m_exitCode;
 }
 
-App::App(AppConfig cfg) : window_(std::make_unique<Window>(std::move(cfg))) {}
+App::App(AppOptions options, Composer::RootFn root)
+    : window_(std::make_unique<Window>(std::move(options), std::move(root))) {}
 App::~App() = default;
 
 int App::run() {

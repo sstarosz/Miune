@@ -215,7 +215,7 @@ int main(int argc, char** argv) {
             return saveScreenshot(elementRoot(DrawingApp), 720, 600, argv[i + 1]) ? 0 : 1;
     }
     return App(
-        Modifier{}.title("Miune — Custom drawing").size(720, 600).backend(backend),
+        {.title = "Miune — Custom drawing", .width = 720, .height = 600, .backend = backend},
         DrawingApp
     ).run();
 }

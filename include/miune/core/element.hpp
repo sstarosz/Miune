@@ -26,7 +26,7 @@
 //       );
 //   }
 //
-//   cfg.root = elementRoot(Screen);
+//   App({}, elementRoot(Screen))
 //
 // The Element tree is *materialized* into the engine's slot tables by
 // materialize(), which reuses the exact same emit / scopedContent /
@@ -871,10 +871,10 @@ inline void materialize(ComposeScope& s, Element& e) {
 
 } // namespace detail
 
-// Adapts a root section `Element F()` to the engine's RootFn. Pass it as
-// AppConfig::root:
+// Adapts a root section `Element F()` to the engine's RootFn. Pass it to
+// an App:
 //
-//   cfg.root = elementRoot(MainScreen);
+//   App({}, elementRoot(MainScreen))
 template <typename F>
 inline Composer::RootFn elementRoot(F&& rootFn) {
     // mutable: the root fn may write captured State handles, which requires a
@@ -888,7 +888,7 @@ inline Composer::RootFn elementRoot(F&& rootFn) {
 // Argument form — defers the whole root call into the composition, so main()
 // needs no lambda wrapper:
 //
-//   cfg.root = elementRoot(MainScreen, passes, groups, nodes, progress);
+//   App({}, elementRoot(MainScreen, passes, groups, nodes, progress))
 //
 // fn and its args are captured by value (State handles are cheap copies that
 // share the same storage).
@@ -908,8 +908,8 @@ inline Composer::RootFn elementRoot(F&& rootFn, Args&&... args) {
 
 // Element form — adapts a pre-built or already-deferred Element as the root:
 //
-//   cfg.root = elementRoot(MainScreen());           // pre-built tree
-//   cfg.root = elementRoot(Section(MainScreen)); // deferred group
+//   App({}, elementRoot(MainScreen()))          // pre-built tree
+//   App({}, elementRoot(Section(MainScreen)))   // deferred group
 //
 // A deferred element (function name / Section) is re-run each pass so the
 // root group can recompose; a pre-built tree runs once — its dynamic content
