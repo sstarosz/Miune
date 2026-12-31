@@ -3,13 +3,16 @@
 // keyboard that do not exist. The user's own desktop takes no part.
 #pragma once
 
+#include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #include <wayland-server.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -53,6 +56,7 @@ public:
         offer<&wl_subcompositor_interface, subcompositorRequests>(1);
         offer<&xdg_wm_base_interface, shellRequests>(2);
         offer<&wl_seat_interface, seatRequests>(8);
+        offer<&wl_data_device_manager_interface, clipboardRequests>(3);
         offer<&wp_viewporter_interface, viewporterRequests>(1);
         offer<&wp_fractional_scale_manager_v1_interface, scaleRequests>(1);
 
@@ -145,6 +149,66 @@ public:
     void type(std::uint32_t code) {
         press(code);
         release(code);
+    }
+
+    // ---- the clipboard ----------------------------------------------------------
+    // Another program copies a text; `types` are the forms it has it in.
+    void copyElsewhere(std::string text, std::vector<std::string> types) {
+        call([&] {
+            if (m_copied) {
+                wl_data_source_send_cancelled(std::exchange(m_copied, nullptr));
+            }
+            m_textElsewhere = std::move(text);
+            static const struct wl_data_offer_interface requests = {
+                .accept = ignore,
+                .receive =
+                    [](wl_client*, wl_resource* from, const char* type, std::int32_t file) {
+                        Compositor& compositor = self(from);
+                        compositor.m_askedFor = type;
+                        const std::string& elsewhere = compositor.m_textElsewhere;
+                        (void)!write(file, elsewhere.data(), elsewhere.size());
+                        close(file);
+                    },
+                .destroy = destroy,
+                .finish = ignore,
+                .set_actions = ignore,
+            };
+            wl_resource* made = add(wl_resource_get_client(m_dataDevice), &wl_data_offer_interface,
+                                    versionOf(m_dataDevice), 0, &requests, this);
+            wl_data_device_send_data_offer(m_dataDevice, made);
+            for (const std::string& type : types) {
+                wl_data_offer_send_offer(made, type.c_str());
+            }
+            wl_data_device_send_selection(m_dataDevice, made);
+        });
+    }
+    // The form in which the window asked for that text.
+    std::string askedFor() {
+        std::string type;
+        call([&] { type = m_askedFor; });
+        return type;
+    }
+    // What the window copied, as another program gets it. That one reads only the first
+    // `most` bytes, then goes away.
+    std::string copiedByWindow(std::size_t most = std::string::npos) {
+        std::array<int, 2> pipe{-1, -1};
+        call([&] {
+            if (m_copied && pipe2(pipe.data(), O_CLOEXEC) == 0) {
+                wl_data_source_send_send(m_copied, "text/plain;charset=utf-8", pipe[1]);
+                wl_display_flush_clients(m_display);
+                close(pipe[1]);
+            }
+        });
+        std::string text;
+        std::array<char, 1024> part{};
+        pollfd source{.fd = pipe[0], .events = POLLIN, .revents = 0};
+        while (pipe[0] >= 0 && text.size() < most && poll(&source, 1, 5000) > 0) {
+            const ssize_t count = read(pipe[0], part.data(), part.size());
+            if (count <= 0) break;
+            text.append(part.data(), static_cast<std::size_t>(count));
+        }
+        if (pipe[0] >= 0) close(pipe[0]);
+        return text;
     }
 
     // ---- the window -----------------------------------------------------------
@@ -424,6 +488,34 @@ private:
         return &requests;
     }
 
+    static const void* clipboardRequests() {
+        static const struct wl_data_device_manager_interface requests = {
+            .create_data_source =
+                [](wl_client* client, wl_resource* from, std::uint32_t id) {
+                    static const struct wl_data_source_interface source = {
+                        .offer = ignore, .destroy = destroy, .set_actions = ignore};
+                    add(client, &wl_data_source_interface, versionOf(from), id, &source,
+                        &self(from), [](wl_resource* gone) {
+                            if (self(gone).m_copied == gone) self(gone).m_copied = nullptr;
+                        });
+                },
+            .get_data_device =
+                [](wl_client* client, wl_resource* from, std::uint32_t id, wl_resource*) {
+                    static const struct wl_data_device_interface device = {
+                        .start_drag = ignore,
+                        .set_selection =
+                            [](wl_client*, wl_resource* on, wl_resource* source, std::uint32_t) {
+                                self(on).m_copied = source;
+                            },
+                        .release = destroy,
+                    };
+                    self(from).m_dataDevice = add(client, &wl_data_device_interface,
+                                                  versionOf(from), id, &device, &self(from));
+                },
+        };
+        return &requests;
+    }
+
     // ---- what the compositor does -------------------------------------------------
 
     static void committed(Surface& surface) {
@@ -553,6 +645,10 @@ private:
     wl_resource* m_pointer = nullptr;
     wl_resource* m_keyboard = nullptr;
     wl_resource* m_scale = nullptr;
+    wl_resource* m_dataDevice = nullptr;
+    wl_resource* m_copied = nullptr;   // the window's text on the clipboard
+    std::string m_textElsewhere;
+    std::string m_askedFor;
     std::pair<int, int> m_shownSize;
     bool m_configured = false;
     bool m_keyboardInside = false;

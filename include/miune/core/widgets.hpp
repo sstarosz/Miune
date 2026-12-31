@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "miune/core/canvas.hpp"
+#include "miune/core/clipboard.hpp"
 #include "miune/core/color.hpp"
 #include "miune/core/composer.hpp"
 #include "miune/core/draw_scope.hpp"
@@ -844,6 +845,50 @@ inline void keepInText(const std::string& text, int& caret, int& selAnchor) {
     }
 }
 
+enum class EditKey { None, Copy, Cut, Paste };
+
+// Not with Alt: AltGr is Ctrl+Alt on Windows, and types a letter.
+constexpr EditKey editKey(const KeyEvent& e) {
+    if (e.mods == Mods::Ctrl) {
+        switch (e.key) {
+            case Key::C:
+            case Key::Insert: return EditKey::Copy;
+            case Key::X: return EditKey::Cut;
+            case Key::V: return EditKey::Paste;
+            default: return EditKey::None;
+        }
+    }
+    if (e.mods == Mods::Shift) {
+        if (e.key == Key::Insert) return EditKey::Paste;
+        if (e.key == Key::Delete) return EditKey::Cut;
+    }
+    return EditKey::None;
+}
+
+// The clipboard keys of a text field, whose text is `text`. False: the key is another
+// one, or there is nothing selected for it.
+template <typename Field>
+bool useClipboard(Field& field, const KeyEvent& e, const std::string& text, bool oneLine) {
+    const EditKey key = editKey(e);
+    if (key == EditKey::Paste) {
+        if (const std::string pasted = pastedText(currentClipboard().read(), oneLine);
+            !pasted.empty()) {
+            field.handleTextInput(pasted);
+        }
+        return true;
+    }
+    if (key == EditKey::None || !field.hasSelection()) {
+        return false;
+    }
+    const auto start = static_cast<std::size_t>(field.selStart());
+    const auto end = static_cast<std::size_t>(field.selEnd());
+    currentClipboard().write(text.substr(start, end - start));
+    if (key == EditKey::Cut) {
+        field.handleTextInput({});
+    }
+    return true;
+}
+
 } // namespace detail
 
 // ---------------------------------------------------------------------------
@@ -1007,6 +1052,9 @@ struct TextFieldNode : Node {
         const bool ctrl = ev.ctrl();
         const bool alt = ev.alt();
 
+        if (detail::useClipboard(*this, ev, cur, true)) {
+            return true;
+        }
         // Ctrl+A selects all — but NOT when Alt is held too: Windows reports
         // AltGr as Ctrl+Alt, so AltGr+a (e.g. Polish ą/Ą) would otherwise
         // select everything and the following WM_CHAR would wipe the field.
@@ -1420,6 +1468,9 @@ struct TextAreaNode : Node {
         const bool ctrl = ev.ctrl();
         const bool alt = ev.alt();
 
+        if (detail::useClipboard(*this, ev, cur, false)) {
+            return true;
+        }
         if (ctrl && !alt && keyCode == Key::A) {   // select all
             selAnchor = 0;
             caret = static_cast<int>(cur.size());

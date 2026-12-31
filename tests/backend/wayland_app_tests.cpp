@@ -224,6 +224,7 @@ void mouseTests(Compositor& compositor) {
 // ---- keyboard -----------------------------------------------------------------
 
 std::mutex g_keyMutex;
+std::string g_toCopy;
 std::string g_field;
 std::vector<KeyEvent> g_events;
 std::atomic<int> g_shortcuts{0};
@@ -235,6 +236,45 @@ std::string fieldText() {
 KeyEvent lastEvent() {
     std::lock_guard lock(g_keyMutex);
     return g_events.empty() ? KeyEvent{} : g_events.back();
+}
+
+void withCtrl(Compositor& compositor, std::uint32_t code) {
+    compositor.press(KEY_LEFTCTRL);
+    compositor.type(code);
+    compositor.release(KEY_LEFTCTRL);
+}
+
+// With the keyboard in the field.
+void copyAndPaste(Compositor& compositor) {
+    withCtrl(compositor, KEY_A);
+    compositor.copyElsewhere("Gdańsk\r\n", {"image/png", "text/plain", "UTF8_STRING"});
+    withCtrl(compositor, KEY_V);
+    report(waitFor([] { return fieldText() == "Gdańsk"; }) &&
+               compositor.askedFor() == "UTF8_STRING",
+           "Ctrl+V pastes what another program copied");
+    compositor.copyElsewhere("a picture", {"image/png"});
+    withCtrl(compositor, KEY_V);
+    compositor.type(KEY_Z);
+    report(waitFor([] { return fieldText() == "Gdańskz"; }), "a picture pastes nothing");
+
+    withCtrl(compositor, KEY_A);
+    withCtrl(compositor, KEY_X);
+    report(waitFor([] { return fieldText().empty(); }) &&
+               waitFor([&] { return compositor.copiedByWindow() == "Gdańskz"; }),
+           "Ctrl+X gives the text to other programs");
+    withCtrl(compositor, KEY_V);
+    withCtrl(compositor, KEY_V);
+    report(waitFor([] { return fieldText() == "GdańskzGdańskz"; }),
+           "the window pastes what it copied itself");
+
+    // More than fits into a pipe, so the two have to take turns.
+    const std::string book(300'000, 'b');
+    compositor.copyElsewhere("", {"text/plain"});
+    g_toCopy = book;
+    compositor.type(KEY_F5);
+    report(waitFor([&] { return compositor.copiedByWindow(1000).size() >= 1000; }),
+           "a program may stop reading");
+    report(compositor.copiedByWindow() == book, "a long text arrives whole");
 }
 
 void keyTests(Compositor& compositor) {
@@ -252,6 +292,7 @@ void keyTests(Compositor& compositor) {
                                       g_events.push_back(event);
                                       return false;
                                   })
+                                  .shortcut(Key::F5, [] { copyToClipboard(g_toCopy); })
                                   .shortcut(Char{'k'}, [] { ++g_shortcuts; }),
                               TextField(text, Modifier{}.width(200)));
             }));
@@ -295,6 +336,7 @@ void keyTests(Compositor& compositor) {
         const std::string held = fieldText();
         sleepMs(200);
         report(fieldText() == held, "until it is released");
+        copyAndPaste(compositor);
         compositor.type(KEY_ESC);
         sleepMs(100);
         report(compositor.hasWindow(), "Escape in a focused field keeps the window");

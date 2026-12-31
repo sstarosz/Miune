@@ -55,6 +55,10 @@ Element hover(State<std::string> marked, std::string id, Color mark, std::string
         ;
 }
 
+namespace copy {
+#include "readme/copy.inc"
+}
+
 Element spacing(State<std::string> name) {
     return
 #include "readme/spacing.inc"

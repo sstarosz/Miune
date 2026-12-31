@@ -24,6 +24,7 @@
 
 #include "../paint_frame.hpp"
 #include "fractional-scale-v1-client-protocol.h"
+#include "clipboard.hpp"
 #include "keyboard.hpp"
 #include "viewporter-client-protocol.h"
 #include "miune/backend/vulkan/vulkan_canvas.hpp"
@@ -122,6 +123,7 @@ private:
 
     AppOptions m_config;
     detail::Keyboard m_keys;
+    detail::WaylandClipboard m_clipboard;
 
     std::unique_ptr<wl_display, Releases<wl_display_disconnect>> m_display;
     std::unique_ptr<wl_registry, Releases<wl_registry_destroy>> m_registry;
@@ -199,6 +201,7 @@ bool App::Window::open() {
         fail("No Wayland display to open a window on");
         return false;
     }
+    m_clipboard.setDisplay(m_display.get());
     m_registry.reset(wl_display_get_registry(m_display.get()));
     static constexpr wl_registry_listener kRegistry = {
         .global =
@@ -284,6 +287,10 @@ void App::Window::bind(wl_registry* registry, std::uint32_t name, std::string_vi
             .name = [](void*, wl_seat*, const char*) {},
         };
         wl_seat_add_listener(m_seat.get(), &kSeat, this);
+        m_clipboard.setSeat(m_seat.get());
+    } else if (interface == wl_data_device_manager_interface.name) {
+        m_clipboard.setManager(static_cast<wl_data_device_manager*>(
+            take(wl_data_device_manager_interface, 3)));
     }
 }
 
@@ -372,8 +379,9 @@ void App::Window::listenToPointer() {
                 if (self(data)->m_pointerInside) moveTo(*self(data), x, y);
             },
         .button =
-            [](void* data, wl_pointer*, std::uint32_t, std::uint32_t timeMs, std::uint32_t code,
-               std::uint32_t state) {
+            [](void* data, wl_pointer*, std::uint32_t serial, std::uint32_t timeMs,
+               std::uint32_t code, std::uint32_t state) {
+                self(data)->m_clipboard.inputCame(serial);
                 self(data)->button(timeMs, code, state == WL_POINTER_BUTTON_STATE_PRESSED);
             },
         .axis =
@@ -501,9 +509,10 @@ void App::Window::listenToKeyboard() {
         .leave = [](void* data, wl_keyboard*, std::uint32_t,
                     wl_surface*) { self(data)->m_repeat.reset(); },
         .key =
-            [](void* data, wl_keyboard*, std::uint32_t, std::uint32_t, std::uint32_t code,
+            [](void* data, wl_keyboard*, std::uint32_t serial, std::uint32_t, std::uint32_t code,
                std::uint32_t state) {
                 Window& window = *self(data);
+                window.m_clipboard.inputCame(serial);
                 if (state != WL_KEYBOARD_KEY_STATE_PRESSED) {
                     if (window.m_repeat && window.m_repeat->code == code) window.m_repeat.reset();
                     return;
@@ -544,6 +553,7 @@ void App::Window::key(std::uint32_t code, bool repeat) {
 void App::Window::leaveScreen() {
     m_composer.close();
     m_composer.setPostWake(nullptr);
+    m_clipboard.close();
     m_canvas.emplace(); // the old one draws on the surface
     m_frame.reset();
     m_window.reset();
@@ -645,6 +655,7 @@ int App::Window::run() {
         const std::uint64_t one = 1;
         (void)!write(wake, &one, sizeof(one));
     });
+    const detail::UseClipboard useClipboard(m_clipboard);
     while (!m_closed) {
         // Busy threads get one turn each round, so they leave room for the rest.
         m_composer.runPosted();

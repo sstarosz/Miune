@@ -294,6 +294,28 @@ std::string fieldText() {
     return g_field;
 }
 
+// Reads it as another program does.
+std::wstring textOnClipboard() {
+    std::wstring text;
+    if (OpenClipboard(nullptr)) {
+        if (HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
+            text = static_cast<const wchar_t*>(GlobalLock(memory));
+            GlobalUnlock(memory);
+        }
+        CloseClipboard();
+    }
+    return text;
+}
+
+void clipboardTests(App& app) {
+    app.post([] { copyToClipboard("Gda\u0144sk \U0001F6A2\nHel"); });
+    report(waitFor([] { return textOnClipboard() == L"Gda\u0144sk \U0001F6A2\r\nHel"; }),
+           "a copied text is on the clipboard of Windows");
+    std::atomic<bool> pasted{false};
+    app.post([&pasted] { pasted = clipboardText() == "Gda\u0144sk \U0001F6A2\nHel"; });
+    report(waitFor([&pasted] { return pasted.load(); }), "and comes back with its line ends");
+}
+
 void keyTests() {
     const State<std::string> text = State(std::string("-"));
     App app({.title = "Miune key test", .width = 320, .height = 260},
@@ -334,6 +356,7 @@ void keyTests() {
             });
             report(waitFor([] { return fieldText() == "-kx"; }) && g_f2Hits == 1,
                    "the characters of a used key are dropped");
+            clipboardTests(app);
             PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
             std::this_thread::sleep_for(std::chrono::milliseconds(200));
             report(IsWindow(hwnd) != FALSE, "Escape in a focused field keeps the window");

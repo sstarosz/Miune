@@ -644,6 +644,9 @@ static Element NameCard() {
 - **Selection** — drag to select a range (the highlight is drawn and edits
   act on the whole selection), `Shift`+arrows extend it, `Ctrl+A` selects
   all, and a plain click collapses it.
+- **Clipboard** — `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste, also in a `TextArea` and a
+  `NumberField`, and so do the older `Ctrl+Insert`, `Shift+Delete` and `Shift+Insert`. A line end
+  pasted into a single-line field becomes a space.
 - **Rendering** — the field is clipped to its bounds with an auto-scrolling
   caret, so long text never overflows (a trailing space counts toward the
   caret position). The classic API form `TextField(s, value, m)` works
@@ -658,8 +661,22 @@ the horizontal caret position), **Home/End** are line-aware, selection works
 across lines, and a height-constrained area scrolls vertically to keep the
 caret visible. The same `State` control and subscription rules apply.
 
-- Not yet (text): clipboard (cut/copy/paste), undo, multi-line IME composition,
+- Not yet (text): undo, multi-line IME composition,
   horizontal scroll for very long unbroken lines.
+
+### Copy a text of the app
+
+```cpp copy
+Element Coordinates(const std::string& position) {
+    return Row(Modifier{}.spacing(8),
+               Text(position),
+               Button("Copy", [position] { copyToClipboard(position); }));
+}
+```
+
+`clipboardText()` gives the text back, or an empty one when something else is copied. Both work on
+the UI thread, such as in the action of a button. In a test without a window they use a clipboard
+in memory, so the test leaves alone what the user copied.
 
 ## Keyboard navigation
 
@@ -1598,7 +1615,7 @@ screen at rest is neither laid out nor drawn again.
 
 ## Roadmap
 
-- Clipboard and undo in text fields
+- Undo in text fields
 - Multi-line IME composition
 - Drag-and-drop
 - Gradients

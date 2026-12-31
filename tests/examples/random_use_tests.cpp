@@ -107,7 +107,8 @@ private:
                                 Key::Space,  Key::Escape, Key::Left,       Key::Right,
                                 Key::Up,     Key::Down,  Key::Home,        Key::End,
                                 Key::PageUp, Key::PageDown, Key::Backspace, Key::Delete,
-                                Key::A,      Key::F10,   Key::ContextMenu, Key::O, Key::U};
+                                Key::A,      Key::F10,   Key::ContextMenu, Key::O, Key::U,
+                                Key::C,      Key::X,     Key::V};
             const Key key = pick(keys);
             composer.handleKeyDown(key, mods, 0, oneOf(5));
             return "key " + std::to_string(static_cast<int>(key));

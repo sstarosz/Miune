@@ -810,3 +810,29 @@ ScrollColumn(Modifier{}.fillMaxHeight(),                             // the page
 
 - An option on the list: nobody looks for one until the page is stuck.
 - The page behind a panel that only lies over it: the wheel there is meant for the panel.
+
+## The clipboard is two functions
+
+```cpp
+Button("Copy position", [position] { copyToClipboard(position); })
+
+const std::string pasted = clipboardText();
+```
+
+**Why**
+
+- An action of a button is a plain function, with no `App` in its hands.
+- The names say where the text goes and that it may be read by other programs.
+- A test without a window has a clipboard in memory. It neither reads nor changes what the user copied.
+
+**What it gives up**
+
+- Only the UI thread may call them; another thread gets a `std::logic_error`. Windows and Wayland tie the
+  clipboard to a window, which lives on that thread.
+- On Wayland the copied text goes away with the program, unless the desktop keeps it.
+- Text only, no pictures or files.
+
+**Not chosen**
+
+- `app.clipboard()`: every section with a copy button would need the `App`.
+- `clipboard().set(text)`: it reads as a value of the app, not as something that all programs share.
