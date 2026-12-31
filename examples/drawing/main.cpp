@@ -169,7 +169,7 @@ static Element Plot(State<float> amplitude) {
         }
     };
     return DrawArea(
-        Modifier{}.fillMaxWidth().height(380)
+        Modifier{}.fillMaxWidth().weight(1)
                   .background(currentTheme().surface).border(currentTheme().border)
                   .cursor(holding ? Cursor::Grabbing : Cursor::Grab)
                   .pointerInput(onPointer),

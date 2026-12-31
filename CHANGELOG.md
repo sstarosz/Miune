@@ -13,6 +13,8 @@ While the version is 0.x, a minor release may break the API.
   elements it moved stayed on screen where they were, while clicks went to their new places. They
   are drawn again now. So are the focus rings of a `Checkbox` and a `Slider` that went away, and
   the scrollbar of a `ScrollColumn` or `ScrollRow` with new content.
+- **Demo:** its window scrolls, so all of it can be reached, and its shopping list has items to add,
+  tick and remove. The plot of the drawing example takes the height that the window has.
 - **Room for the scrollbar:** in a `ScrollColumn`, a `LazyColumn` and a `ScrollRow` the content
   that overflows ends beside the scrollbar, not under it. It gets 12 less of the width, or of
   the height in a `ScrollRow`.
@@ -122,6 +124,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **`test::Scene::outOfReach()`:** the elements that the edge of the window cuts off and nothing
+  scrolls to. A test clicks through every example and checks this at several window sizes.
 - **Tables of objects:** `Table(opened, recordings, keyedBy(&Recording::id), TableColumn("Name",
   &Recording::name), ...)` shows a field of each object in a column. A click on a header
   sorts, a click or the arrow keys select a row, and the rows scroll below the header.
