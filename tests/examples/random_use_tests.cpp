@@ -137,11 +137,16 @@ private:
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef __SANITIZE_ADDRESS__
+    constexpr int kSeeds = 40;   // a frame takes a hundred times as long
+#else
+    constexpr int kSeeds = 400;
+#endif
     const auto number = [&](int at, int otherwise) {
         return argc > at ? std::atoi(argv[at]) : otherwise;
     };
     const int from = number(1, 0);
-    const int to = number(2, 400);
+    const int to = number(2, kSeeds);
     const int steps = number(3, 300);
     int failed = 0;
     for (int seed = from; seed < to; ++seed) {
