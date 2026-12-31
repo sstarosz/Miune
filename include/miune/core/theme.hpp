@@ -1,18 +1,27 @@
-// Miune — theming: colors and fonts, readable from any section.
+// Miune — theming: color scheme + typography, readable from any section.
 //
-// Widgets take each color and font they are not given from the theme that is
-// active where they are built (currentTheme()). WithTheme(...) in element.hpp
-// sets it:
+// Widgets that don't receive an explicit color/font default from the theme
+// that is active where they are built (currentTheme()). Establish a theme for
+// a subtree with the WithTheme(...) section (element.hpp):
 //
-//   static Element MyApp() {
+//   static Element Screen() {
 //       auto dark = watch(false);
-//       return WithTheme(dark ? Theme::Dark() : Theme::Light(), Section(MainScreen, dark));
+//       return Column(
+//           Modifier{}.fillMaxWidth().fillMaxHeight(),
+//           Switch(dark),
+//           WithTheme(dark ? Theme::Dark() : Theme::Light(),
+//                     CounterCard, ProgressCard)  // sections pick up the theme
+//       );
 //   }
 //
-// Around the whole app, as here, it also colors the window behind the content.
+// Theme-dependent content must live in deferred sections (bare function names
+// or Section(...)) — they are (re)built while the theme is active, so their
+// widget defaults resolve the right colors/fonts. Pre-built Elements are not
+// re-themed (their defaults were already resolved in the enclosing scope).
 //
-// The active theme is a State<Theme>, so a section that reads it, also through
-// the defaults of a widget, is built again when it changes.
+// The active theme is a State<Theme>, so reading theme-dependent defaults
+// inside a section registers a dependency: changing the theme value
+// recomposes exactly the groups that read themed defaults.
 #pragma once
 
 #include "miune/core/canvas.hpp"

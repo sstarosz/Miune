@@ -112,15 +112,6 @@ private:
     std::function<Element()> fn_;
 };
 
-namespace detail {
-// What Section() returns: an Element that is built later, in its own group. The
-// type tells it apart from a finished one where that matters (WithTheme).
-class SectionElement : public Element {
-public:
-    using Element::Element;
-};
-} // namespace detail
-
 // ---------------------------------------------------------------------------
 // Leaf widget builders — plain expressions, no scope.
 // ---------------------------------------------------------------------------
@@ -437,11 +428,6 @@ template <typename F,
 inline Element asElement(F&& f) {
     return Element(std::function<Element()>(std::forward<F>(f)));
 }
-
-// A section, or a function that builds one: not a finished Element.
-template <typename T>
-concept BuiltLater = std::same_as<std::remove_cvref_t<T>, SectionElement> ||
-                     std::is_invocable_r_v<Element, std::decay_t<T>&>;
 
 // True when First is a Modifier, StackOptions or a ComposeScope — keeps the children-only
 // container forms below from colliding with the Modifier forms, or with the
@@ -784,15 +770,15 @@ inline Element callWithArgs(Tuple& args, F& fn, index_seq<Is...>) {
 //   Section(TelemetryRow, passes, groups, nodes)
 // ---------------------------------------------------------------------------
 template <typename F>
-inline detail::SectionElement Section(F&& fn) {
+inline Element Section(F&& fn) {
     static_assert(std::is_convertible<decltype(std::declval<F&>()()), Element>::value,
                   "Section(fn): fn must be callable with no arguments and "
                   "return Element");
-    return detail::SectionElement(std::function<Element()>(std::forward<F>(fn)));
+    return Element(std::function<Element()>(std::forward<F>(fn)));
 }
 
 template <typename F, typename... Args>
-inline detail::SectionElement Section(F&& fn, Args&&... args) {
+inline Element Section(F&& fn, Args&&... args) {
     static_assert(
         std::is_convertible<
             decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
@@ -802,7 +788,7 @@ inline detail::SectionElement Section(F&& fn, Args&&... args) {
                   "would be lost. Take the argument by value or as const T&. To change something "
                   "of the caller, pass a State.");
     const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
-    return detail::SectionElement(std::function<Element()>(
+    return Element(std::function<Element()>(
         [fn = std::forward<F>(fn),
          args = std::make_tuple(std::forward<Args>(args)...)]() mutable {
             return detail::callWithArgs(
@@ -890,7 +876,6 @@ inline void materialize(ComposeScope& s, Element& e) {
 //
 //   App({}, elementRoot(MainScreen))
 template <typename F>
-    requires(!std::derived_from<std::remove_cvref_t<F>, Element>)
 inline Composer::RootFn elementRoot(F&& rootFn) {
     // mutable: the root fn may write captured State handles, which requires a
     // non-const call operator.
@@ -908,7 +893,6 @@ inline Composer::RootFn elementRoot(F&& rootFn) {
 // fn and its args are captured by value (State handles are cheap copies that
 // share the same storage).
 template <typename F, typename... Args>
-    requires(sizeof...(Args) > 0)
 inline Composer::RootFn elementRoot(F&& rootFn, Args&&... args) {
     static_assert(
         std::is_convertible<
@@ -943,27 +927,26 @@ inline Composer::RootFn elementRoot(Element root) {
 }
 
 // ---------------------------------------------------------------------------
-// WithTheme — the colors and fonts of everything in it.
+// WithTheme — establishes a color scheme + typography for a subtree.
 //
-//   WithTheme(Theme::Dark(), CounterCard, ProgressCard)
-//   WithTheme(Theme::Dark(), [] { return Text("Hello"); })
+//   WithTheme(Theme::Dark(),
+//            CounterCard, ProgressCard)   // sections pick up the theme
 //
-// It takes sections, which are built while the theme is active. A finished
-// Element, such as Text("Hello"), has the colors of the theme around the
-// WithTheme already, so it does not compile here.
-//
-// Around the whole app, it also sets what the window shows behind the content.
-// A change of the theme builds again the sections that read it.
+// Emits a ThemeNode whose materialization keeps the theme active for the whole
+// subtree, so deferred sections at ANY depth resolve currentTheme(). Changing
+// the theme value (e.g. from a dark-mode toggle) recomposes the groups that
+// read themed defaults. Pre-built (non-deferred) Elements are not re-themed —
+// put theme-dependent content in sections.
 // ---------------------------------------------------------------------------
-template <typename Call = decltype([] {}), typename... Sections>
-inline Element WithTheme(const Theme& t, Sections&&... sections) {
-    static_assert((detail::BuiltLater<Sections> && ...),
-                  "miune: WithTheme takes sections, as a finished element has its colors already. "
-                  "Put it in a function: WithTheme(theme, [] { return Text(\"Hello\"); }).");
+template <typename Call = decltype([] {}), typename... Children>
+inline Element WithTheme(const Theme& t, Children&&... children) {
     std::vector<Element> kids;
-    detail::appendChildren(kids, detail::asElement(std::forward<Sections>(sections))...);
+    detail::appendChildren(kids,
+                           detail::asElement(std::forward<Children>(children))...);
 
-    // The theme in a State of this call site: a change tells every section that read it.
+    // Stable, observable theme storage for this call site, kept in the
+    // enclosing group. Update it when the requested theme changes — the write
+    // notifies every group that read themed defaults.
     const auto kept = detail::keepForCall<State<Theme>, Call>(t);
     if (kept.value() != t) kept = t;
 

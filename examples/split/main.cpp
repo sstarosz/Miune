@@ -80,7 +80,7 @@ static Element MainScreen() {
     const auto numbersShown = watch(true);
     const Note note = *std::ranges::find(kNotes, opened.value(), &Note::id);
     return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight(),
+        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().background),
         MenuBar(Menu("View",
                      {MenuItem("List", listShown, {.shortcut = Mods::Ctrl + Key::L}),
                       MenuItem("Numbers", numbersShown, {.shortcut = Mods::Ctrl + Key::N})})),

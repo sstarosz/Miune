@@ -409,7 +409,7 @@ static Element FramePulse() {
 // ---------------------------------------------------------------------------
 static Element MainScreen(State<bool> dark) {
     return ScrollColumn(
-        Modifier{}.fillMaxWidth().fillMaxHeight(),
+        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().background),
         Column(
             {.spacing = 12},
             Modifier{}.fillMaxWidth().padding(24),

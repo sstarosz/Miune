@@ -181,7 +181,8 @@ static Element Plot(State<float> amplitude) {
 static Element Screen(State<bool> dark) {
     auto amplitude = watch(0.8f);
     return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
+        Modifier{}.fillMaxWidth().fillMaxHeight()
+                  .background(currentTheme().background).padding(24),
         Row(
             Modifier{}.fillMaxWidth(),
             Title("Custom drawing"),
