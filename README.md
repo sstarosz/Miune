@@ -738,6 +738,7 @@ them with the **mouse wheel**. When the content overflows, a scrollbar
 appears beside it, and the children get 12 less of the width. Give it a bounded height (`.height(200)` or `.fillMaxHeight()`);
 without one it sizes to its content and has nothing to scroll. Children are
 placed at on-screen positions, so clicks and focus follow what is visible.
+A list in it that has no more to show leaves the wheel to the page around it.
 
 **`LazyColumn`** is the lazy, recycled version for fixed-height item lists:
 

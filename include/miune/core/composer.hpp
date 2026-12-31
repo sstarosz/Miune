@@ -407,10 +407,11 @@ public:
     // The longest time between the presses of a double click.
     void setDoubleClickTime(long long ms) { doubleClickMs_ = ms; }
     // Send the wheel delta (in notches, positive = up/left) to the topmost
-    // element with pointerInput or scroll container under (x, y). Fractions
-    // are fine when scrolling: precision
-    // touchpads and free-spinning wheels send a fraction of a notch per
-    // event, and what is too small to move a whole DIP is carried over.
+    // element with pointerInput or scroll container under (x, y). One that has
+    // no more to show leaves it to the container around it. Fractions are fine
+    // when scrolling: precision touchpads and free-spinning wheels send a
+    // fraction of a notch per event, and what is too small to move a whole DIP
+    // is carried over.
     // horizontal routes to a container's onHScroll (horizontal wheel /
     // Shift+wheel); otherwise onScroll.
     // No-op when there is none under the point.
@@ -2381,6 +2382,14 @@ inline Cursor Composer::cursor() {
 }
 
 inline void Composer::drawNode(Canvas& cv, Node& n) {
+    if (n.bounds.w <= 0 || n.bounds.h <= 0) {   // no room: only what sticks out of it
+        if (n.contentGroup) {
+            const bool clipped = n.clipContent(cv);
+            drawEntry(cv, *n.contentGroup);
+            if (clipped) cv.popClip();
+        }
+        return;
+    }
     // Modifier backdrop
     if (n.mod.background_) {
         const float r = static_cast<float>(n.mod.cornerRadius_);
@@ -2845,14 +2854,8 @@ inline void Composer::handleMouseWheel(int x, int y, float notches,
         return;
     }
     std::vector<Node*> targets;
-    Node* target = nullptr;
     if (!popupNode_) collectWheelTargets(inputRoot(), x, y, targets);
-    else if (!horizontal && popupRect_.contains(x, y)) target = popupNode_;
-    for (auto it = targets.rbegin(); it != targets.rend() && !target; ++it) {
-        if (sendPointer(**it, wheel, x, y, mods)) return;
-        if ((*it)->isScrollContainer()) target = *it;
-    }
-    if (!target) return;
+    else if (!horizontal && popupRect_.contains(x, y)) targets.push_back(popupNode_);
     if (horizontal != wheelHorizontal_ || notches * wheelRemainder_ < 0.f) {
         wheelRemainder_ = 0.f;   // new axis or direction: nothing to carry over
     }
@@ -2860,13 +2863,23 @@ inline void Composer::handleMouseWheel(int x, int y, float notches,
     wheelRemainder_ += notches * kWheelDipsPerNotch;
     const int dips = static_cast<int>(wheelRemainder_);
     wheelRemainder_ -= static_cast<float>(dips);
-    if (dips == 0) return;
-    const bool moved =
-        horizontal ? target->onHScroll(dips) : target->onScroll(dips);
-    if (moved) {
-        damageNode(*target);      // the whole viewport changed
-        layoutDone_ = false;      // re-place children at the new offsets
-        repaintPending_ = true;
+    // The topmost one that scrolls, and when that is at its end, the ones around it. Not
+    // those that it only lies over.
+    std::vector<Node*> around;
+    for (Node* target : std::views::reverse(targets)) {
+        if (!around.empty() && !std::ranges::contains(around, target)) continue;
+        if (!popupNode_ && sendPointer(*target, wheel, x, y, mods)) {
+            wheelRemainder_ = 0.f;
+            return;
+        }
+        if (dips == 0 || !(popupNode_ || target->isScrollContainer())) continue;
+        if (horizontal ? target->onHScroll(dips) : target->onScroll(dips)) {
+            damageNode(*target);      // the whole viewport changed
+            layoutDone_ = false;      // re-place children at the new offsets
+            repaintPending_ = true;
+            return;
+        }
+        if (around.empty() && !popupNode_) findPath(*root_, *target, around);
     }
 }
 

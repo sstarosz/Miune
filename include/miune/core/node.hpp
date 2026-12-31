@@ -244,8 +244,8 @@ public:
     // The bounds inside the padding.
     Rect innerBounds() const {
         return {bounds.x + mod.padLeft(), bounds.y + mod.padTop(),
-                bounds.w - mod.padLeft() - mod.padRight(),
-                bounds.h - mod.padTop() - mod.padBottom()};
+                std::max(0, bounds.w - mod.padLeft() - mod.padRight()),
+                std::max(0, bounds.h - mod.padTop() - mod.padBottom())};
     }
 
     NodeKind kind = NodeKind::Box;
