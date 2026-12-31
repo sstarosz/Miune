@@ -15,6 +15,8 @@
 #include "miune/backend/win32/d2d_canvas.hpp"
 #include "miune/miune.hpp"
 
+#include <dwmapi.h>
+
 using namespace miune;
 
 namespace {
@@ -410,6 +412,41 @@ void backendTests() {
     }
 }
 
+// The title bar is dark while the theme is. Whether Windows itself uses dark
+// colors depends on the machine, so the test says it to the composer.
+void themeTests() {
+    g_shown = -1;
+    App app({.title = "Miune theme test", .width = 320, .height = 260, .theme = Theme::System()},
+            Screen);
+    std::atomic<int> done{0};
+    const auto titleBarIs = [&app](bool dark) {
+        BOOL value = FALSE;
+        const HRESULT known = DwmGetWindowAttribute(windowOf(app), DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                                    &value, sizeof(value));
+        return FAILED(known) || (value != FALSE) == dark;
+    };
+    std::thread driver([&] {
+        if (waitFor([] { return g_shown == 0; })) {
+            for (const bool dark : {true, false}) {
+                app.post([&app, &done, dark] {
+                    app.composer().setSystemIsDark(dark);
+                    ++done;
+                });
+                const int posted = dark ? 1 : 2;
+                report(waitFor([&] { return done == posted && titleBarIs(dark); }),
+                       dark ? "a dark theme has a dark title bar" : "a light one has a light one");
+            }
+        } else {
+            report(false, "the theme window paints its first frame");
+        }
+        PostMessageW(windowOf(app), WM_SYSCOMMAND, SC_CLOSE, 0);
+    });
+    app.run();
+    driver.join();
+    report(app.composer().background() == Theme::Light().background,
+           "the window shows the theme for a light system");
+}
+
 // Transforms that flatten everything or are not numbers draw nothing; they
 // must not cost Direct2D its render target, which would repaint forever.
 void degenerateTransforms() {
@@ -472,6 +509,7 @@ int main() {
     threadTests();
     keyTests();
     backendTests();
+    themeTests();
     degenerateTransforms();
     return g_failed == 0 ? 0 : 1;
 }

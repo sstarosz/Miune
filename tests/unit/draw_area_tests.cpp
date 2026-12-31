@@ -399,21 +399,17 @@ static void test_values_captured_by_section() {
 }
 
 static void test_theme_in_on_draw() {
-    State<bool> dark = State(true);
-    auto chart = []() -> Element {
+    Scene s(elementRoot([] {
         return DrawArea(Modifier{}.size(10, 10), [](DrawScope& d) {
             d.fillRect({0, 0, 10, 10}, currentTheme().primary);
         });
-    };
-    Scene s(elementRoot([dark, chart]() -> Element {
-        return WithTheme(dark ? Theme::Dark() : Theme::Light(), chart);
     }));
+    s.comp.windowTheme() = Theme::Dark();
     CHECK(s.frame());
     CHECK(s.cv.colors.size() == 1 && s.cv.colors[0] == Theme::Dark().primary);
-    dark = false;
+    s.comp.windowTheme() = Theme::Light();
     CHECK(s.frame());
     CHECK(s.cv.colors.size() == 1 && s.cv.colors[0] == Theme::Light().primary);
-    CHECK(detail::tlsThemeState == nullptr);
     CHECK(detail::tlsCurrentComposer == nullptr);
     std::printf("ok: currentTheme() works in onDraw\n");
 }

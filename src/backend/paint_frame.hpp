@@ -28,11 +28,11 @@ inline void paintFrame(Composer& composer, Canvas& canvas, Size viewport, float 
                            (std::ceil(static_cast<float>(dirty.right()) * scale) - x) / scale,
                            (std::ceil(static_cast<float>(dirty.bottom()) * scale) - y) / scale};
         canvas.pushClip(damage);
-        canvas.fillRect(damage, Colors::background);
+        canvas.fillRect(damage, composer.background());
         composer.draw(canvas);
         canvas.popClip();
     } else {
-        canvas.fillRect(Rect{0, 0, viewport.w, viewport.h}, Colors::background);
+        canvas.fillRect(Rect{0, 0, viewport.w, viewport.h}, composer.background());
         composer.draw(canvas);
     }
     canvas.endFrame();

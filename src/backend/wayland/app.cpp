@@ -177,6 +177,7 @@ private:
 App::Window::Window(AppOptions options, Composer::RootFn root)
     : m_config(std::move(options)), m_composer(std::move(root)),
       m_wake(eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK)) {
+    m_composer.windowTheme() = m_config.theme;
     if (m_config.onError) m_composer.setErrorHandler(std::move(m_config.onError));
     // Layout and the caret need the real text sizes.
     m_composer.setMeasureCanvas(&*m_canvas);

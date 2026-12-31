@@ -178,16 +178,18 @@ static Element Plot(State<float> amplitude) {
         });
 }
 
-static Element Screen(State<bool> dark) {
+static Element DrawingApp() {
+    const auto theme = windowTheme();
     auto amplitude = watch(0.8f);
     return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight()
-                  .background(currentTheme().background).padding(24),
+        Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
         Row(
             Modifier{}.fillMaxWidth(),
             Title("Custom drawing"),
             Spacer(Modifier{}.weight(1)),
-            Switch(dark)),
+            SegmentedButtons(theme,
+                             Option(Theme::Light(), "Light"),
+                             Option(Theme::Dark(), "Dark"))),
         Spacer(Modifier{}.size(0, 16)),
         Section(Plot, amplitude),
         Spacer(Modifier{}.size(0, 16)),
@@ -198,11 +200,6 @@ static Element Screen(State<bool> dark) {
              {.font = currentTheme().labelFont}),
         Spacer(Modifier{}.size(0, 8)),
         Slider(amplitude, Modifier{}.fillMaxWidth()));
-}
-
-static Element DrawingApp() {
-    auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(), Section(Screen, dark));
 }
 
 int main(int argc, char** argv) {

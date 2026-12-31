@@ -4,5 +4,5 @@
 #include "click_through.hpp"
 
 int main() {
-    return miune_tests::clickThrough(elementRoot(MiuneApp), {860, 1140}) == 0 ? 0 : 1;
+    return miune_tests::clickThrough(elementRoot(MainScreen), {860, 1140}) == 0 ? 0 : 1;
 }

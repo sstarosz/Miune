@@ -1,28 +1,27 @@
-// Miune — theming: color scheme + typography, readable from any section.
+// Miune — themes: the colors and fonts of a window.
 //
-// Widgets that don't receive an explicit color/font default from the theme
-// that is active where they are built (currentTheme()). Establish a theme for
-// a subtree with the WithTheme(...) section (element.hpp):
+// A widget without a color or a font of its own takes it from currentTheme().
+// The theme belongs to the window. It starts with AppOptions::theme, and any
+// section can switch it:
 //
-//   static Element Screen() {
-//       auto dark = watch(false);
-//       return Column(
-//           Modifier{}.fillMaxWidth().fillMaxHeight(),
-//           Switch(dark),
-//           WithTheme(dark ? Theme::Dark() : Theme::Light(),
-//                     CounterCard, ProgressCard)  // sections pick up the theme
-//       );
+//   App({.title = "Demo", .theme = NightRed()}, MainScreen).run();
+//
+//   Dropdown(windowTheme(),
+//            Option(Theme::System(), "As the system"),
+//            Option(Theme::Light(), "Light"),
+//            Option(NightRed(), "Night, red"))
+//
+// A theme of an app is a function that returns one:
+//
+//   Theme NightRed() {
+//       Theme theme = Theme::Dark();
+//       theme.background = Color::fromHex(0xFF120808);
+//       theme.text = Color::fromHex(0xFFF0887C);
+//       return theme;
 //   }
-//
-// Theme-dependent content must live in deferred sections (bare function names
-// or Section(...)) — they are (re)built while the theme is active, so their
-// widget defaults resolve the right colors/fonts. Pre-built Elements are not
-// re-themed (their defaults were already resolved in the enclosing scope).
-//
-// The active theme is a State<Theme>, so reading theme-dependent defaults
-// inside a section registers a dependency: changing the theme value
-// recomposes exactly the groups that read themed defaults.
 #pragma once
+
+#include <utility>
 
 #include "miune/core/canvas.hpp"
 #include "miune/core/color.hpp"
@@ -30,8 +29,9 @@
 
 namespace miune { inline namespace v1 {
 
-// A color scheme + typography scale. The defaults are the classic Miune light
-// palette, so an app that never sets a theme looks exactly like before.
+class WindowTheme;
+
+// The colors and fonts of a window. The defaults are the light ones.
 struct Theme {
     Color background    = Colors::background;
     Color surface       = Colors::surface;
@@ -53,9 +53,31 @@ struct Theme {
 
     bool operator==(const Theme&) const = default;
 
-    static Theme Light();   // the classic Miune palette
-    static Theme Dark();    // a dark scheme
+    static Theme Light();
+    static Theme Dark();
+    // The first one while the system uses light colors, the second one while it uses dark ones.
+    static WindowTheme System(Theme light = Light(), Theme dark = Dark());
 };
+
+// What a window is set to: one theme, or a pair that follows the system. A Theme
+// converts to it.
+class WindowTheme {
+public:
+    WindowTheme(const Theme& always) : m_light(always), m_dark(always) {}
+    WindowTheme(Theme light, Theme dark) : m_light(std::move(light)), m_dark(std::move(dark)) {}
+
+    const Theme& shown(bool systemIsDark) const { return systemIsDark ? m_dark : m_light; }
+
+    bool operator==(const WindowTheme&) const = default;
+
+private:
+    Theme m_light;
+    Theme m_dark;
+};
+
+inline WindowTheme Theme::System(Theme light, Theme dark) {
+    return {std::move(light), std::move(dark)};
+}
 
 inline Theme Theme::Light() { return Theme{}; }
 
@@ -76,35 +98,9 @@ inline Theme Theme::Dark() {
     return t;
 }
 
-namespace detail {
-// The active theme during composition. Set by the Theme(...) section while
-// a deferred child (re)composes; read by currentTheme(). Because it points to
-// a State<Theme>, theme-dependent widget defaults register a dependency — a
-// theme change recomposes exactly the groups that read themed defaults.
-inline thread_local State<Theme>* tlsThemeState = nullptr;
-} // namespace detail
-
-// The theme in effect for this section (the light theme outside any
-// Theme(...) block). Reading it during composition registers a dependency.
-inline Theme currentTheme() {
-    if (detail::tlsThemeState) return detail::tlsThemeState->value();
-    return Theme::Light();
-}
-
-namespace detail {
-// RAII: make a State<Theme> the active theme for the current scope. The
-// State is captured by value (copies share the same storage), so it stays
-// valid regardless of where the part keeps it.
-struct ThemeGuard {
-    State<Theme>* prev = nullptr;
-    explicit ThemeGuard(State<Theme>& s) : prev(tlsThemeState) {
-        tlsThemeState = &s;
-    }
-    ~ThemeGuard() { tlsThemeState = prev; }
-    ThemeGuard(const ThemeGuard&) = delete;
-    ThemeGuard& operator=(const ThemeGuard&) = delete;
-};
-} // namespace detail
+// The theme that the window shows now. A section that reads it runs again when it
+// changes. Outside of a window, such as in main(), it is the light one.
+Theme currentTheme(); // defined in composer.hpp
 
 } // namespace v1
 } // namespace miune

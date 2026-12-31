@@ -27,7 +27,8 @@ static std::string CountWords(const std::string& text) {
     return count == 1 ? "1 word" : std::to_string(count) + " words";
 }
 
-static Element Notepad(State<bool> dark) {
+static Element Notepad() {
+    const auto look = windowTheme();
     auto note = watch(firstNote);
     auto saved = watch(firstNote);
     auto wordsShown = watch(true);
@@ -41,7 +42,7 @@ static Element Notepad(State<bool> dark) {
     const auto addLine = [note] { note = note.value() + "\nA new line"; };
 
     return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight().background(theme.background),
+        Modifier{}.fillMaxWidth().fillMaxHeight(),
         MenuBar(
             Menu("File",
                  {MenuItem("Save", [note, saved] { saved = note.value(); },
@@ -52,7 +53,11 @@ static Element Notepad(State<bool> dark) {
                   clear}),
             Menu("View",
                  {MenuItem("Word count", wordsShown, {.shortcut = Mods::Ctrl + Key::W}),
-                  MenuItem("Dark", dark, {.shortcut = Mods::Ctrl + Key::D})}),
+                  MenuDivider(),
+                  MenuItem("Light", [look] { look = Theme::Light(); }),
+                  MenuItem("Dark", [look] { look = Theme::Dark(); },
+                           {.shortcut = Mods::Ctrl + Key::D}),
+                  MenuItem("As the system", [look] { look = Theme::System(); })}),
             Menu("Help",
                  {MenuItem("About", [about] { about = true; }, {.shortcut = Key::F1})})),
         Row(
@@ -76,11 +81,6 @@ static Element Notepad(State<bool> dark) {
                DialogButton("Close")));
 }
 
-static Element MenusApp() {
-    auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(), Section(Notepad, dark));
-}
-
 int main(int argc, char** argv) {
     // --direct2d draws with Direct2D instead of Vulkan.
     Backend backend = Backend::Vulkan;
@@ -90,10 +90,10 @@ int main(int argc, char** argv) {
         }
         // --screenshot FILE draws the first frame into a PNG file, with no window.
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
-            return saveScreenshot(elementRoot(MenusApp), 640, 400, argv[i + 1]) ? 0 : 1;
+            return saveScreenshot(elementRoot(Notepad), 640, 400, argv[i + 1]) ? 0 : 1;
         }
     }
     return App({.title = "Miune — Menus", .width = 640, .height = 400, .backend = backend},
-               MenusApp)
+               Notepad)
         .run();
 }

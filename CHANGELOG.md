@@ -74,6 +74,12 @@ While the version is 0.x, a minor release may break the API.
 
 ### Changed
 
+- **Themes belong to the window:** `App({.theme = NightRed()}, MainScreen)` sets the one it starts
+  with, and `windowTheme()` switches it from any section, as in
+  `Dropdown(windowTheme(), Option(Theme::Dark(), "Dark"), ...)`. The window behind the content
+  and, on Windows, the title bar take its colors too. `WithTheme` is gone.
+- **An app follows the system:** `Theme::System()` is the default, so an app is dark where Windows
+  is. For one with fixed colors, set `.theme = Theme::Light()`. On Linux it is light for now.
 - **`TextColumn`:** the column of a `Table` of plain text is now called `TextColumn`;
   `TableColumn` is a column of a table of objects. `Table({{"Name"}, ...}, rows)` stays.
 - **One order for arguments:** what an element shows, its options, the `Modifier`, then its
@@ -154,6 +160,8 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Pictures in another theme:** `OffscreenView`, `renderToBitmap` and `saveScreenshot` take a theme
+  as their last argument. They are light without one.
 - **Copy and paste:** `Ctrl+C`, `Ctrl+X` and `Ctrl+V` in every text field. `copyToClipboard(text)`
   and `clipboardText()` do the same for an app's own button.
 - **Animation:** `animateTo(target, 150ms)` moves a number, a `Color` or an app's own quantity to

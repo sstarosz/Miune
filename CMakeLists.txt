@@ -100,7 +100,7 @@ if(WIN32)
   set_target_properties(miune_win32 PROPERTIES EXPORT_NAME win32)
   # System libs are PUBLIC so consumers link them transitively.
   target_link_libraries(miune_win32
-    PUBLIC Miune::core d2d1 dwrite windowscodecs ole32 user32
+    PUBLIC Miune::core d2d1 dwrite windowscodecs ole32 user32 advapi32 dwmapi
     PRIVATE $<BUILD_INTERFACE:miune_warnings>)
   if(MIUNE_HAS_VULKAN)
     # What App draws with unless Vulkan cannot start.

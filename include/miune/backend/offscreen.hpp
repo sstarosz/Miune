@@ -29,10 +29,12 @@ inline namespace v1 {
 // never on screen, and nothing moves on its own: frame() and advance() run
 // the next frame.
 //
-// The first frame is run by the constructor.
+// The first frame is run by the constructor. It is light unless a theme is given;
+// the picture of Theme::System() is light too.
 class OffscreenView {
 public:
-    OffscreenView(Composer::RootFn root, int width, int height, float scale = 1.f);
+    OffscreenView(Composer::RootFn root, int width, int height, float scale = 1.f,
+                  WindowTheme theme = Theme::Light());
     ~OffscreenView();
     OffscreenView(const OffscreenView&) = delete;
     OffscreenView& operator=(const OffscreenView&) = delete;
@@ -75,12 +77,13 @@ private:
 
 // The first frame of a composition as a picture; empty when it cannot be
 // drawn. Errors the composition reports go to stderr.
-Bitmap renderToBitmap(Composer::RootFn root, int width, int height, float scale = 1.f);
+Bitmap renderToBitmap(Composer::RootFn root, int width, int height, float scale = 1.f,
+                      WindowTheme theme = Theme::Light());
 
 // renderToBitmap, saved as a PNG file. False when it cannot be drawn or saved;
 // the reason goes to stderr.
 bool saveScreenshot(Composer::RootFn root, int width, int height, const std::string& path,
-                    float scale = 1.f);
+                    float scale = 1.f, WindowTheme theme = Theme::Light());
 
 } // namespace v1
 } // namespace miune

@@ -1,5 +1,5 @@
 // The UI of the demo, for the stress tests: sections and a screen that build
-// the Element tree (WithTheme + startSectionCoroutine + buttons + switches) with no
+// the Element tree (windowTheme() + startSectionCoroutine + buttons + switches) with no
 // dependency on the Win32 backend, so they run on Linux too. It follows
 // examples/demo/main.cpp.
 #pragma once
@@ -246,14 +246,12 @@ inline Element FramePulse() {
 }
 
 // ---------------------------------------------------------------------------
-// Screen — the UI itself. Reads the active theme via currentTheme(); `dark`
-// is passed in by value (State copies share storage), so the toggle in the
-// header flips it and the whole screen re-themes.
+// Screen — the UI itself. The switch in the header changes the theme of the window.
 // ---------------------------------------------------------------------------
-inline Element MainScreen(State<bool> dark) {
+inline Element MiuneApp() {
+    const auto theme = windowTheme();
     return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight()
-                  .background(currentTheme().background).padding(24),
+        Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
         Row(
             Modifier{}.fillMaxWidth(),
             Column(
@@ -263,7 +261,8 @@ inline Element MainScreen(State<bool> dark) {
                      {.color = currentTheme().textSecondary})
             ),
             Spacer(Modifier{}.weight(1)),
-            Switch(dark)
+            Switch(theme.value() == Theme::Dark(),
+                   [theme](bool dark) { theme = dark ? Theme::Dark() : Theme::Light(); })
         ),
         Spacer(Modifier{}.size(0, 16)),
         CounterCard,
@@ -284,16 +283,6 @@ inline Element MainScreen(State<bool> dark) {
              "the name field, notes, and the animated bar",
              {.font = currentTheme().captionFont, .color = currentTheme().textSecondary})
     );
-}
-
-// ---------------------------------------------------------------------------
-// App root — establishes the theme for everything below, exactly like
-// Compose's MaterialTheme { } wrapping the app content.
-// ---------------------------------------------------------------------------
-inline Element MiuneApp() {
-    auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Section(MainScreen, dark));
 }
 
 }} // namespace miune::v1

@@ -27,6 +27,9 @@ struct AppOptions {
     std::string title = "Miune";
     int width = 960; // of the content, in DIPs
     int height = 640;
+    // What the window starts with; windowTheme() switches it. On Linux, the system
+    // counts as light.
+    WindowTheme theme = Theme::System();
     Backend backend = Backend::Vulkan;
     // 0: coroutines run when they are due. More: only every so many milliseconds.
     int timerIntervalMs = 0;

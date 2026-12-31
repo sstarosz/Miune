@@ -229,30 +229,16 @@ static void test_scroll_damages_viewport() {
 // ---- 5. a whole-screen change (theme flip) damages everything ----
 static void test_theme_flip_damages_everything() {
     HeadlessCanvas cv;
-    State<bool> dark = State(false);
-    Composer comp(elementRoot([dark]() -> Element {
-        return WithTheme(
-            dark ? Theme::Dark() : Theme::Light(),
-            // A full-bleed themed background covers the viewport (like the
-            // demo's MainScreen), so a theme flip must damage all of it.
-            Column(Modifier{}.fillMaxWidth().fillMaxHeight()
-                              .background(currentTheme().background)
-                              .padding(16),
-                   Text("hello"), Button("go")));
-    }));
+    Composer comp(elementRoot([] { return Column(Text("hello"), Button("go")); }));
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 300);
     comp.update();
     Rect d;
     comp.takeDirtyRegion(d);
-    dark = true;
+    comp.windowTheme() = Theme::Dark();
     comp.update();
-    // The root read `dark`, so the whole screen recomposes: either the
-    // region covers the viewport or the composer demands a full repaint.
-    bool full = !comp.takeDirtyRegion(d);
-    CHECK(full || (area(d) >= 400 * 300 * 4 / 5));
-    std::printf("ok: theme flip damages the whole screen (full=%d region=%dx%d)\n",
-                full, d.w, d.h);
+    CHECK(!comp.takeDirtyRegion(d)); // not a part: all of it
+    std::printf("ok: another theme draws the whole window again\n");
 }
 
 // ---- 6. a section that grows moves its neighbours, whose sections do not run ----

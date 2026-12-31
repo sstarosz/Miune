@@ -7,10 +7,9 @@
 // per-frame one (see ProgressCard / FramePulse). The window wakes up by itself
 // when one of them is due; no state is shared with the window loop.
 //
-// The theme wraps the app root exactly like Compose's MaterialTheme { }:
-// MiuneApp establishes it with WithTheme(theme, ...) and MainScreen below it
-// just reads currentTheme(). The dark-mode toggle flips the theme for the
-// whole screen.
+// The theme belongs to the window: the list in the header switches it with
+// windowTheme(), and what draws reads currentTheme(). NightRed and HighContrast
+// are themes of the demo itself.
 
 #include <algorithm>
 #include <chrono>
@@ -403,19 +402,61 @@ static Element FramePulse() {
 }
 
 // ---------------------------------------------------------------------------
-// Screen — the UI itself. Reads the active theme via currentTheme(); `dark`
-// is passed in by value (State copies share storage), so the toggle in the
-// header flips it and the whole screen re-themes.
+// Themes — red on black, which keeps the eyes used to the dark, and one with
+// colors far apart.
 // ---------------------------------------------------------------------------
-static Element MainScreen(State<bool> dark) {
+static Theme NightRed() {
+    Theme theme = Theme::Dark();
+    theme.background = Color::fromHex(0xFF120808);
+    theme.surface = Color::fromHex(0xFF1E0E0E);
+    theme.primary = Color::fromHex(0xFFC23B2E);
+    theme.primaryDark = Color::fromHex(0xFF9A2C22);
+    theme.primaryLight = Color::fromHex(0xFFE0685C);
+    theme.text = Color::fromHex(0xFFF0887C);
+    theme.textSecondary = Color::fromHex(0xFFA85A52);
+    theme.border = Color::fromHex(0xFF4A2020);
+    theme.trackOff = Color::fromHex(0xFF4A2020);
+    theme.success = Color::fromHex(0xFFD98A5A);
+    theme.onPrimary = theme.background;
+    return theme;
+}
+
+static Theme HighContrast() {
+    Theme theme = Theme::Dark();
+    theme.background = Colors::black;
+    theme.surface = Colors::black;
+    theme.primary = Color::fromHex(0xFFFFE600);
+    theme.primaryDark = Color::fromHex(0xFFD8C300);
+    theme.primaryLight = Color::fromHex(0xFFFFF27A);
+    theme.text = Colors::white;
+    theme.textSecondary = Colors::white;
+    theme.border = Colors::white;
+    theme.trackOff = Color::fromHex(0xFF808080);
+    return theme;
+}
+
+static Element ThemeList() {
+    return Dropdown(windowTheme(),
+                    Modifier{}.width(150),
+                    Option(Theme::System(), "As the system"),
+                    Option(Theme::Light(), "Light"),
+                    Option(Theme::Dark(), "Dark"),
+                    Option(NightRed(), "Night, red"),
+                    Option(HighContrast(), "High contrast"));
+}
+
+// ---------------------------------------------------------------------------
+// Screen — the UI itself.
+// ---------------------------------------------------------------------------
+static Element MainScreen() {
     return ScrollColumn(
-        Modifier{}.fillMaxWidth().fillMaxHeight().background(currentTheme().background),
+        Modifier{}.fillMaxWidth().fillMaxHeight(),
         Column(
             {.spacing = 12},
             Modifier{}.fillMaxWidth().padding(24),
             Row(
                 Modifier{}.fillMaxWidth().padding(0, 0, 0, 4),
-                // The text wraps in a narrow window, and the switch stays in view.
+                // The text wraps in a narrow window, and the list stays in view.
                 Column(
                     Modifier{}.weight(1).padding(0, 0, 16, 0),
                     Title("Miune"),
@@ -423,7 +464,7 @@ static Element MainScreen(State<bool> dark) {
                     Text("A Jetpack-Compose-style declarative UI library for C++ — no lambdas, no scopes",
                          {.color = currentTheme().textSecondary})
                 ),
-                Switch(dark)
+                ThemeList
             ),
             CounterCard,
             BonusCard,
@@ -441,16 +482,6 @@ static Element MainScreen(State<bool> dark) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// App root — establishes the theme for everything below, exactly like
-// Compose's MaterialTheme { } wrapping the app content.
-// ---------------------------------------------------------------------------
-static Element MiuneApp() {
-    auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Section(MainScreen, dark));
-}
-
 int main(int argc, char** argv) {
     // --direct2d draws with Direct2D instead of Vulkan.
     Backend backend = Backend::Vulkan;
@@ -458,13 +489,13 @@ int main(int argc, char** argv) {
         if (std::strcmp(argv[i], "--direct2d") == 0) backend = Backend::D2D;
         // --screenshot FILE draws the first frame into a PNG file, with no window.
         if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc)
-            return saveScreenshot(elementRoot(MiuneApp), 860, 1140, argv[i + 1]) ? 0 : 1;
+            return saveScreenshot(elementRoot(MainScreen), 860, 1140, argv[i + 1]) ? 0 : 1;
     }
     return App(
         {.title = "Miune — Declarative UI for C++",
          .width = 860,
          .height = 1140,
          .backend = backend},
-        MiuneApp
+        MainScreen
     ).run();
 }
