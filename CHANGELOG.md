@@ -36,6 +36,12 @@ While the version is 0.x, a minor release may break the API.
 - **Children stay inside their parent:** a child that fills a parent with
   `fillMaxWidth(0.5f)`, or with a size larger than the room it is in, ended up larger than
   that parent. The items of a `LazyColumn` with a width of its own did too.
+- **A focus that can be seen:** everything with a `clickable` modifier shows the focus ring, such
+  as a card or a list item, not only buttons, switches and checkboxes. On a button or switch in
+  the theme's primary color the ring was invisible; it now has a line inside.
+- **Tab scrolls:** `ScrollColumn`, `ScrollRow` and `LazyColumn` scroll to what `Tab` focuses.
+- **Held `Enter` or `Space`** on a button clicks it once.
+
 - **Lost Vulkan device:** after a driver restart the window draws again; it stayed frozen.
 - **Any item in a LazyColumn:** with an item that is `Element::none()`, the list redrew without
   end and the items after it moved up.
@@ -115,6 +121,12 @@ While the version is 0.x, a minor release may break the API.
   to the next stop, also from between two. `{.enabled = false}` dims it.
 - **Legend that switches series:** `PlotSeries::visible` takes a `State<bool>`, and a click on
   the legend entry flips it. `PlotOptions::onToggle`, which named the series by index, is gone.
+- **`LazyColumn` is one Tab stop:** the arrows, `PageUp`, `PageDown`, `Home` and `End` go from item
+  to item, also to those not on screen. `Tab` leaves the list.
+- **The focus ring is for the keyboard:** a click still focuses a button, but shows no ring. A
+  widget of your own draws its focus when `Node::focusVisible` is set, or returns where the ring
+  goes from `Node::focusRing()`. `ButtonNode` and `SwitchNode` have no `focusColor`.
+
 - **One App header:** `App` is in `<miune/app.hpp>`, not `<miune/backend/win32/app.hpp>`, and no
   longer brings `<windows.h>` with it. `app.hwnd()` is now `app.nativeWindow()`, a `void*` to
   cast to `HWND`.

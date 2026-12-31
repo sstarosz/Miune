@@ -131,7 +131,7 @@ class MenuBarNode : public Node {
             if (index == m_open || (hovered && index == m_hovered)) {
                 cv.fillRoundedRect(title, 4.f, m_theme.text.withAlpha(index == m_open ? 26 : 16));
             }
-            if (focused && m_open < 0 && index == m_current) {
+            if (focusVisible && m_open < 0 && index == m_current) {
                 cv.strokeRoundedRect(title, 4.f, 2.f, m_theme.primary);
             }
             const std::string &text = m_menus[static_cast<std::size_t>(index)].title;

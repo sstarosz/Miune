@@ -18,6 +18,7 @@
 #include "miune/core/node.hpp"
 #include "miune/core/state.hpp"
 #include "miune/core/widgets.hpp"
+#include "miune/testing/recording_canvas.hpp"
 
 using namespace miune;
 
@@ -231,7 +232,7 @@ static void test_enter_does_not_edit_single_line_text() {
     std::printf("ok: Enter does not alter single-line text\n");
 }
 
-static void test_click_focuses_button_and_paints_ring() {
+static void test_ring_shows_for_the_keyboard() {
     RecordingCanvas cv;
     State<int> clicks = State(0);
     Composer comp(elementRoot([clicks]() -> Element {
@@ -265,7 +266,15 @@ static void test_click_focuses_button_and_paints_ring() {
         std::any_of(cv.ops.begin(), cv.ops.end(), [](const std::string& op) {
             return op.rfind("strokeRound", 0) == 0 && op.find(" w2") != std::string::npos;
         });
-    CHECK(ringAfter);     // focus ring painted
+    CHECK(!ringAfter);    // a click leaves no ring
+    comp.handleKeyDown(Key::Enter);
+    CHECK(clicks == 2);
+    cv.ops.clear();
+    comp.draw(cv);
+    ringAfter = std::any_of(cv.ops.begin(), cv.ops.end(), [](const std::string& op) {
+        return op.rfind("strokeRound", 0) == 0 && op.find(" w2") != std::string::npos;
+    });
+    CHECK(ringAfter);     // a key on the button shows it
 
     // Clicking elsewhere drops the focus ring.
     comp.handleMouseDown(300, 250);
@@ -278,7 +287,226 @@ static void test_click_focuses_button_and_paints_ring() {
                                        op.find(" w2") != std::string::npos;
                             });
     CHECK(!ringAfter);
-    std::printf("ok: click focuses a button and the ring tracks focus\n");
+    std::printf("ok: the ring shows for the keyboard, not for a click\n");
+}
+
+// The rings of the last frame: strokes of width 2.
+std::vector<Rect> rings(const test::Scene& scene) {
+    std::vector<Rect> found;
+    for (const test::DrawCall& call : scene.canvas.calls) {
+        if (call.kind == test::DrawCall::Kind::StrokeRoundedRect && call.stroke.width == 2.f)
+            found.push_back(call.rect.rounded());
+    }
+    return found;
+}
+
+void press(test::Scene& scene, Key key, Mods mods = {}) {
+    scene.composer.handleKeyDown(key, mods);
+    scene.frame();
+}
+
+void test_ring_on_every_clickable() {
+    test::Scene scene(elementRoot([] {
+        const auto stop = [](const char* key) { return Modifier{}.key(key).clickable([] {}); };
+        return Column(Modifier{},
+                      Box(stop("box").cornerRadius(8), Text("Card")),
+                      Row(stop("row"), Text("Row")),
+                      Column(stop("column"), Text("Column")),
+                      Text("Link", {.color = Colors::primary}, stop("text")),
+                      Button("Button", stop("button")),
+                      Switch(true, [](bool) {}, stop("switch")));
+    }));
+    CHECK(rings(scene).empty());
+    for (const char* key : {"box", "row", "column", "text", "button", "switch"}) {
+        press(scene, Key::Tab);
+        const Node* node = scene.node(key);
+        CHECK(node && scene.composer.focusedNode() == node);
+        const std::optional<FocusRing> ring = node ? node->focusRing() : std::nullopt;
+        CHECK(ring && rings(scene) == std::vector<Rect>{ring->rect});
+        CHECK(ring && ring->rect.merged(node->bounds) == ring->rect);   // nothing cut off
+    }
+    std::printf("ok: every clickable element shows the ring\n");
+}
+
+void test_ring_shows_on_its_own_color() {
+    test::Scene scene(elementRoot([] { return Button("Go", [] {}); }));
+    press(scene, Key::Tab);
+    const Theme theme = Theme::Light();
+    bool gap = false;
+    for (const test::DrawCall& call : scene.canvas.calls) {
+        gap = gap || (call.kind == test::DrawCall::Kind::StrokeRoundedRect &&
+                      call.color == theme.surface);
+    }
+    CHECK(gap);
+    std::printf("ok: a line inside the ring sets it off a button of the same color\n");
+}
+
+void test_held_key_clicks_once() {
+    int clicks = 0;
+    test::Scene scene(elementRoot([&clicks] { return Button("Go", [&clicks] { ++clicks; }); }));
+    press(scene, Key::Tab);
+    press(scene, Key::Space);
+    scene.composer.handleKeyDown({.key = Key::Space, .repeat = true});
+    scene.composer.handleKeyDown({.key = Key::Space, .repeat = true});
+    CHECK(clicks == 1);
+    std::printf("ok: a held key clicks once\n");
+}
+
+bool inView(const Node& node, const Node& view) {
+    return node.bounds.y >= view.bounds.y && node.bounds.bottom() <= view.bounds.bottom() &&
+           node.bounds.x >= view.bounds.x && node.bounds.right() <= view.bounds.right();
+}
+
+void test_tab_scrolls_to_the_focus() {
+    test::Scene scene(elementRoot([] {
+        return ScrollColumn(Modifier{}.key("view").width(200).height(100),
+                            For(10, [](int item) {
+                                return Button("Button " + std::to_string(item), [] {});
+                            }));
+    }));
+    int seen = 0;
+    for (int item = 0; item < 10; ++item) {
+        press(scene, Key::Tab);
+        const Node* focused = scene.composer.focusedNode();
+        seen += focused && inView(*focused, *scene.node("view"));
+        CHECK(rings(scene).size() == 1);
+    }
+    CHECK(seen == 10);
+    press(scene, Key::Tab);   // around to the first
+    CHECK(inView(*scene.composer.focusedNode(), *scene.node("view")));
+    press(scene, Key::Tab, Mods::Shift);
+    CHECK(inView(*scene.composer.focusedNode(), *scene.node("view")));
+    std::printf("ok: Tab scrolls to what it focuses\n");
+}
+
+void test_tab_scrolls_nested_containers() {
+    test::Scene scene(elementRoot([] {
+        return ScrollColumn(
+            Modifier{}.key("outer").width(200).height(100),
+            Button("Top", [] {}),
+            Spacer(Modifier{}.height(300)),
+            ScrollRow(Modifier{}.key("inner").width(150),
+                      For(6, [](int item) {
+                          return Button("Button " + std::to_string(item), [] {});
+                      })));
+    }));
+    press(scene, Key::Tab);
+    for (int item = 0; item < 6; ++item) {
+        press(scene, Key::Tab);
+        const Node* focused = scene.composer.focusedNode();
+        CHECK(focused && inView(*focused, *scene.node("inner")));
+        CHECK(focused && inView(*focused, *scene.node("outer")));
+    }
+    std::printf("ok: Tab scrolls the containers around the focus too\n");
+}
+
+// A list of 100 between two buttons; every tenth item is a title.
+struct ListScene {
+    int picked = -1;
+    int appKeys = 0;
+    bool appTakesDown = false;
+    test::Scene scene{elementRoot([this] {
+        return Column(
+            Modifier{}.width(200).onKey([this](const KeyEvent& e) {
+                if (!appTakesDown || e.key != Key::Down) return false;
+                ++appKeys;
+                return true;
+            }),
+            Button("Before", [] {}),
+            LazyColumn(100,
+                       20,
+                       Modifier{}.key("list").fillMaxWidth().height(100),
+                       [this](int item) {
+                           Modifier row = Modifier{}.fillMaxWidth().height(20);
+                           if (item % 10 != 9) row.clickable([this, item] { picked = item; });
+                           return Box(row, Text(std::to_string(item)));
+                       }),
+            Button("After", [] {}));
+    })};
+
+    // The item with the focus, and -1 when it cannot be seen.
+    int focusedItem() {
+        const Node* focused = scene.composer.focusedNode();
+        if (!focused || !inView(*focused, *scene.node("list"))) return -1;
+        press(scene, Key::Enter);
+        return picked;
+    }
+    bool onButton(const char* label) {
+        const Node* focused = scene.composer.focusedNode();
+        return focused && focused->kind == NodeKind::Button &&
+               static_cast<const ButtonNode*>(focused)->label == label;
+    }
+};
+
+void test_list_is_one_tab_stop() {
+    ListScene list;
+    press(list.scene, Key::Tab);
+    CHECK(list.onButton("Before"));
+    press(list.scene, Key::Tab);
+    CHECK(list.focusedItem() == 0);
+    press(list.scene, Key::Down);
+    press(list.scene, Key::Down);
+    press(list.scene, Key::Tab);
+    CHECK(list.onButton("After"));
+    press(list.scene, Key::Tab, Mods::Shift);
+    CHECK(list.focusedItem() == 2);   // back to where it was
+    press(list.scene, Key::Tab, Mods::Shift);
+    CHECK(list.onButton("Before"));
+    std::printf("ok: a list is one Tab stop\n");
+}
+
+void test_arrows_go_through_a_list() {
+    ListScene list;
+    press(list.scene, Key::Tab);
+    press(list.scene, Key::Tab);
+    for (int item = 1; item <= 8; ++item) {
+        press(list.scene, Key::Down);
+        CHECK(list.focusedItem() == item);
+    }
+    press(list.scene, Key::PageDown);
+    CHECK(list.focusedItem() == 13);
+    press(list.scene, Key::PageUp);
+    CHECK(list.focusedItem() == 8);
+    press(list.scene, Key::Home);
+    CHECK(list.focusedItem() == 0);
+    press(list.scene, Key::Up);
+    CHECK(list.focusedItem() == 0);
+    press(list.scene, Key::End);
+    CHECK(list.focusedItem() == 98);   // 99 is a title
+    for (int item = 97; item >= 90; --item) {
+        press(list.scene, Key::Up);
+        CHECK(list.focusedItem() == item);
+    }
+    CHECK(rings(list.scene).size() == 1);
+    // Two presses between frames count as two.
+    list.scene.composer.handleKeyDown(Key::Home);
+    list.scene.composer.handleKeyDown(Key::Down);
+    list.scene.frame();
+    CHECK(list.focusedItem() == 1);
+    CHECK(list.scene.errors.empty());
+    std::printf("ok: the arrow, page, Home and End keys go through a list\n");
+}
+
+void test_list_skips_items_without_focus() {
+    ListScene list;
+    press(list.scene, Key::Tab);
+    press(list.scene, Key::Tab);
+    for (int step = 0; step < 9; ++step) press(list.scene, Key::Down);
+    CHECK(list.focusedItem() == 10);   // over the title, 9
+    press(list.scene, Key::Up);
+    CHECK(list.focusedItem() == 8);
+    std::printf("ok: the arrows skip items that take no focus\n");
+}
+
+void test_app_keys_come_before_the_list() {
+    ListScene list;
+    list.appTakesDown = true;
+    press(list.scene, Key::Tab);
+    press(list.scene, Key::Tab);
+    press(list.scene, Key::Down);
+    CHECK(list.appKeys == 1);
+    CHECK(list.focusedItem() == 0);
+    std::printf("ok: the app's own key handlers come before the list\n");
 }
 
 } // namespace
@@ -288,7 +516,16 @@ int main() {
     test_tab_places_caret_at_end();
     test_enter_space_activate_focused_button();
     test_enter_does_not_edit_single_line_text();
-    test_click_focuses_button_and_paints_ring();
+    test_ring_shows_for_the_keyboard();
+    test_ring_on_every_clickable();
+    test_ring_shows_on_its_own_color();
+    test_held_key_clicks_once();
+    test_tab_scrolls_to_the_focus();
+    test_tab_scrolls_nested_containers();
+    test_list_is_one_tab_stop();
+    test_arrows_go_through_a_list();
+    test_list_skips_items_without_focus();
+    test_app_keys_come_before_the_list();
     std::printf("Focus tests: %d passed, %d failed\n", g_runner.passed,
                 g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
