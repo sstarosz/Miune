@@ -86,7 +86,7 @@ constexpr std::size_t utf8Length(std::string_view text) {
     }
     return length;
 }
-static_assert(utf8Length("a") == 1 && utf8Length("\u0105") == 2 && utf8Length("\u20AC") == 3);
+static_assert(utf8Length("a") == 1 && utf8Length("\xC4\x85") == 2 && utf8Length("\xE2\x82\xAC") == 3);
 static_assert(utf8Length("\xC4") == 0 && utf8Length("\x85") == 0 && utf8Length("\xE2\x82z") == 0);
 
 // The text without the characters that a field can't show. Each kind of line end
