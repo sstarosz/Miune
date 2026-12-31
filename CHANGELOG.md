@@ -43,6 +43,8 @@ While the version is 0.x, a minor release may break the API.
 - **Held `Enter` or `Space`** on a button clicks it once.
 - **A click on a disabled `Button`, `Checkbox`, `Switch` or `Slider` does nothing:** it ran the
   `clickable` of the element's own `Modifier`, or that of the card or the row under it.
+- **The wheel goes on to the page:** over a list that has no more to show, or is too short to
+  scroll, the wheel scrolls the `ScrollColumn` around it. It did nothing there.
 - **Widgets with too little room**, as in a small window, draw nothing beside themselves: the
   cursor of a `TextField` and a `TextArea`, the focus ring of a widget with no width, and the
   content of a `ScrollColumn` that is lower than its padding. The text of a `TextArea` lower
