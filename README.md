@@ -668,7 +668,7 @@ caret visible. The same `State` control and subscription rules apply.
 
 ```cpp copy
 Element Coordinates(const std::string& position) {
-    return Row(Modifier{}.spacing(8),
+    return Row({.spacing = 8},
                Text(position),
                Button("Copy", [position] { copyToClipboard(position); }));
 }
