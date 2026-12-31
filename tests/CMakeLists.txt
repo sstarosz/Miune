@@ -12,6 +12,7 @@ function(miune_add_test name source)
   endif()
   if(MSVC)
     target_compile_definitions(miune_${name} PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(miune_${name} PRIVATE /bigobj)   # a debug build has too many sections
   endif()
   add_test(NAME ${name} COMMAND miune_${name})
   # test::Scene writes this when a window would not draw something again.
