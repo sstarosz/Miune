@@ -156,6 +156,8 @@ While the version is 0.x, a minor release may break the API.
 
 - **Copy and paste:** `Ctrl+C`, `Ctrl+X` and `Ctrl+V` in every text field. `copyToClipboard(text)`
   and `clipboardText()` do the same for an app's own button.
+- **Animation:** `animateTo(target, 150ms)` moves a number, a `Color` or an app's own quantity to
+  a new target instead of jumping there, with an `Easing`. Nothing is redrawn once it has arrived.
 - **`test::Scene::outOfReach()`:** the elements that the edge of the window cuts off and nothing
   scrolls to. A test clicks through every example and checks this at several window sizes.
 - **Tables of objects:** `Table(opened, recordings, keyedBy(&Recording::id), TableColumn("Name",

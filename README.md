@@ -515,6 +515,37 @@ auto& engine = keep<Engine>(items.value());      // changes freely, never redraw
   a key.
 - A call in a button's action is an error.
 
+## Animation
+
+`animateTo(target, duration)` returns a value that moves to `target` each time it
+changes, instead of jumping there. The section says where things should be, and not how
+they get there:
+
+```cpp animation
+static Element StorageBar(int percent) {
+    const Theme& theme = currentTheme();
+    const auto width = animateTo(static_cast<float>(percent) / 100.f, 300ms);
+    const auto color = animateTo(percent > 90 ? theme.danger : theme.primary, 300ms);
+    return Box(Modifier{}.fillMaxWidth().height(10).cornerRadius(5).background(theme.trackOff),
+               Box(Modifier{}.fillMaxWidth(width.value()).height(10).cornerRadius(5)
+                       .background(color.value())));
+}
+```
+
+- **What moves:** a number, a `Color`, or an app's own quantity with `+`, `-` and `*` by a
+  `double`. A `bool` does not compile: `animateTo(on ? 1.f : 0.f, 150ms)`.
+- **Duration:** a `std::chrono` one, such as `150ms` (`using namespace std::chrono_literals`).
+- **Easing:** the third argument. `Easing::SlowDown` is the default; the others are `Steady`,
+  `SpeedUp` and `SpeedUpThenSlowDown`.
+- **A new target on the way** starts from where the value is, so nothing jumps.
+- **Cost:** while it moves, the sections that read `value()` run again on every frame. To
+  keep a large section out of it, pass the result on to a small one that reads it. Once
+  the value has arrived, nothing runs.
+- **Tests:** time comes from the frames, so `scene.advance(75)` is halfway through 150 ms.
+
+Call it on every run of the section, like `watch`. For a motion that repeats, or one with
+several steps, write a `startSectionCoroutine` with `withFrameMillis()`.
+
 ## Theming
 
 Widget defaults (text color, button background, switch colors, fonts) resolve
@@ -1562,6 +1593,7 @@ enclosing frame has returned.
 | `measure` / `place`        | `Node::measure(constraints)` / `place(x,y)`     |
 | keyed reconciliation       | `Modifier{}.key("id")` (positional by default)  |
 | `LaunchedEffect`           | `startSectionCoroutine(fn, args...)`            |
+| `animate*AsState`          | `animateTo(target, duration)`                   |
 | `Canvas(modifier) { }`     | `DrawArea(modifier, onDraw)`                    |
 | `withTransform { }`        | `d.pushTransform(m)` / `d.popTransform()`       |
 | — (chart libraries)        | `LinePlot(series, options, modifier)`           |

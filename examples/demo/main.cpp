@@ -13,6 +13,7 @@
 // whole screen.
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <functional>
@@ -22,7 +23,9 @@
 
 #include "miune/app.hpp"
 #include "miune/backend/offscreen.hpp"
+#include "miune/core/animation.hpp"
 #include "miune/core/checkbox.hpp"
+#include "miune/core/choice.hpp"
 #include "miune/core/dialog.hpp"
 #include "miune/core/section_coroutine.hpp"
 #include "miune/core/element.hpp"
@@ -30,6 +33,7 @@
 #include "miune/core/split.hpp"
 
 using namespace miune;
+using namespace std::chrono_literals;
 
 // ---------------------------------------------------------------------------
 // Sections — each card is its own recomposition boundary. Placing a bare
@@ -191,6 +195,47 @@ static Element ProgressCard() {
             Modifier{}.fillMaxWidth().height(10).background(currentTheme().trackOff).cornerRadius(5),
             Box(Modifier{}.fillMaxWidth(progress).height(10)
                           .background(currentTheme().primary).cornerRadius(5))
+        )
+    );
+}
+
+// Backup size — animateTo() moves the bar, its color and the number to what the
+// chosen plan needs, instead of jumping there.
+enum class Backup { Settings, Documents, Everything };
+
+static Element BackupCard() {
+    const auto backup = watch(Backup::Settings);
+    const Theme& theme = currentTheme();
+    int gigabytes = 8;
+    Color color = theme.success;
+    if (backup.value() == Backup::Documents) {
+        gigabytes = 46;
+        color = theme.primary;
+    } else if (backup.value() == Backup::Everything) {
+        gigabytes = 93;
+        color = theme.danger;
+    }
+    const auto used = animateTo(gigabytes, 300ms);
+    const auto width = animateTo(static_cast<float>(gigabytes) / 100.f, 300ms);
+    const auto shade = animateTo(color, 300ms);
+    return Column(
+        {.spacing = 16},
+        Modifier{}.fillMaxWidth().background(theme.surface)
+                  .cornerRadius(12).border(theme.border).padding(16),
+        Row(
+            Modifier{}.fillMaxWidth(),
+            Text("Backup", {.font = theme.labelFont}),
+            Spacer(Modifier{}.weight(1)),
+            Text(std::to_string(used.value()) + " of 100 GB", {.color = shade.value()})
+        ),
+        SegmentedButtons(backup,
+                         Option(Backup::Settings, "Settings"),
+                         Option(Backup::Documents, "Documents"),
+                         Option(Backup::Everything, "Everything")),
+        Box(
+            Modifier{}.fillMaxWidth().height(10).background(theme.trackOff).cornerRadius(5),
+            Box(Modifier{}.fillMaxWidth(width.value()).height(10)
+                          .background(shade.value()).cornerRadius(5))
         )
     );
 }
@@ -387,6 +432,7 @@ static Element MainScreen(State<bool> dark) {
             NotesCard,
             VolumeCard,
             ProgressCard,
+            BackupCard,
             ItemList,
             Text("Esc to close · Tab to navigate · try the buttons, switch, "
                  "the name field, notes, and the animated bar",

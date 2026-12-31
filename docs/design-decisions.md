@@ -836,3 +836,27 @@ const std::string pasted = clipboardText();
 
 - `app.clipboard()`: every section with a copy button would need the `App`.
 - `clipboard().set(text)`: it reads as a value of the app, not as something that all programs share.
+
+## A value moves to where it should be
+
+```cpp
+const auto width = animateTo(open ? 260 : 0, 150ms);
+Box(Modifier{}.width(width.value()), ...)
+```
+
+**Why**
+
+- The section says where the value should be, and not how it gets there. A change on the way, or a
+  section that leaves the screen, needs no code.
+- `150ms` and not `150`: a number without a unit does not compile.
+- When the value has arrived there is no frame and no timer.
+
+**What it gives up**
+
+- The section that reads the value runs on every frame of the move. Pass it on to a small section.
+- Nothing moves as an element appears for the first time or leaves the screen.
+
+**Not chosen**
+
+- `Modifier{}.animate(150ms)`, which moves whatever changed on an element: nobody sees what will move.
+- Springs in place of a duration: they have no fixed end, which makes tests harder.

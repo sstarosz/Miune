@@ -8,6 +8,7 @@
 // request that adds or changes an element adds or changes its scene, and puts
 // the picture in its description.
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <format>
@@ -22,6 +23,7 @@
 #include "miune/miune.hpp"
 
 using namespace miune;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -183,6 +185,46 @@ Element RecordingBrowser() {
     auto eventsHeight = watch(140);
     return SplitRow(Pane(listWidth, {.min = 120}, RecordingList),
                     Pane({.min = 200}, SplitColumn(Pane(SpeedPlot), Pane(eventsHeight, EventTable))));
+}
+
+// The bar, its color and the number move to what the chosen plan needs.
+enum class Backup { Settings, Documents, Everything };
+
+Element BackupCard() {
+    const auto backup = watch(Backup::Settings);
+    const Theme& theme = currentTheme();
+    int gigabytes = 8;
+    Color color = theme.success;
+    if (backup.value() == Backup::Documents) {
+        gigabytes = 46;
+        color = theme.primary;
+    } else if (backup.value() == Backup::Everything) {
+        gigabytes = 93;
+        color = theme.danger;
+    }
+    const auto used = animateTo(gigabytes, 300ms);
+    const auto width = animateTo(static_cast<float>(gigabytes) / 100.f, 300ms);
+    const auto shade = animateTo(color, 300ms);
+    return Column(
+        {.spacing = 16},
+        Modifier{}.fillMaxWidth().background(theme.surface)
+                  .cornerRadius(12).border(theme.border).padding(16),
+        Row(
+            Modifier{}.fillMaxWidth(),
+            Text("Backup", {.font = theme.labelFont}),
+            Spacer(Modifier{}.weight(1)),
+            Text(std::to_string(used.value()) + " of 100 GB", {.color = shade.value()})
+        ),
+        SegmentedButtons(backup,
+                         Option(Backup::Settings, "Settings"),
+                         Option(Backup::Documents, "Documents"),
+                         Option(Backup::Everything, "Everything")),
+        Box(
+            Modifier{}.fillMaxWidth().height(10).background(theme.trackOff).cornerRadius(5),
+            Box(Modifier{}.fillMaxWidth(width.value()).height(10)
+                          .background(shade.value()).cornerRadius(5))
+        )
+    );
 }
 
 // A card of the gallery in the grid scene: a colored picture, a title, a line.
@@ -458,6 +500,12 @@ std::vector<Scene> Scenes() {
                            Row({.spacing = 8},
                                Button("Save", [] {}),
                                Button("Cancel", [] {}, ButtonStyle::Secondary)));
+         }},
+        {"animate-to", 420, 132, BackupCard,
+         [](OffscreenView& view) {   // caught on the way
+             view.click(265, 64);
+             view.advance(0);
+             view.advance(80);
          }},
         {"switches", 320, 150,
          [] {

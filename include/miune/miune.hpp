@@ -7,6 +7,7 @@
 
 #include "miune/version.hpp"
 
+#include "miune/core/animation.hpp"
 #include "miune/core/arguments.hpp"
 #include "miune/core/section_thread.hpp"
 #include "miune/core/canvas.hpp"
