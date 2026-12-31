@@ -179,7 +179,6 @@ static Element Plot(State<float> amplitude) {
 }
 
 static Element DrawingApp() {
-    const auto theme = windowTheme();
     auto amplitude = watch(0.8f);
     return Column(
         Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
@@ -187,7 +186,8 @@ static Element DrawingApp() {
             Modifier{}.fillMaxWidth(),
             Title("Custom drawing"),
             Spacer(Modifier{}.weight(1)),
-            SegmentedButtons(theme,
+            SegmentedButtons(windowTheme(),
+                             Option(Theme::System(), "System"),
                              Option(Theme::Light(), "Light"),
                              Option(Theme::Dark(), "Dark"))),
         Spacer(Modifier{}.size(0, 16)),

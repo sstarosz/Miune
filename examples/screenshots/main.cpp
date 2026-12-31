@@ -922,7 +922,7 @@ std::vector<Scene> Scenes() {
                           Option(NightRed(), "Night, red")),
                  Checkbox(grid, "Show the grid"),
                  Slider(volume, Modifier{}.fillMaxWidth()),
-                 Text("Used by the next start too", {.color = currentTheme().textSecondary}),
+                 Text("For the whole window", {.color = currentTheme().textSecondary}),
                  Row({.spacing = 8},
                      Button("Save"),
                      Button("Cancel", [] {}, ButtonStyle::Secondary)));

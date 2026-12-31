@@ -359,7 +359,8 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
             }
         } else if (act < 82) {
             dark = !dark;
-            comp.windowTheme() = dark ? Theme::Dark() : Theme::Light();   // theme flip — recomposes themed sections
+            // Runs the sections again that read the theme.
+            comp.windowTheme() = dark ? Theme::Dark() : Theme::Light();
         } else if (act < 92 && comp.rootNode()) {
             // Tab focus traversal + keyboard activation churn.
             comp.handleKeyDown(Key::Tab,
