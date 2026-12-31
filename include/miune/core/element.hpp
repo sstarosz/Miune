@@ -738,19 +738,34 @@ template <typename F>
 }
 
 namespace detail {
-// C++11-safe index sequence (unpacks Section(fn, args...) arguments).
-template <std::size_t... Is>
-struct index_seq {};
-template <std::size_t N, std::size_t... Is>
-struct make_index_seq : make_index_seq<N - 1, N - 1, Is...> {};
-template <std::size_t... Is>
-struct make_index_seq<0, Is...> {
-    using type = index_seq<Is...>;
-};
+// What a section function has to be, to run later with its own copies of these arguments.
+template <typename F, typename... Args>
+constexpr void checkSectionFunction() {
+    static_assert(std::is_invocable_v<F&, std::decay_t<Args>&...>,
+                  "miune: these arguments do not fit the parameters of the section. Pass the "
+                  "function itself and then its arguments: Section(ShipCard, ship).");
+    if constexpr (std::is_invocable_v<F&, std::decay_t<Args>&...>) {
+        static_assert(std::is_invocable_r_v<Element, F&, std::decay_t<Args>&...>,
+                      "miune: a section is a function that returns an Element.");
+        static_assert(
+            std::is_invocable_v<F&, const std::decay_t<Args>&...>,
+            "miune: a section gets its own copy of each argument, so a change through T& "
+            "would be lost. Take the argument by value or as const T&. To change something "
+            "of the caller, pass a State.");
+    }
+}
 
-template <typename Tuple, typename F, std::size_t... Is>
-inline Element callWithArgs(Tuple& args, F& fn, index_seq<Is...>) {
-    return fn(std::get<Is>(args)...);
+// The function with its own copies of the arguments, to run when the section is built.
+template <typename F, typename... Args>
+std::function<Element()> bindSection(F fn, Args... args) {
+    checkSectionFunction<F, Args...>();
+    if constexpr (sizeof...(Args) == 0) {
+        return fn;
+    } else {
+        return [fn = std::move(fn), ... args = std::move(args)]() mutable -> Element {
+            return fn(args...);
+        };
+    }
 }
 } // namespace detail
 
@@ -779,22 +794,10 @@ inline Element Section(F&& fn) {
 
 template <typename F, typename... Args>
 inline Element Section(F&& fn, Args&&... args) {
-    static_assert(
-        std::is_convertible<
-            decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
-        "Section(fn, args...): fn must return Element");
-    static_assert(std::is_invocable_v<F&, const std::decay_t<Args>&...>,
-                  "miune: a section gets its own copy of each argument, so a change through T& "
-                  "would be lost. Take the argument by value or as const T&. To change something "
-                  "of the caller, pass a State.");
     const auto section = detail::SectionId::of<std::decay_t<F>>(fn);
-    return Element(std::function<Element()>(
-        [fn = std::forward<F>(fn),
-         args = std::make_tuple(std::forward<Args>(args)...)]() mutable {
-            return detail::callWithArgs(
-                args, fn,
-                typename detail::make_index_seq<sizeof...(Args)>::type{});
-        }), section);
+    return Element(detail::bindSection<std::decay_t<F>, std::decay_t<Args>...>(
+                       std::forward<F>(fn), std::forward<Args>(args)...),
+                   section);
 }
 
 // ---------------------------------------------------------------------------
@@ -880,14 +883,9 @@ inline Composer::RootFn elementRoot(F&& rootFn) {
 // share the same storage).
 template <typename F, typename... Args>
 inline Composer::RootFn elementRoot(F&& rootFn, Args&&... args) {
-    static_assert(
-        std::is_convertible<
-            decltype(std::declval<F&>()(std::declval<Args&>()...)), Element>::value,
-        "elementRoot(fn, args...): fn must return Element");
-    return [fn = std::forward<F>(rootFn),
-            args = std::make_tuple(std::forward<Args>(args)...)](ComposeScope& s) mutable {
-        Element e = detail::callWithArgs(
-            args, fn, typename detail::make_index_seq<sizeof...(Args)>::type{});
+    return [root = detail::bindSection<std::decay_t<F>, std::decay_t<Args>...>(
+                std::forward<F>(rootFn), std::forward<Args>(args)...)](ComposeScope& s) {
+        Element e = root();
         detail::materialize(s, e);
     };
 }

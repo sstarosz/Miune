@@ -583,6 +583,10 @@ inline Element RadioGroup(int selected, std::vector<std::string> options,
 //               Tab(Page::map, "Map", MapView),
 //               Tab(Page::dynamics, "Dynamics", DynamicsView));
 //
+// A view with parameters gets them after it, copied as in Section(fn, args...):
+//
+//   Tab(Page::map, "Map", MapView, ships, selected)
+//
 // The tabs fill the width, the view goes below them; Tabs fills the room it
 // is given unless a Modifier says otherwise: Tabs(page, Modifier{}..., Tab...).
 // A view that should take all the height left gives itself weight(1).
@@ -604,15 +608,15 @@ struct Tab {
     std::function<Element()> view;   // none: only a title, for TabRow
 
     Tab(T v, std::string t) : value(std::move(v)), title(std::move(t)) {}
-    template <class F>
-        requires std::is_invocable_r_v<Element, F&>
-    Tab(T v, std::string t, F f)
-        : value(std::move(v)), title(std::move(t)), view(std::move(f)) {}
+    template <class F, class... Args>
+    Tab(T v, std::string t, F f, Args... args)
+        : value(std::move(v)), title(std::move(t)),
+          view(detail::bindSection(std::move(f), std::move(args)...)) {}
 };
 template <class T>
 Tab(T, const char*) -> Tab<T>;
-template <class T, class F>
-Tab(T, const char*, F) -> Tab<T>;
+template <class T, class F, class... Args>
+Tab(T, const char*, F, Args...) -> Tab<T>;
 
 namespace detail {
 

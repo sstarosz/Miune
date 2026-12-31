@@ -249,6 +249,31 @@ void test_controlled() {
     std::printf("ok: a controlled panel calls back\n");
 }
 
+Element Units(const std::string& name, State<int> clicks) {
+    return Button(name + " " + std::to_string(clicks), [clicks] { ++clicks; });
+}
+
+// The content gets its own copy of what follows it, in each form of the panel.
+void test_content_with_arguments() {
+    const State<bool> open(true);
+    const State<int> clicks(0);
+    Scene s(elementRoot([open, clicks]() -> Element {
+                std::string name = "knots";   // gone when the content is built
+                return Row(
+                    SidePanel(open, {.title = "A", .width = 200}, Units, name, clicks),
+                    SidePanel(
+                        true, [](bool) {}, {.title = "B", .width = 200}, Units, "metres", clicks));
+            }),
+            600,
+            300);
+    CHECK(s.clickText("knots 0"));
+    s.frame();
+    CHECK(s.canvas.findText("knots 1"));
+    CHECK(s.canvas.findText("metres 1"));
+    CHECK(s.errors.empty());
+    std::printf("ok: a panel passes arguments to its content\n");
+}
+
 } // namespace
 
 int main() {
@@ -260,6 +285,7 @@ int main() {
     test_overlay_keeps_tab();
     test_slide();
     test_controlled();
+    test_content_with_arguments();
     std::printf("SidePanel tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;
 }

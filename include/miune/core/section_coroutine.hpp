@@ -60,66 +60,6 @@ inline thread_local int tlsCoroutineEntryId = -1;
 // std::terminate().
 inline thread_local std::function<void(std::exception_ptr)> tlsCoroutineOnError;
 
-// Whether an argument is still the same one. For a state that is the handle: its value may
-// change while the coroutine runs, which reads and writes it.
-template <typename T>
-bool sameArgument(const T& a, const T& b) {
-    static_assert(std::equality_comparable<T>,
-                  "miune: a section coroutine starts again when an argument changes, so each "
-                  "argument needs ==. Give its type one: bool operator==(const Ship&) const = "
-                  "default;");
-    if constexpr (std::equality_comparable<T>) {
-        return a == b;
-    } else {
-        return false;
-    }
-}
-template <typename T>
-bool sameArgument(const State<T>& a, const State<T>& b) {
-    return a.isSameState(b);
-}
-template <typename T>
-bool sameArgument(const CrossThreadState<T>& a, const CrossThreadState<T>& b) {
-    return a.isSameState(b);
-}
-template <typename... Ts>
-bool sameArguments(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) {
-    return [&]<std::size_t... I>(std::index_sequence<I...>) {
-        return (sameArgument(std::get<I>(a), std::get<I>(b)) && ...);
-    }(std::index_sequence_for<Ts...>{});
-}
-
-// What the coroutine keeps for its function: each argument as the type of its parameter,
-// so a State<int> for an int is its value now.
-template <typename Function>
-struct CoroutineParameters {
-    static constexpr bool valid = false;
-};
-template <typename... Ps>
-struct CoroutineParameters<std::function<SectionCoroutine(Ps...)>> {
-    static constexpr bool valid = true;
-    static constexpr bool owned = (!borrowsData<std::decay_t<Ps>> && ...);
-    static constexpr bool shared =
-        ((std::is_lvalue_reference_v<Ps> && !std::is_const_v<std::remove_reference_t<Ps>>) || ...);
-    using Kept = std::tuple<std::decay_t<Ps>...>;
-    template <typename... Args>
-    static consteval bool accepts() {
-        if constexpr (sizeof...(Args) == sizeof...(Ps)) {
-            return (std::is_convertible_v<Args, std::decay_t<Ps>> && ...);
-        } else {
-            return false;
-        }
-    }
-};
-template <typename F>
-consteval auto coroutineParameters() {
-    if constexpr (requires(F f) { std::function{std::move(f)}; }) {
-        return CoroutineParameters<decltype(std::function{std::declval<F>()})>{};
-    } else {
-        return CoroutineParameters<void>{};
-    }
-}
-
 // One startSectionCoroutine() call of a section, which keeps it. It ends with the section,
 // or when a run of the section does not reach the call.
 template <typename Function, typename Arguments>
@@ -281,11 +221,13 @@ namespace detail {
 
 template <typename F, typename... Args>
 void runInSection(F&& function, const std::source_location& where, Args&&... args) {
-    using Parameters = decltype(coroutineParameters<std::decay_t<F>>());
-    static_assert(Parameters::valid,
+    using Parameters = decltype(keptParameters<std::decay_t<F>>());
+    constexpr bool coroutine =
+        std::is_same_v<typename Parameters::Result, SectionCoroutine>;
+    static_assert(coroutine,
                   "miune: pass a function that returns a SectionCoroutine, and then its arguments: "
                   "startSectionCoroutine(Blink, on). A lambda needs the types of its parameters.");
-    if constexpr (Parameters::valid) {
+    if constexpr (coroutine) {
         constexpr bool accepted = Parameters::template accepts<Args...>();
         static_assert(accepted,
                       "miune: these arguments do not fit the parameters of the coroutine function. "

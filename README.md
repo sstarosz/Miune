@@ -105,6 +105,10 @@ so an idle window costs **zero** GPU work.
       Content(Modifier{}.weight(1)),
       SidePanel(settingsOpen, {.title = "Settings", .width = 260}, SettingsForm))
   ```
+  Content with parameters gets them after it, as in `Section`:
+  ```cpp side-panel-with-arguments
+  SidePanel(settingsOpen, {.title = "Settings"}, UnitsForm, units)
+  ```
 - **SplitRow** and **SplitColumn** — panes with a divider to drag between them.
   Each pane has its size in a `State<int>`, except the one that takes the rest,
   also when the window grows. A program with no such pane, or two, does not
@@ -490,6 +494,7 @@ run to the next, and each name says what happens to it:
 const auto page = watch(Page::map);              // a change redraws
 const auto view = watchAcrossThreads(View{});    // the same, and any thread may write it
 const auto items = keepResultOf(loadItems);      // called once, only read
+const auto chart = keepResultOf(loadChart, file, 2);   // called again when file changes
 auto& engine = keep<Engine>(items.value());      // changes freely, never redraws
 ```
 
@@ -497,7 +502,10 @@ auto& engine = keep<Engine>(items.value());      // changes freely, never redraw
   be a type that cannot be copied or moved. Write `auto&`: without the `&`, a type
   that can be copied is copied, and changes to the copy are lost.
 - **`keepResultOf(load)`** takes the function itself. `keepResultOf(load())` does not
-  compile, because it would do the work again on every run.
+  compile, because it would do the work again on every run. Its arguments follow it, up to
+  four, and it is called again when one changes. `file` is a `State<std::string>` for a
+  `const std::string&`, so its value counts. An argument needs `==`. What a lambda captures
+  does not call it again.
 - **`watch(value)`** computes `value` on every run and uses it only the first time, so
   keep it cheap.
 - **Lifetime:** they are destroyed when the section leaves the screen, or when the window
@@ -948,7 +956,11 @@ return Tabs(page,
   Pass a `State` that the tabs write, or the value and a function told about a
   choice when the app keeps it: `Tabs(page, [](Page p) { ... }, Tab(...), ...)`.
 - **Views:** any function returning an `Element`. Only the selected one is built,
-  each in its own place, so each keeps its own state.
+  each in its own place, so each keeps its own state. A view with parameters gets them after
+  it, copied as in `Section`:
+  ```cpp tab-with-arguments
+  Tab(Page::map, "Map", ShipMap, ships, selected)
+  ```
 - **Layout:** the titles fill the width, each tab as wide as its title, with a bar
   under the selected one; the view goes below. `Tabs` fills the room it is given;
   `Tabs(page, Modifier{}..., Tab...)` sizes it otherwise. A view that should take

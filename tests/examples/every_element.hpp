@@ -171,7 +171,7 @@ inline Element App() {
     const auto pages = [page, count] {
         return Tabs(page,
                     Tab(Page::choices, "Choices", Choices),
-                    Tab(Page::table, "Table", [count] { return Section(Rows, count); }),
+                    Tab(Page::table, "Table", Rows, count),
                     Tab(Page::plot, "Plot", Plot),
                     Tab(Page::note, "Note", Note));
     };

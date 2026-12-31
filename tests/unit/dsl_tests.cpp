@@ -720,6 +720,8 @@ concept Folds = requires(Args... args) { SidePanel(args...); };
 static_assert(Folds<State<bool>, SidePanelOptions, Modifier, Panel>);
 static_assert(Folds<State<bool>, SidePanelOptions, Panel>);
 static_assert(!Folds<State<bool>, SidePanelOptions, Panel, Modifier>);
+static_assert(Folds<State<bool>, SidePanelOptions, Element (*)(int), int>);
+static_assert(!Folds<State<bool>, SidePanelOptions, Element (*)(int)>);
 template <typename... Args>
 concept Presses = requires(Args... args) { Button("Go", args...); };
 static_assert(Presses<std::function<void()>, ButtonOptions, Modifier>);

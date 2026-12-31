@@ -247,6 +247,8 @@ Element whatASectionKeeps() {
         explicit Engine(const std::vector<int>&) {}
     };
     const auto loadItems = [] { return std::vector<int>{1, 2, 3}; };
+    const auto file = watch(std::string("hel.chart"));
+    const auto loadChart = [](const std::string& path, int zoom) { return path.size() * zoom; };
 #include "readme/what-a-section-keeps.inc"
     return Text("page");
 }
@@ -325,6 +327,26 @@ void optionsWithAFunction() {
 
 Element tabs() {
 #include "readme/tabs.inc"
+}
+
+Element ShipMap(const std::vector<Ship>& ships, State<int> selected) {
+    return Text("{} ships, {}", ships.size(), selected);
+}
+
+Element tabWithArguments(const std::vector<Ship>& ships, State<int> selected) {
+    enum class Page { map };
+    return Tabs(State<Page>(Page::map),
+#include "readme/tab-with-arguments.inc"
+    );
+}
+
+enum class Units { metres, miles };
+Element UnitsForm(State<Units>) { return Text("units"); }
+
+Element sidePanelWithArguments(State<bool> settingsOpen, State<Units> units) {
+    return
+#include "readme/side-panel-with-arguments.inc"
+        ;
 }
 
 // ---- pictures and drawing ----
