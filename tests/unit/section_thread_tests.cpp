@@ -3,10 +3,13 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -67,6 +70,23 @@ void TwoArguments(WorkerThread<int>&, std::string, const std::vector<int>&) {}
 }
 static_assert(std::is_same_v<decltype(std::declval<SectionThread<std::string>>().value()),
                              const std::string&>);
+
+// A thread that shows nothing has no value().
+void ShowsNothing(WorkerThread<>&) {}
+void SavesFile(WorkerThread<>&, std::string) {}
+[[maybe_unused]] Element HandlesWithoutValue() {
+    startSectionThread(ShowsNothing);   // no warning about an unused result
+    static_assert(std::is_same_v<decltype(startSectionThread(ShowsNothing)), SectionThread<>>);
+    static_assert(std::is_same_v<decltype(prepareSectionThread(SavesFile)),
+                                 SectionThread<void, std::string>>);
+    return Text("types");
+}
+template <typename Thread>
+concept HasValue = requires(const Thread& thread) { thread.value(); };
+static_assert(HasValue<SectionThread<int>> && !HasValue<SectionThread<>>);
+template <typename Worker>
+concept CanPublish = requires(Worker& worker) { worker.publish(1); };
+static_assert(CanPublish<WorkerThread<int>> && !CanPublish<WorkerThread<>>);
 
 // What does not compile, seen from the checks.
 template <typename F>
@@ -282,6 +302,91 @@ void test_start_in_a_section_is_an_error() {
     CHECK(runs == 0);
 }
 
+// ---- WorkerThread<> and stopToken() ----
+
+// Waits on its own condition, with no time limit.
+struct Engine {
+    void run(std::stop_token stop) {
+        std::unique_lock lock(mutex);
+        while (changed.wait(lock, stop, [this] { return work > 0; })) {
+            --work;
+            ++done;
+        }
+        ended = true;
+    }
+    void add() {
+        {
+            const std::lock_guard lock(mutex);
+            ++work;
+        }
+        changed.notify_one();
+    }
+
+    std::mutex mutex;
+    std::condition_variable_any changed;
+    int work = 0;
+    std::atomic<int> done{0};
+    std::atomic<bool> ended{false};
+};
+
+void test_stop_token_ends_a_wait_of_the_app() {
+    Engine engine;
+    const auto open = State(true);
+    test::Scene scene(elementRoot([&engine, open] {
+        return If(open, [&engine] {
+            startSectionThread([&engine](WorkerThread<>& worker) {
+                engine.run(worker.stopToken());
+            });
+            return Text("open");
+        });
+    }));
+    engine.add();
+    CHECK(framesUntil(scene, [&] { return engine.done == 1; }));
+    CHECK(!engine.ended);
+    open.set(false);
+    scene.frame();
+    CHECK(engine.ended);
+    CHECK(scene.errors.empty());
+}
+
+// The parts that every worker has can go into a function for any of them.
+bool waitABit(WorkerThread<>& worker) { return worker.waitFor(1ms); }
+
+void test_thread_that_shows_nothing_runs_again() {
+    std::atomic<int> saved{0};
+    test::Scene scene(elementRoot([&saved] {
+        const auto saving = prepareSectionThread([&saved](WorkerThread<>& worker, int number) {
+            if (waitABit(worker)) {
+                saved += number;
+            }
+            if (number == 2) {
+                throw std::runtime_error("disk full");
+            }
+        });
+        return Column(Text(saving.running() ? "saving" : "idle"),
+                      Button("one", [saving] { saving.startThread(1); }),
+                      Button("two", [saving] { saving.startThread(2); }));
+    }));
+    scene.clickText("one");
+    CHECK(framesUntil(scene, [&] { return saved == 1 && shows(scene, "idle"); }));
+    scene.clickText("two");
+    CHECK(framesUntil(scene, [&] { return saved == 3 && shows(scene, "idle"); }));
+    CHECK(scene.errors.size() == 1);
+    CHECK(!scene.errors.empty() && scene.errors[0] == "a section thread threw: disk full");
+}
+
+void test_a_worker_with_a_result_is_a_worker() {
+    test::Scene scene(elementRoot([] {
+        const auto count = startSectionThread([](WorkerThread<int>& worker) {
+            if (waitABit(worker) && !worker.stopToken().stop_requested()) {
+                worker.publish(4);
+            }
+        });
+        return Text(std::to_string(count.value()));
+    }));
+    CHECK(framesUntil(scene, [&] { return shows(scene, "4"); }));
+}
+
 // A thread in an `if` ends when the `if` turns off.
 void test_thread_in_an_if() {
     const auto measuring = State(false);
@@ -324,6 +429,9 @@ int main() {
     test_start_while_running_and_stop();
     test_exception_is_reported();
     test_start_in_a_section_is_an_error();
+    test_stop_token_ends_a_wait_of_the_app();
+    test_thread_that_shows_nothing_runs_again();
+    test_a_worker_with_a_result_is_a_worker();
     test_thread_in_an_if();
     std::printf("Section thread tests: %d passed, %d failed\n", g_runner.passed, g_runner.failed);
     return g_runner.failed == 0 ? 0 : 1;

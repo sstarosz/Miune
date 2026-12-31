@@ -6,11 +6,15 @@
 #include <cassert>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
 #include <optional>
 #include <print>
 #include <ranges>
+#include <stop_token>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "miune/app.hpp"
@@ -426,6 +430,12 @@ struct Reading {
 void addSample(Reading&) {}
 void save(const Reading&) {}
 #include "readme/section-thread.inc"
+}
+
+namespace section_thread_without_a_value {
+struct Sample {};
+void save(const std::vector<Sample>&) {}
+#include "readme/section-thread-without-a-value.inc"
 }
 
 namespace prepared_section_thread {

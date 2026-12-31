@@ -126,6 +126,33 @@ The names say what it costs and how long it lasts: a thread starts, and it is th
 - Coroutines, for now: a dangling capture in one compiles. They could come later on top of this.
 - `std::execution`: it is C++26, and Miune is C++23.
 
+## A section thread that shows nothing takes WorkerThread<>
+
+**Decision:** every section thread runs a function that takes a `WorkerThread`. `WorkerThread<>` has
+no `publish()`, and its `SectionThread<>` no `value()`. `stopToken()` hands out the `std::stop_token`.
+
+```cpp
+startSectionThread([&engine](WorkerThread<>& worker) { engine.run(worker.stopToken()); });
+```
+
+**Why**
+
+- A type that says "no value" makes `publish()` and `value()` fail to compile.
+- What waits on a condition of its own ends at once, without waking up to look.
+- `Engine::run(std::stop_token)` uses only the standard library, so it runs in a program without a UI.
+- `WorkerThread<T>` is a `WorkerThread<>`, so one helper function serves both.
+
+**What it gives up**
+
+- A `std::stop_callback` on the token runs on the UI thread.
+- Leaving out the result of a `startSectionThread` that shows nothing gives no warning.
+
+**Not chosen**
+
+- A function that takes `std::stop_token` in place of the worker: a second form to learn, and it has
+  no `waitFor()`.
+- A conversion of the worker to `std::stop_token`: `engine.run(worker)` hides what is passed on.
+
 ## A coroutine runs on the UI thread, a section thread on its own
 
 **Decision:** `startSectionCoroutine` for what waits, `startSectionThread` for what works. Both end with
