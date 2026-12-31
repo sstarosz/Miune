@@ -786,6 +786,10 @@ struct Option {
 
 
     Option(T v, std::string l) : value(std::move(v)), label(std::move(l)) {}
+    // From one of another type whose values convert without a loss.
+    template <class U>
+        requires(!std::same_as<U, T> && std::convertible_to<U, T> && requires(U u) { T{u}; })
+    Option(Option<U> o) : value(std::move(o.value)), label(std::move(o.label)) {}
 
 };
 

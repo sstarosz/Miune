@@ -110,6 +110,20 @@ void windowTests(Compositor& compositor) {
     }
 }
 
+void themeTests(Compositor& compositor) {
+    App app({.width = 320, .height = 260, .theme = Theme::Dark()}, [] { return Text("Hello"); });
+    runApp(compositor, app, [&] {
+        const auto shows = [&](Color color) {
+            const auto picture = compositor.picture();
+            return nearColor(picture.at(5, 250), color) && nearColor(picture.at(315, 255), color);
+        };
+        report(shows(Theme::Dark().background), "a dark window is dark behind its content");
+        app.post([&app] { app.composer().windowTheme() = Theme::Light(); });
+        report(waitFor([&] { return shows(Theme::Light().background); }),
+               "another theme redraws the window");
+    });
+}
+
 void scaleTests(Compositor& compositor) {
     std::atomic<int> pressedAt{-1};
     // A green band from 100 to 200 DIPs: its edges are sharp only when it is drawn
@@ -443,6 +457,7 @@ int main() {
     {
         Compositor compositor("pl");
         windowTests(compositor);
+        themeTests(compositor);
         scaleTests(compositor);
         mouseTests(compositor);
         keyTests(compositor);

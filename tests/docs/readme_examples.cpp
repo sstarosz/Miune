@@ -256,7 +256,11 @@ namespace animation {
 }
 
 namespace theme {
-Element MainScreen(State<bool>) { return Text("main"); }
+Element MainScreen() { return Text("main"); }
+namespace following {
+Theme NightRed() { return Theme::Dark(); }
+#include "readme/theme-system.inc"
+}
 #include "readme/theme.inc"
 }
 

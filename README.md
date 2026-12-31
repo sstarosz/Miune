@@ -304,7 +304,7 @@ int main() {
 }
 ```
 
-The window's settings are `AppOptions`: `title`, `width` and `height`, `backend`,
+The window's settings are `AppOptions`: `title`, `width` and `height`, `theme`, `backend`,
 `timerIntervalMs` and `onError`. The root is any section (function name, lambda, pre-built
 `Element`, or adapted `RootFn`).
 
@@ -548,26 +548,50 @@ several steps, write a `startSectionCoroutine` with `withFrameMillis()`.
 
 ## Theming
 
-Widget defaults (text color, button background, switch colors, fonts) resolve
-from the active theme via `currentTheme()`. Like Compose's `MaterialTheme`,
-the theme wraps the app root; everything below reads it:
+The window has a theme: the colors and fonts of everything that has none of its own. A theme
+is a value that a function returns, so an app can have as many as it likes:
 
 ```cpp theme
-// App root — establishes the theme for the whole screen (like MaterialTheme).
-static Element MiuneApp() {
-    auto dark = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Section(MainScreen, dark));   // the whole screen
+Theme NightRed() {
+    Theme theme = Theme::Dark(); // what is not set below stays as it is there
+    theme.background = Color::fromHex(0xFF120808);
+    theme.text = Color::fromHex(0xFFF0887C);
+    return theme;
+}
+
+Element Settings() {
+    return Row({.spacing = 12},
+               Text("Theme"),
+               Dropdown(windowTheme(),
+                        Option(Theme::System(), "As the system"),
+                        Option(Theme::Light(), "Light"),
+                        Option(Theme::Dark(), "Dark"),
+                        Option(NightRed(), "Night, red")));
+}
+
+int main() {
+    return App({.title = "Demo", .theme = NightRed()}, MainScreen).run(); // it starts with this one
 }
 ```
 
-`WithTheme` can also theme just a subtree — theme-dependent content goes in
-deferred sections, e.g. `WithTheme(t, CounterCard, ProgressCard)`.
+- **`windowTheme()`** is a `State`: show it, or write it as in `theme = Theme::Dark()`. Take it at
+  the top of a section, like `watch`.
+- **`currentTheme()`** has the colors that show now, for what a section draws itself:
+  `Text("Late", {.color = currentTheme().danger})`. The section runs again when they change.
+- **The window behind the content** has the `background` of the theme, and the title bar on
+  Windows is dark or light with it.
+- **`Theme::System()`** is what an app starts with: `Theme::Light()` or `Theme::Dark()`, as the
+  system is set. It changes with the system while the app runs. On Linux it is always light for
+  now. It takes themes of the app too:
 
-`Theme::Light()` is the classic palette and the default; `Theme::Dark()` is a
-dark scheme. Changing the theme value (e.g. a dark-mode toggle) recomposes the
-groups that read themed defaults. Explicit colors/fonts always win over theme
-defaults. The demo shows a live dark-mode switch.
+```cpp theme-system
+App app({.title = "Demo", .theme = Theme::System(Theme::Light(), NightRed())}, MainScreen);
+```
+
+- **Colors of your own** always win over the theme, so a fixed dark text can't be read in a dark
+  window. Take colors from `currentTheme()`, or give the window a fixed theme:
+  `.theme = Theme::Light()`.
+- **A picture:** `renderToBitmap(elementRoot(MainScreen), 1280, 800, 1.f, NightRed())`.
 
 A theme has four fonts, `titleFont`, `bodyFont`, `labelFont` and `captionFont`, and its text
 colors apart from them: `Text("Live data", {.font = currentTheme().titleFont})`.
@@ -1599,7 +1623,7 @@ enclosing frame has returned.
 | — (chart libraries)        | `LinePlot(series, options, modifier)`           |
 | `drawPath` (filled)        | `d.fillPolygon(points, c)` / `d.drawMesh(mesh, c)` |
 | `Stroke(..)`               | `StrokeStyle{.width = .., .dash = {..}, ..}`    |
-| `MaterialTheme { }`        | `WithTheme(theme, sections...)`                  |
+| `MaterialTheme { }`        | `App({.theme = NightRed()}, ...)`, `windowTheme()` |
 | `MaterialTheme.colorScheme`| `currentTheme()` (e.g. `currentTheme().primary`) |
 
 ## Using Miune in another project

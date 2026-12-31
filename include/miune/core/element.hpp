@@ -557,7 +557,7 @@ inline Element ScrollRow(First&& first, Rest&&... rest) {
 // state kept by this call site, so scrolling recomposes just the list
 // window. The factory takes the item index and returns an Element sized to
 // itemHeight (e.g. a Box with .height(itemHeight) or content that fits).
-// Build inside a section (like WithTheme).
+// Build inside a section.
 namespace detail {
 // Forward declaration — materialize() converts an Element tree into slot
 // entries. The LazyColumn factory wrappers emit each item through it so the
@@ -841,7 +841,7 @@ inline void materialize(ComposeScope& s, Element& e) {
         return;
     }
     if (node->kind == NodeKind::Column || node->kind == NodeKind::Row ||
-        node->kind == NodeKind::Box || node->kind == NodeKind::Theme ||
+        node->kind == NodeKind::Box ||
         node->kind == NodeKind::ScrollColumn ||
         node->kind == NodeKind::ScrollRow || node->kind == NodeKind::Grid ||
         node->kind == NodeKind::SidePanel || node->kind == NodeKind::Dialog ||
@@ -849,23 +849,9 @@ inline void materialize(ComposeScope& s, Element& e) {
         // The engine stores content lambdas in std::function, so they must be
         // copyable — keep the (move-only) children behind a shared_ptr.
         auto children = std::make_shared<std::vector<Element>>(std::move(e.children));
-        if (node->kind == NodeKind::Theme) {
-            // ThemeNode: push the theme for the WHOLE subtree materialization,
-            // so deferred sections at any depth resolve currentTheme(). The
-            // content group's fn is stored in a std::function that outlives
-            // this pass, and reconciliation may destroy the fresh node — so
-            // capture a State COPY (shares storage with the theme, never
-            // dangles), NOT the ThemeNode* itself.
-            State<Theme> ts = static_cast<ThemeNode*>(node)->themeState;
-            s.scopedContent(*node, [ts, children](ComposeScope& is) mutable {
-                detail::ThemeGuard guard(ts);
-                materializeChildren(is, *children);
-            });
-        } else {
-            s.scopedContent(*node, [children](ComposeScope& is) mutable {
-                materializeChildren(is, *children);
-            });
-        }
+        s.scopedContent(*node, [children](ComposeScope& is) mutable {
+            materializeChildren(is, *children);
+        });
     }
 }
 
@@ -924,35 +910,6 @@ inline Composer::RootFn elementRoot(Element root) {
     }
     auto sp = std::make_shared<Element>(std::move(root));
     return [sp](ComposeScope& s) { detail::materialize(s, *sp); };
-}
-
-// ---------------------------------------------------------------------------
-// WithTheme — establishes a color scheme + typography for a subtree.
-//
-//   WithTheme(Theme::Dark(),
-//            CounterCard, ProgressCard)   // sections pick up the theme
-//
-// Emits a ThemeNode whose materialization keeps the theme active for the whole
-// subtree, so deferred sections at ANY depth resolve currentTheme(). Changing
-// the theme value (e.g. from a dark-mode toggle) recomposes the groups that
-// read themed defaults. Pre-built (non-deferred) Elements are not re-themed —
-// put theme-dependent content in sections.
-// ---------------------------------------------------------------------------
-template <typename Call = decltype([] {}), typename... Children>
-inline Element WithTheme(const Theme& t, Children&&... children) {
-    std::vector<Element> kids;
-    detail::appendChildren(kids,
-                           detail::asElement(std::forward<Children>(children))...);
-
-    // Stable, observable theme storage for this call site, kept in the
-    // enclosing group. Update it when the requested theme changes — the write
-    // notifies every group that read themed defaults.
-    const auto kept = detail::keepForCall<State<Theme>, Call>(t);
-    if (kept.value() != t) kept = t;
-
-    Element e(std::make_unique<ThemeNode>(kept));  // shares storage
-    e.children = std::move(kids);
-    return e;
 }
 
 } // namespace v1

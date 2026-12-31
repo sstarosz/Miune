@@ -16,7 +16,7 @@ equivalent, with real code from both sides. It assumes Jetpack Compose
 | State storage | `remember` / `rememberSaveable` slots | `watch(v)` / `keep<T>(args...)` / `keepResultOf(function)` |
 | Node identity | slot table, compiler-generated keys | positional reconciliation + optional `Modifier.key(...)` |
 | Units | `dp` / `sp` (density-independent) | plain ints/floats in DIPs (96 dpi logical px) |
-| Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `WithTheme(theme, ...)` + `currentTheme()` |
+| Theme | `MaterialTheme { ... }` + `MaterialTheme.colorScheme` | `App({.theme = theme}, ...)` + `windowTheme()` + `currentTheme()` |
 | Host loop | Android framework / Compose Desktop `Window` | `App({.title = .., .width = ..}, Root).run()` |
 
 ---

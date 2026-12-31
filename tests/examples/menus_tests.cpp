@@ -4,5 +4,5 @@
 #include "click_through.hpp"
 
 int main() {
-    return miune_tests::clickThrough(elementRoot(MenusApp), {640, 400}) == 0 ? 0 : 1;
+    return miune_tests::clickThrough(elementRoot(Notepad), {640, 400}) == 0 ? 0 : 1;
 }

@@ -210,15 +210,16 @@ Element SectionCard(CardDataPtr s, int idx) {
     );
 }
 
-Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
+Element FuzzApp(std::vector<CardDataPtr> sections) {
+    const auto theme = windowTheme();
     return Column(
-    Modifier{}.fillMaxWidth().fillMaxHeight()
-              .background(currentTheme().background).padding(12),
+    Modifier{}.fillMaxWidth().fillMaxHeight().padding(12),
     Row(
         Modifier{}.fillMaxWidth(),
         Text("Miune fuzz"),
         Spacer(Modifier{}.weight(1)),
-        Switch(dark)),
+        Switch(theme.value() == Theme::Dark(),
+               [theme](bool dark) { theme = dark ? Theme::Dark() : Theme::Light(); })),
     Spacer(Modifier{}.size(0, 8)),
     For(static_cast<int>(sections.size()), [sections](int i) {
         return Column(Modifier{}.fillMaxWidth(),
@@ -251,11 +252,6 @@ Element MainScreen(State<bool> dark, std::vector<CardDataPtr> sections) {
                   }))));
 }
 
-Element FuzzApp(State<bool> dark, std::vector<CardDataPtr> sections) {
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Section(MainScreen, dark, sections));
-}
-
 // ---------------------------------------------------------------------------
 // The fuzzer driver.
 // ---------------------------------------------------------------------------
@@ -273,11 +269,11 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
         s->items = std::move(items);
         sections.push_back(s);
     }
-    State<bool> dark = State(false);
+    bool dark = false;
 
     std::vector<std::string> errors;
-    Composer comp(elementRoot([dark, sections]() -> Element {
-        return FuzzApp(dark, sections);
+    Composer comp(elementRoot([sections]() -> Element {
+        return FuzzApp(sections);
     }));
     comp.setErrorHandler([&errors](const std::string& m) { errors.push_back(m); });
     comp.setViewport(900, 700);
@@ -362,7 +358,9 @@ int runFuzz(uint64_t seed, int iterations, int sectionCount) {
                 comp.handleMouseUp(px, py);
             }
         } else if (act < 82) {
-            dark = !dark;   // theme flip — recomposes themed sections
+            dark = !dark;
+            // Runs the sections again that read the theme.
+            comp.windowTheme() = dark ? Theme::Dark() : Theme::Light();
         } else if (act < 92 && comp.rootNode()) {
             // Tab focus traversal + keyboard activation churn.
             comp.handleKeyDown(Key::Tab,

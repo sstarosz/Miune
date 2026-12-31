@@ -21,7 +21,7 @@ class Node;
 struct ListNode;
 
 enum class NodeKind : uint8_t {
-    Box, Column, Row, Text, Button, Spacer, Switch, Theme, TextField, TextArea,
+    Box, Column, Row, Text, Button, Spacer, Switch, TextField, TextArea,
     ScrollColumn, LazyColumn, Slider, ScrollRow, DrawArea, Dropdown,
     SegmentedButtons, RadioGroup, Image, TabRow, Table, Grid, Checkbox, SidePanel, MenuButton,
     Menu, MenuBar, Dialog, Split, Divider

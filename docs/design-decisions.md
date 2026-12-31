@@ -712,7 +712,7 @@ Row(TextField(name, Modifier{}.weight(1)), Button("Add", add));   // line up wit
 
 ```cpp
 int main() {   // tests/examples/demo_tests.cpp
-    return clickThrough(elementRoot(MiuneApp), {860, 1140}) == 0 ? 0 : 1;   // the real main.cpp
+    return clickThrough(elementRoot(MainScreen), {860, 1140}) == 0 ? 0 : 1;   // the real main.cpp
 }
 ```
 
@@ -860,3 +860,33 @@ Box(Modifier{}.width(width.value()), ...)
 
 - `Modifier{}.animate(150ms)`, which moves whatever changed on an element: nobody sees what will move.
 - Springs in place of a duration: they have no fixed end, which makes tests harder.
+
+## The window has the theme
+
+```cpp
+App({.title = "Demo", .theme = NightRed()}, MainScreen).run();
+Dropdown(windowTheme(), Option(Theme::System(), "As the system"), Option(NightRed(), "Night, red"))
+```
+
+**Why**
+
+- A theme is a function that returns a value, as a screen is a function that returns an element. An
+  app adds one without a word to Miune.
+- Nobody wraps the app to give it colors. The window behind the content and its title bar get them too.
+- A finished element, such as `Text("Hello")`, can't have the colors of another theme than the one it
+  is shown in.
+- `Theme::System()` is a pair of themes and not a `Theme`, so `Theme::System().text` does not compile:
+  it has no one color.
+
+**What it gives up**
+
+- Another theme for a part of the window. Such a part sets its own colors.
+- An app that sets no theme turns dark where the system is dark. One with fixed colors needs
+  `.theme = Theme::Light()`.
+
+**Not chosen**
+
+- `WithTheme(theme, sections...)` around a part of the tree: it left the window behind it in the light
+  color, and a finished element inside kept the colors from outside.
+- A `darkMode` switch: an app may want more than two themes.
+- An `enum` of themes with a table of colors: each theme would be written twice.

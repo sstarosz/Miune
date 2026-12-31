@@ -11,6 +11,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -58,6 +60,16 @@ std::string wideToUtf8(std::wstring_view s) {
     std::string out(static_cast<size_t>(len), '\0');
     WideCharToMultiByte(CP_UTF8, 0, s.data(), size, out.data(), len, nullptr, nullptr);
     return out;
+}
+
+// The app mode in the Colors settings of Windows.
+bool systemIsDark() {
+    DWORD light = 1;
+    DWORD size = sizeof(light);
+    RegGetValueW(HKEY_CURRENT_USER,
+                 L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+    return light == 0; // stays 1 where Windows has no such setting
 }
 
 // The clipboard of Windows, whose lines end with CR LF.
@@ -297,6 +309,7 @@ struct App::Window {
     void onChar(WPARAM wp);
     void updateViewport();
     void invalidateIfNeeded();
+    void updateTitleBar(); // dark or light, as the background of the theme
     void updateCursor();   // shows Composer::cursor() when it changed
     void scheduleCoroutineTimer();
 
@@ -314,10 +327,12 @@ struct App::Window {
     WCHAR pendingHighSurrogate_ = 0;   // first half of an in-flight UTF-16 pair
     int viewportW_ = 0;
     int viewportH_ = 0;
+    std::optional<bool> darkTitleBar_;
 };
 
 App::Window::Window(AppOptions options, Composer::RootFn root)
     : cfg_(std::move(options)), composer_(std::move(root)) {
+    composer_.windowTheme() = cfg_.theme;
     if (cfg_.onError) composer_.setErrorHandler(std::move(cfg_.onError));
     // The canvas provides both rendering and text measurement.
     // Text measurement must use the real metrics for BOTH layout and
@@ -413,6 +428,8 @@ LRESULT App::Window::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_CREATE:
             hwnd_ = hwnd;
+            composer_.setSystemIsDark(systemIsDark());
+            updateTitleBar();
             startCanvas();
             updateViewport();
             composer_.setPostWake([hwnd] { PostMessageW(hwnd, kPostedMessage, 0, 0); });
@@ -438,6 +455,10 @@ LRESULT App::Window::handleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT:
             onPaint();
             return 0;
+        case WM_SETTINGCHANGE:
+            composer_.setSystemIsDark(systemIsDark());
+            invalidateIfNeeded();
+            return DefWindowProcW(hwnd, msg, wp, lp);
         case WM_ERASEBKGND:
             return 1;   // the canvas owns the pixels; skip GDI erasing (no flicker)
         case WM_MOUSEMOVE:
@@ -594,8 +615,19 @@ void App::Window::onPaint() {
         if (canvasOk && !canvas_->ok()) InvalidateRect(hwnd_, nullptr, FALSE);
     }
     EndPaint(hwnd_, &ps);
+    updateTitleBar();        // the theme may have changed
     updateCursor();          // the elements under the mouse may have changed
     scheduleCoroutineTimer();   // composition may have launched or cancelled coroutines
+}
+
+void App::Window::updateTitleBar() {
+    const Color c = composer_.background();
+    const bool dark = c.r * 299 + c.g * 587 + c.b * 114 < 128 * 1000;
+    if (darkTitleBar_ == dark) return;
+    darkTitleBar_ = dark;
+    const BOOL value = dark;
+    // An older Windows does not know it, and keeps the light one.
+    DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &value, sizeof(value));
 }
 
 // Arms a one-shot timer for the moment the next coroutine is due, so coroutines run

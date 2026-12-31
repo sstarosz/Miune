@@ -250,7 +250,7 @@ static void test_progress_paint_ops() {
 
 // ---------------------------------------------------------------------------
 // Dark theme — a demo-style card built entirely from theme defaults and
-// rendered under WithTheme(Theme::Dark(), ...). Regression guard for "the
+// rendered in a dark window. Regression guard for "the
 // background switched but the widgets inside stayed light": every widget
 // (card surface, border, text, button) must resolve from the dark palette.
 // ---------------------------------------------------------------------------
@@ -264,14 +264,11 @@ static Element DarkCard() {
     );
 }
 
-static Element DarkThemeScene() {
-    return WithTheme(Theme::Dark(), DarkCard);
-}
-
 static void test_dark_theme() {
     RasterCanvas cv;
     cv.resize(300, 120);
-    Composer comp(elementRoot([]() -> Element { return DarkThemeScene(); }));
+    Composer comp(elementRoot(DarkCard));
+    comp.windowTheme() = Theme::Dark();
     comp.setMeasureCanvas(&cv);
     comp.setViewport(300, 120);
     comp.update();

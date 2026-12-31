@@ -402,25 +402,6 @@ struct BoxNode : Node {
 };
 
 // ---------------------------------------------------------------------------
-// ThemeNode — transparent container that establishes a theme for its subtree
-// while it is materialized (built by WithTheme in element.hpp). Inherits
-// BoxNode's layout; materialize pushes the theme guard for the whole subtree,
-// so deferred sections at ANY depth resolve currentTheme() against it.
-// ---------------------------------------------------------------------------
-struct ThemeNode : BoxNode {
-    State<Theme> themeState;
-
-    explicit ThemeNode(State<Theme> ts) : BoxNode(Modifier{}), themeState(std::move(ts)) {
-        kind = NodeKind::Theme;
-    }
-
-    void applyConfig(const Node& src) override {
-        BoxNode::applyConfig(src);
-        themeState = static_cast<const ThemeNode&>(src).themeState;
-    }
-};
-
-// ---------------------------------------------------------------------------
 // TextNode — wraps to the width it is offered.
 // ---------------------------------------------------------------------------
 struct TextNode : Node {

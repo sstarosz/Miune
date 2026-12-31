@@ -154,7 +154,11 @@ inline Element Question() {
     return Column(Text("Really?"), TextField(reason));
 }
 
-inline Element Screen(State<int> count, State<bool> dark, State<bool> panel, State<bool> asking) {
+inline Element App() {
+    const auto count = watch(5);
+    const auto panel = watch(false);
+    const auto asking = watch(false);
+    const auto theme = windowTheme();
     const auto page = watch(Page::choices);
     const auto leftWidth = watch(200);
     const auto listsHeight = watch(150);
@@ -180,7 +184,11 @@ inline Element Screen(State<int> count, State<bool> dark, State<bool> panel, Sta
         MenuBar(Menu("File",
                      {MenuItem("Ask", [asking] { asking = true; },
                                {.shortcut = Mods::Ctrl + Key::O}),
-                      MenuItem("Dark", dark)}),
+                      MenuItem("Dark",
+                               [theme] {
+                                   theme = theme.value() == Theme::Dark() ? Theme::Light()
+                                                                          : Theme::Dark();
+                               })}),
                 Menu("View", {MenuItem("Panel", panel),
                               MenuItem("Nothing", [] {}, {.enabled = false})})),
         miune::Row(Modifier{}.fillMaxWidth().weight(1),
@@ -194,15 +202,6 @@ inline Element Screen(State<int> count, State<bool> dark, State<bool> panel, Sta
                Section(Question),
                DialogButton("No"),
                DialogButton("Yes", [count] { count = count.value() + 3; })));
-}
-
-inline Element App() {
-    const auto count = watch(5);
-    const auto dark = watch(false);
-    const auto panel = watch(false);
-    const auto asking = watch(false);
-    return WithTheme(dark ? Theme::Dark() : Theme::Light(),
-                     Section(Screen, count, dark, panel, asking));
 }
 
 } // namespace every_element

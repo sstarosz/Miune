@@ -83,7 +83,7 @@ static Element MainScreen() {
     const auto river = std::ranges::find(kRivers, chosen.value(), &River::id);
     const Theme& theme = currentTheme();
     return Column(
-        Modifier{}.fillMaxWidth().fillMaxHeight().background(theme.background).padding(24),
+        Modifier{}.fillMaxWidth().fillMaxHeight().padding(24),
         Text("Rivers", {.font = theme.titleFont}),
         Spacer(Modifier{}.height(12)),
         Table(chosen,

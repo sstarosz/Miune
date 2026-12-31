@@ -323,9 +323,8 @@ static Element DarkListSection() {
 
 static void test_lazy_scrollbar_colors_follow_theme() {
     HeadlessCanvas cv;
-    Composer comp(elementRoot([]() -> Element {
-        return WithTheme(Theme::Dark(), DarkListSection);
-    }));
+    Composer comp(elementRoot(DarkListSection));
+    comp.windowTheme() = Theme::Dark();
     comp.setMeasureCanvas(&cv);
     comp.setViewport(400, 200);
     comp.update();

@@ -33,7 +33,8 @@ struct Scene {
     int height = 240;
     std::function<Element()> content;
     // Input before the picture, such as a hover that shows a tooltip.
-    std::function<void(OffscreenView&)> act;
+    std::function<void(OffscreenView&)> act = {};
+    WindowTheme theme = Theme::Light();
 };
 
 // A key press, and the frame that shows what it changed.
@@ -42,11 +43,22 @@ void Press(OffscreenView& view, Key key) {
     view.frame();
 }
 
-// Every scene on the window background, with some room around it.
+// Every scene with some room around it.
 Element Framed(const std::function<Element()>& content) {
-    return Box(
-        Modifier{}.fillMaxWidth().fillMaxHeight().padding(16).background(currentTheme().background),
-        content());
+    return Box(Modifier{}.fillMaxWidth().fillMaxHeight().padding(16), content());
+}
+
+Theme NightRed() {
+    Theme theme = Theme::Dark();
+    theme.background = Color::fromHex(0xFF120808);
+    theme.surface = Color::fromHex(0xFF1E0E0E);
+    theme.primary = Color::fromHex(0xFFC23B2E);
+    theme.text = Color::fromHex(0xFFF0887C);
+    theme.textSecondary = Color::fromHex(0xFFA85A52);
+    theme.border = Color::fromHex(0xFF4A2020);
+    theme.trackOff = Color::fromHex(0xFF4A2020);
+    theme.onPrimary = theme.background;
+    return theme;
 }
 
 enum class Quality { Draft, Good, Final };
@@ -893,6 +905,32 @@ std::vector<Scene> Scenes() {
              Press(view, Key::PageDown);
              for (int press = 0; press < 4; ++press) Press(view, Key::Down);
          }},
+        {"theme",
+         300,
+         340,
+         [] {
+             auto grid = watch(true);
+             auto volume = watch(0.6f);
+             return Column(
+                 {.spacing = 12},
+                 Title("Settings"),
+                 Dropdown(windowTheme(),
+                          Modifier{}.fillMaxWidth(),
+                          Option(Theme::System(), "As the system"),
+                          Option(Theme::Light(), "Light"),
+                          Option(Theme::Dark(), "Dark"),
+                          Option(NightRed(), "Night, red")),
+                 Checkbox(grid, "Show the grid"),
+                 Slider(volume, Modifier{}.fillMaxWidth()),
+                 Text("For the whole window", {.color = currentTheme().textSecondary}),
+                 Row({.spacing = 8},
+                     Button("Save"),
+                     Button("Cancel", [] {}, ButtonStyle::Secondary)));
+         },
+         [](OffscreenView& view) {
+             view.click(150, 70);
+         },
+         NightRed()},
     };
 }
 
@@ -900,7 +938,8 @@ int Save(const Scene& scene, const std::filesystem::path& dir, float scale) {
     OffscreenView view(elementRoot([&scene] { return Framed(scene.content); }),
                        scene.width,
                        scene.height,
-                       scale);
+                       scale,
+                       scene.theme);
     if (!view.ok()) {
         std::fprintf(stderr, "No canvas is available to draw with\n");
         return 1;

@@ -199,7 +199,7 @@ private:
 
 [[noreturn]] inline void throwOutsideSection() {
     throw std::logic_error(
-        "miune: watch(), keep() and the like keep something for a section, so they work only "
+        "miune: watch(), keep(), windowTheme() and the like belong to a section, so they work only "
         "while its function runs, not in an action, a drawing function or a global. Call them at "
         "the top of the section and use the result there. State for the whole app goes in the "
         "top section, which passes it down.");
@@ -244,14 +244,6 @@ struct Group {
     // StateBase::readers_, so every pointer in here is alive.
     std::unordered_set<const StateBase*> deps;
     bool building = false;   // its function runs now
-    // The theme in effect when this group last composed (a State copy, set
-    // while inside a ThemeNode's subtree). State copies share storage with the
-    // theme, so this never dangles — unlike a raw pointer into a ThemeNode,
-    // which can be destroyed by reconciliation. Restored when the group
-    // recomposes on its own, so currentTheme() keeps resolving for isolated
-    // recompositions.
-    bool hasTheme = false;
-    State<Theme> themeState;
 
     // Reuse this slot for a new group: drop ALL state left by the previous
     // occupant (which was deactivated). The object keeps its address and id,
@@ -269,8 +261,6 @@ struct Group {
         fresh.clear();
         kept.clear();
         deps.clear();
-        hasTheme = false;
-        themeState = State<Theme>();
     }
 };
 
@@ -310,6 +300,17 @@ public:
     // The size of the window, in DIPs.
     Size viewport() const { return {viewportW_, viewportH_}; }
     void setMeasureCanvas(Canvas* cv) { measureCanvas_ = cv; }
+
+    // ---- theme -----------------------------------------------------------
+    // What the window is set to. Sections call windowTheme().
+    const State<WindowTheme>& windowTheme() const { return windowTheme_; }
+    // For the host: whether the system uses dark colors, for Theme::System().
+    void setSystemIsDark(bool dark) {
+        if (systemIsDark_.value() != dark) systemIsDark_ = dark;
+    }
+    const Theme& theme() const { return windowTheme_.value().shown(systemIsDark_.value()); }
+    // What the host fills the window with before draw().
+    Color background() const { return theme().background.withAlpha(255); }
 
     // ---- dirty-region invalidation ---------------------------------------
     // The union of everything that needs repainting since the last frame, in
@@ -480,8 +481,8 @@ public:
 
     // Run fn outside of composition, with the states it reads recorded as if
     // the group's own body had read them: a later write recomposes the group.
-    // currentTheme() resolves to the group's theme. Used by DrawArea, whose
-    // onDraw runs while painting. Passes on what fn throws.
+    // Used by DrawArea, whose onDraw runs while painting. Passes on what fn
+    // throws.
     template <typename F>
     void trackReads(int groupId, F&& fn);
 
@@ -642,6 +643,10 @@ private:
     bool damageFull_ = false;    // damage unknown / covers the viewport
     std::vector<Group*> recomposedGroups_;   // groups run this pass (for the
                                              // post-layout damage collect)
+
+    State<WindowTheme> windowTheme_{Theme::Light()};
+    State<bool> systemIsDark_{false};
+    Color shownBackground_;
 
     Canvas* measureCanvas_ = nullptr;
     Node* rootNode_ = nullptr;
@@ -933,6 +938,11 @@ private:
 
 inline Composer* currentActiveComposer() { return detail::tlsCurrentComposer; }
 
+inline Theme currentTheme() {
+    const Composer* composer = currentActiveComposer();
+    return composer ? composer->theme() : Theme::Light();
+}
+
 inline int currentComposerGroupId() {
     Composer* c = currentActiveComposer();
     return c ? c->activeGroupId() : -1;
@@ -1099,6 +1109,17 @@ T& keepInSection(F&& make, const std::source_location& where = {}) {
 }
 } // namespace detail
 
+// The theme of the window, to show it and to switch it: windowTheme() = Theme::Dark(). Like
+// watch(), it is for the top of a section; an action captures the State.
+[[nodiscard]] inline State<WindowTheme> windowTheme(
+    detail::CallInSection = std::source_location::current()) {
+    const Composer* composer = currentActiveComposer();
+    if (composer == nullptr || composer->activeGroupId() < 0) {
+        detail::throwOutsideSection();
+    }
+    return composer->windowTheme();
+}
+
 template <typename F>
 inline void Composer::trackReads(int groupId, F&& fn) {
     if (groupId < 0 || groupId >= static_cast<int>(groups_.size()) ||
@@ -1110,17 +1131,14 @@ inline void Composer::trackReads(int groupId, F&& fn) {
     struct Restore {
         Composer& self;
         Composer* composer = detail::tlsCurrentComposer;
-        State<Theme>* theme = detail::tlsThemeState;
         ~Restore() {
             self.groupStack_.pop_back();
             detail::tlsCurrentComposer = composer;
-            detail::tlsThemeState = theme;
         }
     };
     groupStack_.push_back(&g);
     Restore restore{*this};
     detail::tlsCurrentComposer = this;
-    detail::tlsThemeState = g.hasTheme ? &g.themeState : nullptr;
     fn();
 }
 
@@ -1132,20 +1150,6 @@ inline void Composer::runGroupBody(Group& g) {
     g.fresh.clear();
     g.kept.startRun();
     g.building = true;
-
-    // Theme context: a group inside a ThemeNode's subtree records the theme
-    // that was active when it composed. If the group later recomposes on its
-    // own (via recomposeAll, outside the ThemeNode's materialization), restore
-    // that theme so currentTheme() keeps resolving to the right scheme. The
-    // group holds a State COPY (shares storage with the theme) — safe even if
-    // the ThemeNode that established it is replaced by reconciliation.
-    State<Theme>* prevTheme = detail::tlsThemeState;
-    if (prevTheme) {
-        g.themeState = *prevTheme;   // copy — shares storage, never dangles
-        g.hasTheme = true;
-    } else if (g.hasTheme) {
-        detail::tlsThemeState = &g.themeState;
-    }
 
     // Save the previous TLS composer: a nested group (a section) can be run in the middle of an enclosing
     // composition. Unconditionally resetting to nullptr here would leave the
@@ -1160,13 +1164,11 @@ inline void Composer::runGroupBody(Group& g) {
         g.building = false;
         groupStack_.pop_back();
         detail::tlsCurrentComposer = prevTls;
-        detail::tlsThemeState = prevTheme;
         throw;
     }
     g.building = false;
     groupStack_.pop_back();
     detail::tlsCurrentComposer = prevTls;
-    detail::tlsThemeState = prevTheme;
 
     reconcileGroup(g);
     g.kept.endRun();   // after the sections inside that left, which may use it
@@ -2101,7 +2103,11 @@ inline void Composer::recomposeAll() {
     ++generation_;
     if (!compositionDone_) {
         if (!root_) {
-            root_ = createGroup(nullptr, rootFn_);
+            // The root reads the theme, so that the window behind it follows a change.
+            root_ = createGroup(nullptr, [this](ComposeScope& s) {
+                (void)theme();
+                if (rootFn_) rootFn_(s);
+            });
             root_->section = detail::SectionId::of(rootFn_);
         }
         try {
@@ -2230,6 +2236,7 @@ inline void Composer::layout() {
         Constraints c{0, viewportW_, 0, viewportH_};
         layoutTopLevelGroup(*root_, c);
         findFirstNode(*root_, rootNode_);
+        if (background() != std::exchange(shownBackground_, background())) markDamageAll();
         updateModals();
         hitRegions_.clear();
         scrollbarRegions_.clear();
