@@ -767,3 +767,24 @@ RandomUser(seed).use(300);   // 300 clicks, keys, wheel turns and window sizes; 
 
 - Another seed on every run: a pull request would fail for a mistake that is not its own.
 - A fuzzer such as libFuzzer: it needs Clang, and a test here runs on each compiler.
+
+## The wheel goes on to the page
+
+```cpp
+ScrollColumn(Modifier{}.fillMaxHeight(),                             // the page
+             LazyColumn(200, 22, Modifier{}.height(200), LogLine))   // at its end, the wheel scrolls the page
+```
+
+**Why**
+
+- A list in the middle of a page stopped the wheel there, also one too short to scroll at all.
+- Browsers do the same.
+
+**What it gives up**
+
+- A long turn of the wheel in the list goes over into the page without a stop.
+
+**Not chosen**
+
+- An option on the list: nobody looks for one until the page is stuck.
+- The page behind a panel that only lies over it: the wheel there is meant for the panel.

@@ -744,7 +744,50 @@ static void test_fractional_wheel() {
     CHECK(sc->scrollY == before - 24);               // and dropped on reversal
 }
 
+// A page with a list in it, and a panel with a list of its own over the page.
+static void test_wheel_goes_on_to_what_is_around() {
+    const auto tall = [](const char* key, int height) {
+        return Box(Modifier{}.key(key).size(80, height));
+    };
+    test::Scene scene(elementRoot([tall]() -> Element {
+                          return Box(
+                              ScrollColumn(Modifier{}.key("page").size(300, 200),
+                                           ScrollColumn(Modifier{}.key("list").size(100, 100),
+                                                        tall("in the list", 140)),
+                                           ScrollColumn(Modifier{}.key("short").size(100, 50),
+                                                        tall("in the short one", 20)),
+                                           tall("below", 400)),
+                              ScrollColumn(Modifier{}.key("panel").size(60, 200).align(
+                                               Alignment::TopEnd),
+                                           tall("in the panel", 210)));
+                      }),
+                      300,
+                      200);
+    const auto top = [&scene](const char* key) { return scene.node(key)->bounds.y; };
+    const auto wheel = [&scene](int x, int y, float notches) {
+        scene.composer.handleMouseWheel(x, y, notches);
+        scene.frame();
+    };
+    wheel(20, 20, -1);
+    CHECK(top("in the list") == -40);   // to its end
+    CHECK(top("list") == 0);
+    wheel(20, 20, -1);
+    CHECK(top("list") == -48);          // then the page
+    wheel(20, 20, 1);                   // back: the list first
+    CHECK(top("list") == -48 && top("in the list") == -48);
+    wheel(20, 80, -1);                  // the short list, which has no more to show
+    CHECK(top("short") == 100 - 96);
+    const int page = top("list");
+    wheel(280, 20, -1);
+    CHECK(top("in the panel") == -10);
+    wheel(280, 20, -1);                 // the panel only lies over the page
+    CHECK(top("list") == page);
+    CHECK(scene.errors.empty());
+    std::printf("ok: a list at its end leaves the wheel to the page around it\n");
+}
+
 int main() {
+    test_wheel_goes_on_to_what_is_around();
     test_weighted_lists_get_the_space_left();
     test_scroll_viewport_and_clamp();
     test_scroll_places_children_scrolled();
