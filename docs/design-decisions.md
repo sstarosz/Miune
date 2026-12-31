@@ -247,6 +247,38 @@ Column(Section(Gauge, speed), Section(Gauge, depth));   // right
   other takes its value.
 - A name for each `watch`: a name has to be kept in step by hand.
 
+## A function and its arguments stand side by side
+
+```cpp
+Section(ShipCard, ship)
+Tab(Page::map, "Map", MapView, ships, selected)
+SidePanel(open, {.title = "Settings"}, SettingsForm, units)
+startSectionCoroutine(ShowForAMoment, item, shown)     // again for another item
+const auto chart = keepResultOf(loadChart, file);      // again for another file
+```
+
+**Why**
+
+- An app needs no `std::bind_front` and no lambda only to pass something on.
+- With `keepResultOf([file] { return loadChart(file); })`, the chart of the old file stays on the
+  screen when `file` changes. As an argument it is compared, as for a coroutine.
+- An argument that did not change is compared without a copy.
+
+**What it gives up**
+
+- `keepResultOf` takes four arguments at most: C++ allows no place of the call after any number
+  of arguments. More go in a struct.
+- A large argument of `keepResultOf` is compared on every redraw. The result of another
+  `keepResultOf` is compared by its handle, in no time.
+- `keepResultOf` does not take a function of a `State<T>`: it would not see when the value
+  changes. Its parameter is the value.
+
+**Not chosen**
+
+- `Tab(Page::map, "Map", MapView(ships, selected))`: C++ builds the map also while another tab is
+  open.
+- `keepResultOf` that ignores a changed argument: a picture of old data, without an error.
+
 ## If takes ready elements and sections
 
 **Decision:** `If(open, Text("Open"))` and `If(open, Details)` both work. `If` only shows or hides. A

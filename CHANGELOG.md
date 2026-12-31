@@ -99,6 +99,8 @@ While the version is 0.x, a minor release may break the API.
   `SectionCoroutine` instead of an `Effect`. The name says that it is not a thread, next to
   `startSectionThread`. The header is `miune/core/section_coroutine.hpp`. In a `Composer`,
   `runEffects()` is `runCoroutines()`, and `nextEffectDeadlineMs()` is `nextCoroutineDeadlineMs()`.
+- **`elementRoot(fn, args...)`** does not compile when `fn` takes a `T&`, as `Section`: the change
+  was lost.
 - **`startSectionCoroutine(ShowForAMoment, selected, shown)`** takes a function and its arguments, as
   `Section` does, and starts again when an argument changes. The form with a key before the
   function is gone: `startSectionCoroutine(selected, block)` does not compile.
@@ -160,6 +162,10 @@ While the version is 0.x, a minor release may break the API.
 
 ### Added
 
+- **Arguments for the view of a `Tab` and the content of a `SidePanel`:**
+  `Tab(Page::map, "Map", MapView, ships, selected)` and
+  `SidePanel(open, {.title = "Settings"}, SettingsForm, units)`, as in `Section(fn, args...)`.
+- **`keepResultOf(loadChart, file)`** calls `loadChart(file)`, and again when `file` changes.
 - **Pictures in another theme:** `OffscreenView`, `renderToBitmap` and `saveScreenshot` take a theme
   as their last argument. They are light without one.
 - **Copy and paste:** `Ctrl+C`, `Ctrl+X` and `Ctrl+V` in every text field. `copyToClipboard(text)`

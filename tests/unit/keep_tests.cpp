@@ -558,7 +558,121 @@ static void test_keep_forwards_arguments() {
     CHECK(made == 1);
 }
 
+struct Chart {
+    std::string file;
+    int zoom = 0;
+};
+int g_chartsLoaded = 0;
+Chart LoadChart(const std::string& file, int zoom) {
+    ++g_chartsLoaded;
+    return {file, zoom};
+}
+
+// Made again for another argument, and only then. A State counts by its value.
+void test_result_for_arguments() {
+    g_chartsLoaded = 0;
+    const State<std::string> file(std::string("hel.png"));
+    const State<int> other(0);
+    test::Scene s(elementRoot([&]() -> Element {
+        const auto chart = keepResultOf(LoadChart, file, 2);
+        static_assert(std::is_same_v<decltype(chart), const KeptResult<Chart>>);
+        return Text("{} {} {}", chart.value().file, chart.value().zoom, other);
+    }));
+    CHECK(s.canvas.findText("hel.png 2 0") != nullptr);
+    other = 1;
+    s.frame();
+    CHECK(s.canvas.findText("hel.png 2 1") != nullptr);
+    CHECK(g_chartsLoaded == 1);
+    file = "sopot.png";
+    s.frame();
+    CHECK(s.canvas.findText("sopot.png 2 1") != nullptr);
+    CHECK(g_chartsLoaded == 2);
+}
+
+// An argument that did not change is compared where it is, without a copy.
+struct Ships {
+    std::vector<int> ids;
+    static inline int copies = 0;
+    explicit Ships(std::vector<int> all) : ids(std::move(all)) {}
+    Ships(const Ships& other) : ids(other.ids) { ++copies; }
+    Ships(Ships&&) = default;
+    Ships& operator=(const Ships&) = default;
+    bool operator==(const Ships& other) const { return ids == other.ids; }
+};
+void test_arguments_are_copied_only_on_a_change() {
+    const State<Ships> ships(Ships({1, 2, 3}));
+    const State<int> other(0);
+    test::Scene s(elementRoot([&]() -> Element {
+        const auto count = keepResultOf([](const Ships& all) { return all.ids.size(); }, ships);
+        return Text("{} {}", count.value(), other);
+    }));
+    CHECK(s.canvas.findText("3 0") != nullptr);
+    const int before = Ships::copies;
+    other = 1;
+    s.frame();
+    CHECK(s.canvas.findText("3 1") != nullptr);
+    CHECK(Ships::copies == before);
+}
+
+// A result made from another one follows it. The handle is compared, so Chart needs no ==.
+void test_result_of_a_result() {
+    int titles = 0;
+    const State<int> zoom(1);
+    const State<int> other(0);
+    test::Scene s(elementRoot([&]() -> Element {
+        const auto chart = keepResultOf(LoadChart, "hel.png", zoom);
+        const auto title = keepResultOf(
+            [&titles](const KeptResult<Chart>& from) {
+                ++titles;
+                return from.value().file + " x" + std::to_string(from.value().zoom);
+            },
+            chart);
+        return Text("{} {}", title.value(), other);
+    }));
+    CHECK(s.canvas.findText("hel.png x1 0") != nullptr);
+    other = 1;
+    s.frame();
+    CHECK(titles == 1);
+    zoom = 2;
+    s.frame();
+    CHECK(s.canvas.findText("hel.png x2 1") != nullptr);
+    CHECK(titles == 2);
+}
+
+// A function that throws is asked again at the next run.
+void test_result_after_an_error() {
+    int calls = 0;
+    std::string failure;
+    const State<int> redraw(0);
+    test::Scene s(elementRoot([&]() -> Element {
+        (void)redraw.value();
+        try {
+            const auto half = keepResultOf(
+                [&calls](int number) {
+                    if (++calls == 1) {
+                        throw std::runtime_error("busy");
+                    }
+                    return number / 2;
+                },
+                8);
+            return Text("{}", half.value());
+        } catch (const std::runtime_error& error) {
+            failure = error.what();
+            return Text("failed");
+        }
+    }));
+    CHECK(failure == "busy");
+    redraw = 1;
+    s.frame();
+    CHECK(s.canvas.findText("4") != nullptr);
+    CHECK(calls == 2);
+}
+
 int main() {
+    test_result_for_arguments();
+    test_arguments_are_copied_only_on_a_change();
+    test_result_of_a_result();
+    test_result_after_an_error();
     test_keep_forwards_arguments();
     test_watch_redraws();
     test_store_keeps_one_object();

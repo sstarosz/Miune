@@ -463,6 +463,33 @@ void test_tabs() {
     std::printf("ok: tabs switch views\n");
 }
 
+Element Harbour(const std::string& name, int ships, State<int> clicks) {
+    return Button(name + " " + std::to_string(ships) + "/" + std::to_string(clicks),
+                  [clicks] { ++clicks; });
+}
+
+// A view gets its own copy of what follows it, and a State as the state itself.
+void test_tabs_with_arguments() {
+    const State<Page> page(Page::map);
+    const State<int> clicks(0);
+    test::Scene s(elementRoot([page, clicks]() -> Element {
+                      std::string name = "Gdynia";   // gone when the view is built
+                      return Tabs(page,
+                                  Tab(Page::map, "Map", Harbour, name, 3, clicks),
+                                  Tab(Page::log, std::string("Log"), Harbour, "Hel", 1, clicks));
+                  }),
+                  400,
+                  300);
+    CHECK(s.clickText("Gdynia 3/0"));
+    s.frame();
+    CHECK(s.canvas.findText("Gdynia 3/1"));
+    CHECK(s.clickText("Log"));
+    s.frame();
+    CHECK(s.canvas.findText("Hel 1/1"));
+    CHECK(s.errors.empty());
+    std::printf("ok: a tab passes arguments to its view\n");
+}
+
 // The app keeps the selection; any comparable value works.
 void test_tabs_controlled() {
     State<std::string> shown = State(std::string("b")); // the app's
@@ -580,6 +607,7 @@ int main() {
     test_controlled_widgets();
     test_tab_row();
     test_tabs();
+    test_tabs_with_arguments();
     test_tabs_controlled();
     test_typed_options();
     test_choice_from_a_list();

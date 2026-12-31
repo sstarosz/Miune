@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -268,6 +269,10 @@ inline Element sidePanel(bool open,
     }));
 }
 
+// Args may be a T& here, for the message of bindSection().
+template <typename F, typename... Args>
+concept SectionContent = std::is_invocable_r_v<Element, F&, Args&...>;
+
 } // namespace detail
 
 // A panel at the edge of the window that folds into a bar. The bar stays at
@@ -281,41 +286,52 @@ inline Element sidePanel(bool open,
 // Docked (the default), the open panel takes room from the content. With
 // .mode = SidePanelMode::Overlay it opens over the content, which is dimmed;
 // a click there or Escape folds it back.
-inline Element SidePanel(State<bool> open,
-                         SidePanelOptions options,
-                         Modifier m,
-                         std::function<Element()> content) {
+// Content with parameters gets them after it, copied as in Section(fn, args...):
+//
+//   SidePanel(settingsOpen, {.title = "Settings"}, SettingsForm, units)
+template <typename F, typename... Args>
+    requires detail::SectionContent<F, Args...>
+Element SidePanel(State<bool> open,
+                  SidePanelOptions options,
+                  Modifier m,
+                  F content,
+                  Args... args) {
     return detail::sidePanel(
         open.value(),
         [open](bool v) { open = v; },
         std::move(options),
-        std::move(content),
+        detail::bindSection(std::move(content), std::move(args)...),
         std::move(m));
 }
-
-inline Element SidePanel(State<bool> open, SidePanelOptions options,
-                         std::function<Element()> content) {
-    return SidePanel(std::move(open), std::move(options), Modifier{}, std::move(content));
+template <typename F, typename... Args>
+    requires detail::SectionContent<F, Args...>
+Element SidePanel(State<bool> open, SidePanelOptions options, F content, Args... args) {
+    return SidePanel(std::move(open), std::move(options), Modifier{}, std::move(content),
+                     std::move(args)...);
 }
 
 // The same, for an app that keeps whether it is open: onChange is called with
 // the new value, and the panel shows what it is given.
-inline Element SidePanel(bool open,
-                         std::function<void(bool)> onChange,
-                         SidePanelOptions options,
-                         Modifier m,
-                         std::function<Element()> content) {
+template <typename F, typename... Args>
+    requires detail::SectionContent<F, Args...>
+Element SidePanel(bool open,
+                  std::function<void(bool)> onChange,
+                  SidePanelOptions options,
+                  Modifier m,
+                  F content,
+                  Args... args) {
     return detail::sidePanel(open,
                              std::move(onChange),
                              std::move(options),
-                             std::move(content),
+                             detail::bindSection(std::move(content), std::move(args)...),
                              std::move(m));
 }
-
-inline Element SidePanel(bool open, std::function<void(bool)> onChange, SidePanelOptions options,
-                         std::function<Element()> content) {
+template <typename F, typename... Args>
+    requires detail::SectionContent<F, Args...>
+Element SidePanel(bool open, std::function<void(bool)> onChange, SidePanelOptions options,
+                  F content, Args... args) {
     return SidePanel(open, std::move(onChange), std::move(options), Modifier{},
-                     std::move(content));
+                     std::move(content), std::move(args)...);
 }
 
 } // namespace v1
