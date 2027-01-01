@@ -201,6 +201,10 @@ While the version is 0.x, a minor release may break the API.
   values, and the section reads the newest with `value()`, without a copy. The thread ends with
   the section at the latest. Its exceptions go to the error handler, and so does an end that
   holds up the window for more than 100 ms.
+- **`worker.stopToken()`** gives a section thread's `std::stop_token` to a wait of the app's own,
+  which then ends with the section and needs no time limit.
+- **`WorkerThread<>`** is for a section thread that shows nothing: it has no `publish()`, and
+  its `SectionThread<>` no `value()`.
 - **`watch()`, `keep()` and `startSectionThread()` work in an `if`.** They took the
   value of the call after them. What they keep is destroyed when the `if` turns off.
 - **`startSectionCoroutine()` works in an `if`.** Turning one on started the coroutine after it a second

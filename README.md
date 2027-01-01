@@ -1434,6 +1434,45 @@ static Element ExportButton() {
 }
 ```
 
+A thread that shows nothing takes `WorkerThread<>&`. One that waits on a condition of its own
+passes `stopToken()` to the wait, which then ends with the section and needs no time limit:
+
+```cpp section-thread-without-a-value
+class Recorder {
+public:
+    void add(Sample sample) {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_samples.push_back(sample);
+        }
+        m_added.notify_one();
+    }
+
+    void saveUntil(std::stop_token stop) {
+        std::unique_lock lock(m_mutex);
+        while (m_added.wait(lock, stop, [this] { return !m_samples.empty(); })) {
+            const auto samples = std::exchange(m_samples, {});
+            lock.unlock();
+            save(samples);
+            lock.lock();
+        }
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable_any m_added;   // the one that takes a stop token
+    std::vector<Sample> m_samples;
+};
+
+static Element Recording() {
+    auto& recorder = keep<Recorder>();
+    startSectionThread([&recorder](WorkerThread<>& worker) {
+        recorder.saveUntil(worker.stopToken());
+    });
+    return Button("Add", [&recorder] { recorder.add(Sample{}); });
+}
+```
+
 **When the thread ends**
 
 - When its function returns.
@@ -1447,8 +1486,9 @@ static Element ExportButton() {
 - Nothing in the section does: `startSectionThread()`, `startThread()`, `requestStop()` and
   `value()` return at once.
 - `worker.waitFor()` blocks only the thread that calls it, and returns early when it should end.
+- A `std::stop_callback` on `worker.stopToken()` runs on the UI thread, so keep it short.
 - The window stands still while it waits for a function to return at the end. A function that
-  calls neither `waitFor()` nor `running()` makes that long, and a wait of more than 100 ms goes to
+  uses none of `waitFor()`, `running()` and `stopToken()` makes that long, and a wait of more than 100 ms goes to
   the error handler.
 
 **Good to know**
